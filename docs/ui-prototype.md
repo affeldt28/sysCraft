@@ -127,3 +127,15 @@ installed on the assigned server; changing servers selects that server’s defau
 Changing a default affects new sites only. Migrate websites and choose another default
 before removing a version. Website PHP changes also update associated mock container
 images. All runtime changes reset on refresh with the rest of the mock workspace.
+
+## Shared database instances
+
+Database creation selects an existing central MariaDB or PostgreSQL instance from
+`MockState.databaseServers`. The new record represents a logical database/schema,
+not an instance, process, or container. Engine, version, host, port, and physical
+server are inherited from that instance. Names are unique within an instance.
+Creating and deleting databases leave container inventory and central instances
+unchanged. Database pages expose connection details, users, settings, and backups;
+individual databases have no process start/stop/restart controls. Moving a database
+between instances requires a migration and is deliberately unavailable here.
+The existing central instances are seeded demo services; no real SQL is executed.

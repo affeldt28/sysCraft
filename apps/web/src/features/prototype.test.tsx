@@ -155,4 +155,21 @@ describe('prototype interactions', () => {
 		expect(select.value).toBe('8.3');
 		expect(Array.from(select.options).map((o) => o.value)).toEqual(['', '8.4', '8.3']);
 	});
+	it('creates a logical database on a selected central instance without creating a container', async () => {
+		const service = setup(<ResourceCreate kind="databases" />);
+		const containers = structuredClone(service.list('containers'));
+		const user = userEvent.setup();
+		await user.type(await screen.findByLabelText(/Database name/), 'ui_shared');
+		expect(screen.queryByLabelText('Database engine')).toBeNull();
+		await user.selectOptions(screen.getByLabelText(/Central database server/), 'dbs-postgres');
+		await user.click(screen.getByRole('button', { name: 'Create mock database' }));
+		await screen.findByRole('heading', { name: 'Database created' }, { timeout: 3000 });
+		expect(
+			service.list('databases').find((database) => database.name === 'ui_shared'),
+		).toMatchObject({
+			serverId: 'srv-2',
+			config: { databaseServerId: 'dbs-postgres', engine: 'PostgreSQL' },
+		});
+		expect(service.list('containers')).toEqual(containers);
+	});
 });

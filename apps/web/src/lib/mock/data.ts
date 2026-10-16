@@ -16,7 +16,7 @@ function resource(
 		name,
 		config,
 		serverId,
-		status,
+		status: kind === 'databases' ? 'Connected' : status,
 		cpu,
 		memory: cpu + 18,
 		disk: cpu + 12,
@@ -25,6 +25,26 @@ function resource(
 }
 export function seedState(): MockState {
 	return {
+		databaseServers: [
+			{
+				id: 'dbs-maria',
+				name: 'Central MariaDB',
+				serverId: 'srv-1',
+				engine: 'MariaDB',
+				version: '11.8',
+				hostname: 'mariadb.internal.example',
+				port: '3306',
+			},
+			{
+				id: 'dbs-postgres',
+				name: 'Central PostgreSQL',
+				serverId: 'srv-2',
+				engine: 'PostgreSQL',
+				version: '17',
+				hostname: 'postgres.internal.example',
+				port: '5432',
+			},
+		],
 		php: [
 			{
 				id: 'php-1',
@@ -291,6 +311,7 @@ export function seedState(): MockState {
 				'databases',
 				'acme_production',
 				{
+					databaseServerId: 'dbs-maria',
 					engine: 'MariaDB',
 					version: '11.8',
 					size: '248 MB',
@@ -308,6 +329,7 @@ export function seedState(): MockState {
 				'databases',
 				'portal_staging',
 				{
+					databaseServerId: 'dbs-postgres',
 					engine: 'PostgreSQL',
 					version: '17',
 					size: '86 MB',

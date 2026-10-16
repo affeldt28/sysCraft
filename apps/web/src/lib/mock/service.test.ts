@@ -50,7 +50,7 @@ describe('mock resource workflows', () => {
 	});
 	it('preserves references and rejects deleting a server with assigned resources', async () => {
 		const service = new MockService();
-		await expect(service.remove(['srv-1'])).rejects.toThrow('Move or delete');
+		await expect(service.remove(['srv-1'])).rejects.toThrow('shared database instance');
 		expect(service.get('srv-1')).toBeDefined();
 		await complete(service.remove(['web-1']));
 		expect(service.get('web-1')).toBeUndefined();
@@ -144,7 +144,7 @@ describe('mock resource workflows', () => {
 		);
 		expect(() => service.deleteStorage('store-1')).toThrow('referenced');
 	});
-	it('creates independent servers and assigns new databases to them', async () => {
+	it('creates independent servers and places databases on existing central instances', async () => {
 		const service = new MockService();
 		const server = await complete(
 			service.create('servers', {
@@ -159,15 +159,15 @@ describe('mock resource workflows', () => {
 			service.create('databases', {
 				name: 'demo_db',
 				serverId: server.id,
-				config: { engine: 'PostgreSQL' },
+				config: { databaseServerId: 'dbs-postgres' },
 			}),
 		);
-		expect(service.get(database.id)?.serverId).toBe(server.id);
+		expect(service.get(database.id)?.serverId).toBe('srv-2');
 		expect(service.get(database.id)?.config).toMatchObject({
 			engine: 'PostgreSQL',
 			charset: 'UTF8',
 			port: '5432',
 		});
-		await expect(service.remove([server.id])).rejects.toThrow('Move or delete');
+		await expect(service.remove(['srv-2'])).rejects.toThrow('shared database instance');
 	});
 });

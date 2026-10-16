@@ -237,11 +237,43 @@ export class MockService {
 		});
 	}
 
+	databaseServer(id: string) {
+		return this.state.databaseServers.find((server) => server.id === id);
+	}
+	private databaseInput(input: ResourceInput): ResourceInput {
+		const host = this.databaseServer(input.config.databaseServerId ?? '');
+		if (!host || !this.get(host.serverId))
+			throw new Error('Select an existing central database server.');
+		return {
+			...input,
+			serverId: host.serverId,
+			config: {
+				databaseServerId: host.id,
+				applicationId: input.config.applicationId ?? '',
+				maxConnections: input.config.maxConnections ?? '100',
+				engine: host.engine,
+				version: host.version,
+				port: host.port,
+				hostname: host.hostname,
+				charset: host.engine === 'PostgreSQL' ? 'UTF8' : 'utf8mb4',
+				size: input.config.size ?? '0 MB',
+			},
+		};
+	}
+
 	async create(kind: Kind, input: ResourceInput): Promise<Resource> {
+		if (kind === 'databases') input = this.databaseInput(input);
 		if (kind === 'websites') this.validatePhp(input);
 		const error = validateResource(kind, input);
 		if (error) throw new Error(error);
-		if (this.list(kind).some((r) => r.name.toLowerCase() === input.name.trim().toLowerCase()))
+		if (
+			this.list(kind).some(
+				(r) =>
+					r.name.toLowerCase() === input.name.trim().toLowerCase() &&
+					(kind !== 'databases' ||
+						r.config.databaseServerId === input.config.databaseServerId),
+			)
+		)
 			throw new Error('A resource with that name already exists.');
 		if (kind !== 'servers' && !this.list('servers').some((r) => r.id === input.serverId))
 			throw new Error('The selected server no longer exists.');
@@ -253,13 +285,6 @@ export class MockService {
 		await delay();
 		if (kind === 'websites') this.validatePhp(input);
 		const config = { ...input.config };
-		if (kind === 'databases')
-			Object.assign(config, {
-				charset: config.engine === 'PostgreSQL' ? 'UTF8' : 'utf8mb4',
-				version: config.engine === 'PostgreSQL' ? '17' : '11.8',
-				port: config.engine === 'PostgreSQL' ? '5432' : '3306',
-				size: config.size ?? '0 MB',
-			});
 		if (kind === 'websites' && !['WordPress', 'PHP application'].includes(config.runtime ?? ''))
 			config.php = '';
 		const resource: Resource = {
@@ -268,7 +293,7 @@ export class MockService {
 			name: input.name.trim(),
 			serverId: kind === 'servers' ? '' : input.serverId,
 			config,
-			status: kind === 'servers' ? 'Connected' : 'Running',
+			status: kind === 'servers' || kind === 'databases' ? 'Connected' : 'Running',
 			created: new Date().toISOString(),
 			cpu: 8,
 			memory: 24,
@@ -317,7 +342,9 @@ export class MockService {
 				state,
 				'Created',
 				resource.name,
-				`${labels[kind]} created in demo state. No infrastructure changed.`,
+				kind === 'databases'
+					? `Logical database created on ${this.databaseServer(config.databaseServerId ?? '')?.name}. No container was created; operation simulated.`
+					: `${labels[kind]} created in demo state. No infrastructure changed.`,
 				resource,
 			);
 		});
@@ -326,12 +353,23 @@ export class MockService {
 	async update(id: string, input: ResourceInput) {
 		const current = this.get(id);
 		if (!current) throw new Error('Resource not found.');
+		if (current.kind === 'databases') {
+			if (input.config.databaseServerId !== current.config.databaseServerId)
+				throw new Error(
+					'Moving a database between central servers requires a migration and is unavailable in this prototype.',
+				);
+			input = this.databaseInput(input);
+		}
 		if (current.kind === 'websites') this.validatePhp(input);
 		const error = validateResource(current.kind, input);
 		if (error) throw new Error(error);
 		if (
 			this.list(current.kind).some(
-				(r) => r.id !== id && r.name.toLowerCase() === input.name.trim().toLowerCase(),
+				(r) =>
+					r.id !== id &&
+					r.name.toLowerCase() === input.name.trim().toLowerCase() &&
+					(current.kind !== 'databases' ||
+						r.config.databaseServerId === input.config.databaseServerId),
 			)
 		)
 			throw new Error('A resource with that name already exists.');
@@ -350,12 +388,6 @@ export class MockService {
 				serverId: input.serverId,
 				config: { ...input.config },
 			});
-			if (resource.kind === 'databases')
-				Object.assign(resource.config, {
-					charset: resource.config.engine === 'PostgreSQL' ? 'UTF8' : 'utf8mb4',
-					version: resource.config.engine === 'PostgreSQL' ? '17' : '11.8',
-					port: resource.config.engine === 'PostgreSQL' ? '5432' : '3306',
-				});
 			if (resource.kind === 'websites') {
 				if (!['WordPress', 'PHP application'].includes(resource.config.runtime ?? ''))
 					resource.config.php = '';
@@ -381,11 +413,14 @@ export class MockService {
 		});
 	}
 	async lifecycle(ids: string[], action: 'Start' | 'Stop' | 'Restart') {
+		if (ids.some((id) => this.get(id)?.kind === 'databases'))
+			throw new Error('Database lifecycle is managed by the central database server.');
 		await delay();
 		this.commit((state) => {
 			for (const id of ids) {
 				const resource = state.resources.find((r) => r.id === id);
-				if (!resource || resource.kind === 'servers') continue;
+				if (!resource || resource.kind === 'servers' || resource.kind === 'databases')
+					continue;
 				resource.status = action === 'Stop' ? 'Stopped' : 'Running';
 				resource.cpu = action === 'Stop' ? 0 : 12;
 				const associated = state.resources.find(
@@ -410,6 +445,10 @@ export class MockService {
 		});
 	}
 	async remove(ids: string[]) {
+		if (this.state.databaseServers.some((host) => ids.includes(host.serverId)))
+			throw new Error(
+				'This server hosts a shared database instance and cannot be removed in the prototype.',
+			);
 		const protectedServer = this.state.resources.find(
 			(r) =>
 				r.kind === 'servers' &&

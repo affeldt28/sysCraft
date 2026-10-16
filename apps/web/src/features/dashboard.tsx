@@ -53,7 +53,9 @@ export function Dashboard() {
 		},
 		{
 			label: 'Active databases',
-			value: service.list('databases').filter((r) => r.status === 'Running').length,
+			value: service
+				.list('databases')
+				.filter((r) => ['Running', 'Connected'].includes(r.status)).length,
 			detail: 'MariaDB & PostgreSQL',
 			icon: Database,
 		},

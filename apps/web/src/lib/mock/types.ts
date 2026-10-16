@@ -97,7 +97,17 @@ export interface PhpInstallation {
 	status: 'Installed' | 'Installing' | 'Removing';
 }
 export const phpCatalog = ['8.4', '8.3', '8.2'] as const;
+export interface DatabaseServer {
+	id: string;
+	name: string;
+	serverId: string;
+	engine: 'MariaDB' | 'PostgreSQL';
+	version: string;
+	hostname: string;
+	port: string;
+}
 export interface MockState {
+	databaseServers: DatabaseServer[];
 	php: PhpInstallation[];
 	tokens: { id: string; label: string; scope: string; value: string }[];
 	resources: Resource[];

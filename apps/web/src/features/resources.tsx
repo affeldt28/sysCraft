@@ -169,9 +169,23 @@ function useResourceFields(kind: Kind) {
 				hint: 'Comma-separated labels. No SSH connections will be made.',
 			},
 		] satisfies FieldSpec[];
+
 	if (kind === 'databases')
-		fields.push(
-			{ name: 'engine', label: 'Database engine', options: ['MariaDB', 'PostgreSQL'] },
+		return [
+			fields[0]!,
+			{
+				name: 'databaseServerId',
+				label: 'Central database server',
+				required: true,
+				options: [
+					{ value: '', label: 'Choose a database server' },
+					...state.databaseServers.map((host) => ({
+						value: host.id,
+						label: `${host.name} · ${host.engine} ${host.version}`,
+					})),
+				],
+				hint: 'Create a logical database on an existing shared instance. No container is created.',
+			},
 			{
 				name: 'applicationId',
 				label: 'Assigned application',
@@ -179,12 +193,13 @@ function useResourceFields(kind: Kind) {
 			},
 			{
 				name: 'maxConnections',
-				label: 'Max connections',
+				label: 'Connection limit',
 				type: 'number',
 				min: 1,
 				required: true,
 			},
-		);
+		];
+
 	return fields;
 }
 export function ResourceList({ kind }: { kind: Kind }) {
@@ -260,14 +275,20 @@ export function ResourceList({ kind }: { kind: Kind }) {
 	if (kind !== 'servers')
 		columns.push({
 			key: 'server',
-			label: 'Server',
-			value: (r) => service.serverName(r.serverId),
+			label: kind === 'databases' ? 'Database server' : 'Server',
+			value: (r) =>
+				kind === 'databases'
+					? (service.databaseServer(r.config.databaseServerId ?? '')?.name ??
+						'Unknown instance')
+					: service.serverName(r.serverId),
 			render: (r) => (
 				<NavLink
 					href={`/servers/${r.serverId}`}
 					className="font-normal text-muted-foreground"
 				>
-					{service.serverName(r.serverId)}
+					{kind === 'databases'
+						? service.databaseServer(r.config.databaseServerId ?? '')?.name
+						: service.serverName(r.serverId)}
 				</NavLink>
 			),
 		});
@@ -350,14 +371,14 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					detail="In this demo workspace"
 				/>
 				<Metric
-					label={kind === 'servers' ? 'Connected' : 'Running'}
+					label={['servers', 'databases'].includes(kind) ? 'Connected' : 'Running'}
 					value={
 						resources.filter((r) => ['Connected', 'Running'].includes(r.status)).length
 					}
 					detail="Simulated healthy resources"
 				/>
 				<Metric
-					label={kind === 'servers' ? 'Unavailable' : 'Stopped'}
+					label={['servers', 'databases'].includes(kind) ? 'Unavailable' : 'Stopped'}
 					value={
 						resources.filter((r) => ['Unavailable', 'Stopped'].includes(r.status))
 							.length
@@ -378,7 +399,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					>
 						{[
 							'All statuses',
-							...(kind === 'servers'
+							...(['servers', 'databases'].includes(kind)
 								? ['Connected', 'Unavailable']
 								: ['Running', 'Stopped']),
 						].map((s) => (
@@ -390,7 +411,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					<Actions
 						trigger="Bulk actions"
 						items={[
-							...(kind === 'servers'
+							...(['servers', 'databases'].includes(kind)
 								? []
 								: [
 										{
@@ -425,7 +446,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 							void navigate({ to: `/${kind}/${r.id}/settings` as '/' });
 						},
 					},
-					...(kind === 'servers'
+					...(['servers', 'databases'].includes(kind)
 						? []
 						: [
 								{
@@ -484,11 +505,16 @@ function defaults(kind: Kind, serverId: string): Record<string, string> {
 		return { ...common, address: '', labels: '', connection: 'Demo agent (loopback)' };
 	return {
 		...common,
+		databaseServerId: 'dbs-maria',
 		engine: 'MariaDB',
 		charset: 'utf8mb4',
 		maxConnections: '100',
 		applicationId: '',
 	};
+}
+function databaseFormValues(values: Record<string, string>, service: MockService) {
+	const host = service.databaseServer(values.databaseServerId ?? '');
+	return host ? { ...values, serverId: host.serverId, engine: host.engine } : values;
 }
 function asInput(values: Record<string, string>): ResourceInput {
 	const { name = '', serverId = '', ...config } = values;
@@ -622,6 +648,13 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 						{created.name} is ready in this demo session. No deployment or real
 						connection was made.
 					</p>
+					{kind === 'databases' && (
+						<p className="text-sm text-muted-foreground mt-2">
+							Created on{' '}
+							{service.databaseServer(created.config.databaseServerId ?? '')?.name}.
+							No container was created.
+						</p>
+					)}
 					<div className="flex gap-3 mt-6">
 						<Button asChild>
 							<NavLink href={`/${kind}/${created.id}`}>
@@ -647,7 +680,11 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 			</NavLink>
 			<PageHeader
 				title={`${kind === 'servers' ? 'Add' : 'Create'} ${labels[kind].toLowerCase()}`}
-				description="Configure a simulated resource. Nothing will be provisioned."
+				description={
+					kind === 'databases'
+						? 'Create a database on an existing central database server. No new container or database instance is started.'
+						: 'Configure a simulated resource. Nothing will be provisioned.'
+				}
 			/>
 			<div className="max-w-3xl">
 				<Card>
@@ -838,7 +875,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 											create(
 												asInput({
 													...values,
-													...(kind === 'servers'
+													...(['servers', 'databases'].includes(kind)
 														? {
 																os: 'Ubuntu 24.04 LTS',
 																agent: '0.1.0',
@@ -875,9 +912,18 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 					) : (
 						<FieldsForm
 							fields={fields}
+							normalizeValues={
+								kind === 'databases'
+									? (values) => databaseFormValues(values, service)
+									: undefined
+							}
 							initial={values}
 							submit={`Create mock ${labels[kind].toLowerCase()}`}
 							onSave={async (input) => {
+								input =
+									kind === 'databases'
+										? databaseFormValues(input, service)
+										: input;
 								const issue = validateResource(kind, asInput(input));
 								if (issue) throw new Error(issue);
 								await create(
@@ -968,25 +1014,31 @@ export function ResourceDetail({
 					<Actions
 						trigger="Manage"
 						items={[
-							{
-								label: resource.status === 'Stopped' ? 'Start' : 'Stop',
-								disabled: busy,
-								onClick: () => {
-									void run(() =>
-										service.lifecycle(
-											[id],
-											resource.status === 'Stopped' ? 'Start' : 'Stop',
-										),
-									);
-								},
-							},
-							{
-								label: 'Restart',
-								disabled: busy,
-								onClick: () => {
-									void run(() => service.lifecycle([id], 'Restart'));
-								},
-							},
+							...(kind === 'databases'
+								? []
+								: [
+										{
+											label: resource.status === 'Stopped' ? 'Start' : 'Stop',
+											disabled: busy,
+											onClick: () => {
+												void run(() =>
+													service.lifecycle(
+														[id],
+														resource.status === 'Stopped'
+															? 'Start'
+															: 'Stop',
+													),
+												);
+											},
+										},
+										{
+											label: 'Restart',
+											disabled: busy,
+											onClick: () => {
+												void run(() => service.lifecycle([id], 'Restart'));
+											},
+										},
+									]),
 							{
 								label: 'Delete',
 								danger: true,
@@ -1022,7 +1074,17 @@ export function ResourceDetail({
 							fields={
 								kind === 'websites'
 									? (values) => phpFields(fields, values, service)
-									: fields
+									: kind === 'databases'
+										? fields.map((field) =>
+												field.name === 'databaseServerId'
+													? {
+															...field,
+															disabled: true,
+															hint: 'Moving a database requires a migration (not available in this prototype).',
+														}
+													: field,
+											)
+										: fields
 							}
 							normalizeValues={
 								kind === 'websites'
@@ -1069,6 +1131,8 @@ export function ResourceDetail({
 					<MetricsChart title="CPU, memory & storage" offset={resource.cpu / 4} />
 					<MetricsChart title="Network traffic" mode="network" />
 				</div>
+			) : kind === 'databases' ? (
+				<DatabaseOverview resource={resource} />
 			) : (
 				<>
 					<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -1478,5 +1542,80 @@ function ServicesView({ resource }: { resource: Resource }) {
 				]}
 			/>
 		</Card>
+	);
+}
+
+function DatabaseOverview({ resource }: { resource: Resource }) {
+	const { service } = useMock();
+	const host = service.databaseServer(resource.config.databaseServerId ?? '');
+	return (
+		<>
+			<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+				<Metric
+					label="Database engine"
+					value={host?.engine ?? 'Unknown'}
+					detail={`Shared instance · v${host?.version ?? '—'}`}
+				/>
+				<Metric
+					label="Database size"
+					value={resource.config.size ?? '0 MB'}
+					detail="Logical database storage (mock)"
+				/>
+				<Metric
+					label="Connection"
+					value={resource.status}
+					detail="No dedicated container"
+				/>
+				<Metric
+					label="Central database server"
+					value={host?.name ?? 'Unknown'}
+					detail={service.serverName(resource.serverId)}
+				/>
+			</div>
+			<div className="detail-grid">
+				<Card title="Database connection">
+					<dl className="key-values">
+						<div>
+							<dt>Database</dt>
+							<dd>{resource.name}</dd>
+						</div>
+						<div>
+							<dt>Central instance</dt>
+							<dd>{host?.name}</dd>
+						</div>
+						<div>
+							<dt>Hostname</dt>
+							<dd>{host?.hostname}</dd>
+						</div>
+						<div>
+							<dt>Port</dt>
+							<dd>{host?.port}</dd>
+						</div>
+						<div>
+							<dt>Host server</dt>
+							<dd>
+								<NavLink href={`/servers/${resource.serverId}`}>
+									{service.serverName(resource.serverId)}
+								</NavLink>
+							</dd>
+						</div>
+						<div>
+							<dt>Created</dt>
+							<dd>
+								<DateText value={resource.created} />
+							</dd>
+						</div>
+					</dl>
+					<DemoNote>
+						This is a logical database on a shared database server. Creating or deleting
+						it never starts, stops, or removes a container. Connection details are
+						simulated.
+					</DemoNote>
+				</Card>
+				<Card title="Recent events">
+					<Timeline resourceId={resource.id} />
+				</Card>
+			</div>
+		</>
 	);
 }
