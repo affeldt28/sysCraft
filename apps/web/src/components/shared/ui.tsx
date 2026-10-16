@@ -74,7 +74,15 @@ export function Card({
 }
 export function Badge({ status }: { status: string }) {
 	const positive = ['Running', 'Connected', 'Completed', 'Healthy', 'Success', 'Enabled', 'Read'];
-	const warning = ['Deploying', 'Creating', 'Restoring', 'Unavailable', 'Unread'];
+	const warning = [
+		'Installing',
+		'Removing',
+		'Deploying',
+		'Creating',
+		'Restoring',
+		'Unavailable',
+		'Unread',
+	];
 	return (
 		<span
 			className={cn(
@@ -262,10 +270,12 @@ export function FieldsForm({
 	onSave,
 	submit = 'Save changes',
 	children,
+	normalizeValues,
 }: {
 	title?: string;
 	description?: string;
-	fields: FieldSpec[];
+	fields: FieldSpec[] | ((values: Record<string, string>) => FieldSpec[]);
+	normalizeValues?: (values: Record<string, string>, field: string) => Record<string, string>;
 	initial: Record<string, string>;
 	onSave: (values: Record<string, string>) => Promise<void> | void;
 	submit?: string;
@@ -301,13 +311,14 @@ export function FieldsForm({
 				</div>
 			)}
 			<div className="form-grid">
-				{fields.map((field) => (
+				{(typeof fields === 'function' ? fields(values) : fields).map((field) => (
 					<Field
 						key={field.name}
 						{...field}
 						value={values[field.name] ?? ''}
 						onChange={(value) => {
-							setValues({ ...values, [field.name]: value });
+							const next = { ...values, [field.name]: value };
+							setValues(normalizeValues ? normalizeValues(next, field.name) : next);
 							setSaved(false);
 						}}
 					/>

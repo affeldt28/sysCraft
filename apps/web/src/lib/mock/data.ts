@@ -25,6 +25,36 @@ function resource(
 }
 export function seedState(): MockState {
 	return {
+		php: [
+			{
+				id: 'php-1',
+				serverId: 'srv-1',
+				version: '8.4',
+				isDefault: true,
+				status: 'Installed',
+			},
+			{
+				id: 'php-2',
+				serverId: 'srv-1',
+				version: '8.3',
+				isDefault: false,
+				status: 'Installed',
+			},
+			{
+				id: 'php-3',
+				serverId: 'srv-2',
+				version: '8.4',
+				isDefault: true,
+				status: 'Installed',
+			},
+			{
+				id: 'php-4',
+				serverId: 'srv-2',
+				version: '8.2',
+				isDefault: false,
+				status: 'Installed',
+			},
+		],
 		tokens: [
 			{
 				id: 'token-1',

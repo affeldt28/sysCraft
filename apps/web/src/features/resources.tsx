@@ -34,11 +34,29 @@ import {
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { useMock } from '@/lib/mock/context';
+import type { MockService } from '@/lib/mock/service';
 import { delay, isDomain, validateResource } from '@/lib/mock/service';
 import { type Kind, labels, type Resource, type ResourceInput } from '@/lib/mock/types';
 import { BackupsView } from './backups';
 import { AccountsView } from './settings';
 
+function phpFields(fields: FieldSpec[], values: Record<string, string>, service: MockService) {
+	return fields.map((field) =>
+		field.name === 'php'
+			? {
+					...field,
+					options: [
+						{ value: '', label: 'Select an installed PHP version' },
+						...service.phpVersions(values.serverId ?? '').map((item) => ({
+							value: item.version,
+							label: `PHP ${item.version}${item.isDefault ? ' · Default' : ''}`,
+						})),
+					],
+					hint: 'Only versions installed on the assigned server are available.',
+				}
+			: field,
+	);
+}
 function useResourceFields(kind: Kind) {
 	const { state } = useMock();
 	const servers = state.resources
@@ -67,7 +85,7 @@ function useResourceFields(kind: Kind) {
 				label: 'Website type',
 				options: ['WordPress', 'PHP application', 'Static website', 'Docker application'],
 			},
-			{ name: 'php', label: 'PHP version', options: ['8.4', '8.3', '8.2'] },
+			{ name: 'php', label: 'PHP version', options: [] },
 			{ name: 'image', label: 'Docker image (if applicable)' },
 			{
 				name: 'cpuLimit',
@@ -445,7 +463,7 @@ function defaults(kind: Kind, serverId: string): Record<string, string> {
 			...common,
 			domain: '',
 			runtime: 'WordPress',
-			php: '8.4',
+			php: '',
 			image: '',
 			cpuLimit: '2',
 			memoryLimit: '1024',
@@ -478,10 +496,14 @@ function asInput(values: Record<string, string>): ResourceInput {
 }
 export function ResourceCreate({ kind }: { kind: Kind }) {
 	const { service } = useMock();
-	const fields = useResourceFields(kind);
-	const [values, setValues] = useState(() =>
-		defaults(kind, service.list('servers')[0]?.id ?? ''),
-	);
+	const baseFields = useResourceFields(kind);
+	const [values, setValues] = useState<Record<string, string>>(() => ({
+		...defaults(kind, service.list('servers')[0]?.id ?? ''),
+		...(kind === 'websites'
+			? { php: service.defaultPhp(service.list('servers')[0]?.id ?? '') }
+			: {}),
+	}));
+	const fields = phpFields(baseFields, values, service);
 	const [step, setStep] = useState(0);
 	const [error, setError] = useState('');
 	const [progress, setProgress] = useState(0);
@@ -697,7 +719,14 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 											{...field}
 											value={values[field.name] ?? ''}
 											onChange={(value) => {
-												setValues({ ...values, [field.name]: value });
+												setValues({
+													...values,
+													[field.name]: value,
+													...(field.name === 'serverId' &&
+													kind === 'websites'
+														? { php: service.defaultPhp(value) }
+														: {}),
+												});
 												setConnection('idle');
 											}}
 										/>
@@ -788,6 +817,11 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 								<p role="alert" className="form-error mt-5">
 									{error}
 								</p>
+							)}
+							{kind === 'websites' && step === 3 && (
+								<NavLink href="/php" className="text-xs underline block mt-4">
+									Manage PHP versions
+								</NavLink>
 							)}
 							<DemoNote />
 							<div className="flex justify-between border-t pt-5 mt-5">
@@ -985,7 +1019,24 @@ export function ResourceDetail({
 						<FieldsForm
 							key={id}
 							title={`${labels[kind]} settings`}
-							fields={fields}
+							fields={
+								kind === 'websites'
+									? (values) => phpFields(fields, values, service)
+									: fields
+							}
+							normalizeValues={
+								kind === 'websites'
+									? (values, field) =>
+											field === 'serverId'
+												? {
+														...values,
+														php: service.defaultPhp(
+															values.serverId ?? '',
+														),
+													}
+												: values
+									: undefined
+							}
 							initial={{
 								...resource.config,
 								name: resource.name,
@@ -993,6 +1044,11 @@ export function ResourceDetail({
 							}}
 							onSave={(input) => service.update(id, asInput(input))}
 						/>
+						{kind === 'websites' && (
+							<NavLink href="/php" className="text-xs underline block mt-4">
+								Manage PHP versions
+							</NavLink>
+						)}
 						<DemoNote>
 							Settings and environment variables are simulated. Use mock values only.
 						</DemoNote>

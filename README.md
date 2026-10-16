@@ -12,7 +12,7 @@ bun run --filter web dev
 ```
 
 Open http://127.0.0.1:3000. The web prototype needs no agent, token, or Rust runtime.
-It includes websites, containers, servers, databases, backups, security, activity,
+It includes websites, containers, servers, PHP versions, databases, backups, security, activity,
 notifications, and settings. Mock changes survive navigation and reset on refresh.
 Only theme and sidebar preferences persist locally. See the [prototype guide](docs/ui-prototype.md)
 for workflows, state architecture, verification, limitations, and future integration points.

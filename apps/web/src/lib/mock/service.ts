@@ -5,6 +5,7 @@ import {
 	type Kind,
 	labels,
 	type MockState,
+	phpCatalog,
 	type Resource,
 	type ResourceInput,
 	type Schedule,
@@ -137,7 +138,107 @@ export class MockService {
 			href: target ? `/${target.kind}/${target.id}` : '/activity',
 		});
 	}
+	phpVersions(serverId: string) {
+		return this.state.php.filter(
+			(item) => item.serverId === serverId && item.status === 'Installed',
+		);
+	}
+	defaultPhp(serverId: string) {
+		return (
+			this.phpVersions(serverId).find((item) => item.isDefault)?.version ??
+			this.phpVersions(serverId)[0]?.version ??
+			''
+		);
+	}
+	phpWebsites(serverId: string, version: string) {
+		return this.list('websites').filter(
+			(site) =>
+				site.serverId === serverId &&
+				['WordPress', 'PHP application'].includes(site.config.runtime ?? '') &&
+				site.config.php === version,
+		);
+	}
+	private validatePhp(input: ResourceInput) {
+		if (
+			['WordPress', 'PHP application'].includes(input.config.runtime ?? '') &&
+			!this.phpVersions(input.serverId).some((item) => item.version === input.config.php)
+		)
+			throw new Error(
+				'Select a PHP version installed on this server. Manage installations in PHP versions.',
+			);
+	}
+	async installPhp(serverId: string, version: string) {
+		if (!this.list('servers').some((server) => server.id === serverId))
+			throw new Error('Select an existing server.');
+		if (!phpCatalog.some((item) => item === version))
+			throw new Error('Choose an available PHP version.');
+		if (this.state.php.some((item) => item.serverId === serverId && item.version === version))
+			throw new Error('This version is already installed or being installed.');
+		const id = this.id('php');
+		this.commit((state) => {
+			state.php.push({ id, serverId, version, isDefault: false, status: 'Installing' });
+		});
+		await delay(900);
+		this.commit((state) => {
+			const item = state.php.find((item) => item.id === id);
+			if (!item) return;
+			item.status = 'Installed';
+			item.isDefault = !state.php.some(
+				(other) => other.serverId === serverId && other.isDefault,
+			);
+			this.event(
+				state,
+				'PHP installed',
+				`PHP ${version}`,
+				`Installation simulated on ${this.serverName(serverId)}. No packages were installed.`,
+			);
+		});
+	}
+	setDefaultPhp(id: string) {
+		const current = this.state.php.find((item) => item.id === id);
+		if (!current || current.status !== 'Installed')
+			throw new Error('Choose an installed PHP version.');
+		this.commit((state) => {
+			for (const item of state.php.filter((item) => item.serverId === current.serverId))
+				item.isDefault = item.id === id;
+			this.event(
+				state,
+				'PHP default updated',
+				`PHP ${current.version}`,
+				'Default for new websites changed in demo state. Existing websites are unchanged.',
+			);
+		});
+	}
+	async removePhp(id: string) {
+		const current = this.state.php.find((item) => item.id === id);
+		if (!current || current.status !== 'Installed')
+			throw new Error('This PHP installation is not available.');
+		if (this.phpWebsites(current.serverId, current.version).length)
+			throw new Error(
+				'Move all websites using this PHP version to another installed version before removing it.',
+			);
+		if (current.isDefault)
+			throw new Error(
+				'Choose another default PHP version on this server before removing it.',
+			);
+		this.commit((state) => {
+			const item = state.php.find((item) => item.id === id);
+			if (item) item.status = 'Removing';
+		});
+		await delay(900);
+		this.commit((state) => {
+			state.php = state.php.filter((item) => item.id !== id);
+			this.event(
+				state,
+				'PHP removed',
+				`PHP ${current.version}`,
+				'Removal simulated. No packages were removed.',
+			);
+		});
+	}
+
 	async create(kind: Kind, input: ResourceInput): Promise<Resource> {
+		if (kind === 'websites') this.validatePhp(input);
 		const error = validateResource(kind, input);
 		if (error) throw new Error(error);
 		if (this.list(kind).some((r) => r.name.toLowerCase() === input.name.trim().toLowerCase()))
@@ -150,6 +251,7 @@ export class MockService {
 		)
 			throw new Error('That domain is already assigned.');
 		await delay();
+		if (kind === 'websites') this.validatePhp(input);
 		const config = { ...input.config };
 		if (kind === 'databases')
 			Object.assign(config, {
@@ -190,8 +292,8 @@ export class MockService {
 							image:
 								input.config.image ||
 								(input.config.runtime === 'WordPress'
-									? 'wordpress:php8.4-fpm'
-									: 'php:8.4-fpm'),
+									? `wordpress:php${input.config.php}-fpm`
+									: `php:${input.config.php}-fpm`),
 							ports: '8080:80',
 							volumes: '',
 							environment: input.config.environment ?? '',
@@ -224,6 +326,7 @@ export class MockService {
 	async update(id: string, input: ResourceInput) {
 		const current = this.get(id);
 		if (!current) throw new Error('Resource not found.');
+		if (current.kind === 'websites') this.validatePhp(input);
 		const error = validateResource(current.kind, input);
 		if (error) throw new Error(error);
 		if (
@@ -238,6 +341,7 @@ export class MockService {
 		)
 			throw new Error('Select an existing server.');
 		await delay();
+		if (current.kind === 'websites') this.validatePhp(input);
 		this.commit((state) => {
 			const resource = state.resources.find((r) => r.id === id);
 			if (!resource) return;
@@ -258,7 +362,14 @@ export class MockService {
 				const primary = state.domains.find((d) => d.websiteId === id && d.primary);
 				if (primary) resource.config.domain = primary.hostname;
 				const container = state.resources.find((r) => r.id === resource.config.containerId);
-				if (container) container.serverId = resource.serverId;
+				if (container) {
+					container.serverId = resource.serverId;
+					if (['WordPress', 'PHP application'].includes(resource.config.runtime ?? ''))
+						container.config.image =
+							resource.config.runtime === 'WordPress'
+								? `wordpress:php${resource.config.php}-fpm`
+								: `php:${resource.config.php}-fpm`;
+				}
 			}
 			this.event(
 				state,
@@ -327,6 +438,7 @@ export class MockService {
 				(a) => !a.databaseId || !removed.has(a.databaseId),
 			);
 			for (const id of removed) delete state.services[id];
+			state.php = state.php.filter((item) => !removed.has(item.serverId));
 		});
 	}
 	domain(websiteId: string, hostname: string, id?: string) {

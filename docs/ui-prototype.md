@@ -25,6 +25,8 @@ so that command still requires the Phase 1 agent prerequisites and token.
   lifecycle controls, overview, logs, and settings.
 - Servers: inventory, three-step add wizard with selectable success/failure
   connection simulation, system overview, metrics, services, and settings.
+- PHP versions: centralized per-server demo installations, removal, defaults, usage
+  links, and website runtime selection. In-use and default versions cannot be removed.
 - Databases: MariaDB/PostgreSQL previews, creation, application/server assignment,
   overview, mock users/privileges, backups, settings, and delete confirmation.
 - Backups: central records, progress, restore confirmation, schedule/retention
@@ -37,7 +39,7 @@ so that command still requires the Phase 1 agent prerequisites and token.
   sidebar preferences, mock users, password-change preview, fixed invalid API
   placeholders, and advanced preferences.
 
-All 42 documented page patterns are registered with TanStack Router. Each detail
+All 43 documented page patterns are registered with TanStack Router. Each detail
 page uses the same application shell; no separate feature-specific architecture
 or API server has been introduced. Unknown resource IDs show a useful empty state.
 Table name links open resources, column headers sort, and right-click menus expose
@@ -114,4 +116,14 @@ unit tests and the existing agent-boundary tests. Coverage includes wizard
 validation and navigation, table filtering/sorting/pagination/selection, destructive
 confirmation, settings updates, theme synchronization, resource relationships,
 backup/restore guards, and session isolation. Browser verification covers all
-42 direct page patterns and representative desktop/mobile workflows.
+43 direct page patterns and representative desktop/mobile workflows.
+
+## PHP runtime management
+
+Open **PHP versions** in the sidebar (`/php`). The catalog is deterministic demo data.
+Installations and defaults are tracked per server. Installation/removal shows simulated
+progress and never contacts a server. Website creation and settings offer only versions
+installed on the assigned server; changing servers selects that server’s default.
+Changing a default affects new sites only. Migrate websites and choose another default
+before removing a version. Website PHP changes also update associated mock container
+images. All runtime changes reset on refresh with the rest of the mock workspace.

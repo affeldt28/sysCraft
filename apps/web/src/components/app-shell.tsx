@@ -33,6 +33,7 @@ const navigation = [
 	{ label: 'Containers', href: '/containers', icon: Box },
 	{ label: 'Servers', href: '/servers', icon: Server },
 	{ label: 'Databases', href: '/databases', icon: Database },
+	{ label: 'PHP versions', href: '/php', icon: Terminal },
 	{ label: 'Backups', href: '/backups', icon: Archive },
 	{ label: 'Security', href: '/security', icon: Shield },
 	{ label: 'Activity', href: '/activity', icon: Activity },
@@ -107,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<nav aria-label="Main navigation">
 					{navigation.map((item, index) => (
 						<div key={item.href}>
-							{index === 7 && <div className="nav-divider" />}
+							{index === 8 && <div className="nav-divider" />}
 							<NavLink
 								href={item.href}
 								onClick={() => setMobile(false)}
@@ -214,7 +215,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 											href={`/${segments.slice(0, index + 1).join('/')}`}
 										>
 											{service.get(segment)?.name ??
-												segment.replaceAll('-', ' ')}
+												(segment === 'php'
+													? 'PHP versions'
+													: segment.replaceAll('-', ' '))}
 										</NavLink>
 									</span>
 								))

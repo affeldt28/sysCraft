@@ -89,7 +89,16 @@ export interface Settings {
 	telemetry: boolean;
 	logRetention: string;
 }
+export interface PhpInstallation {
+	id: string;
+	serverId: string;
+	version: string;
+	isDefault: boolean;
+	status: 'Installed' | 'Installing' | 'Removing';
+}
+export const phpCatalog = ['8.4', '8.3', '8.2'] as const;
 export interface MockState {
+	php: PhpInstallation[];
 	tokens: { id: string; label: string; scope: string; value: string }[];
 	resources: Resource[];
 	domains: Domain[];

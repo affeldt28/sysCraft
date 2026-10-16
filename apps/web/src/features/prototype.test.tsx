@@ -141,4 +141,18 @@ describe('prototype interactions', () => {
 			expect(document.documentElement.classList.contains('dark')).toBe(false),
 		);
 	});
+	it('uses the central server default and installed PHP versions in the website wizard', async () => {
+		const service = new MockService();
+		service.setDefaultPhp('php-2');
+		setup(<ResourceCreate kind="websites" />, service);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Next' }));
+		await user.type(screen.getByLabelText(/Website name/), 'PHP demo');
+		await user.click(screen.getByRole('button', { name: 'Next' }));
+		await user.type(screen.getByLabelText(/Primary domain/), 'php-demo.example');
+		await user.click(screen.getByRole('button', { name: 'Next' }));
+		const select = screen.getByLabelText('PHP version') as HTMLSelectElement;
+		expect(select.value).toBe('8.3');
+		expect(Array.from(select.options).map((o) => o.value)).toEqual(['', '8.4', '8.3']);
+	});
 });
