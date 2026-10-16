@@ -1,24 +1,36 @@
 {
 	"name": "web",
-	"version": "0.1.0",
-	"type": "module",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"dev": "next dev --port 3000",
-		"build": "next build",
-		"start": "next start",
-		"check-types": "next typegen && tsc --noEmit"
+		"dev": "vite --host 127.0.0.1 --port 3000",
+		"build": "vite build",
+		"check-types": "tsr generate && tsc --noEmit",
+		"test": "vitest run"
 	},
 	"dependencies": {
-		"next": "16.3.8",
-		"react": "19.2.8",
-		"react-dom": "19.2.8"
+		"@ferrix/api-contract": "workspace:*",
+		"@tanstack/react-start": "1.169.3",
+		"@tanstack/react-router": "1.170.45",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"class-variance-authority": "0.7.1",
+		"clsx": "2.1.1",
+		"tailwind-merge": "3.7.0",
+		"lucide-react": "1.58.0",
+		"@radix-ui/react-slot": "1.5.0"
 	},
 	"devDependencies": {
-		"@repo/typescript-config": "*",
-		"@types/node": "26.4.1",
-		"@types/react": "19.2.18",
-		"@types/react-dom": "19.2.5",
+		"@repo/typescript-config": "workspace:*",
+		"@tanstack/router-cli": "1.167.45",
+		"@tailwindcss/vite": "4.3.3",
+		"tailwindcss": "4.3.3",
+		"@vitejs/plugin-react": "6.1.2",
+		"vite": "8.3.4",
+		"vitest": "5.0.5",
+		"@types/node": "26.6.5",
+		"@types/react": "19.3.0",
+		"@types/react-dom": "19.3.0",
 		"typescript": "7.0.2"
 	}
 }

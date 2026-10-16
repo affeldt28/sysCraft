@@ -11,9 +11,7 @@
 				".env*"
 			],
 			"outputs": [
-				".next/**",
-				"!.next/cache/**",
-				"!.next/dev/**"
+				"dist/**"
 			]
 		},
 		"check-types": {
@@ -24,6 +22,36 @@
 		"dev": {
 			"cache": false,
 			"persistent": true
+		},
+		"lint": {},
+		"//#lint:js": {
+			"cache": false
+		},
+		"format": {
+			"cache": false
+		},
+		"//#format:js": {
+			"cache": false
+		},
+		"test": {
+			"dependsOn": [
+				"^build"
+			]
 		}
-	}
+	},
+	"globalDependencies": [
+		"biome.json",
+		".editorconfig",
+		".env*"
+	],
+	"globalPassThroughEnv": [
+		"FERRIX_AGENT_*",
+		"RUST_LOG",
+		"CARGO_HOME",
+		"RUSTUP_HOME"
+	],
+	"globalEnv": [
+		"FERRIX_AGENT_URL",
+		"FERRIX_AGENT_TOKEN"
+	]
 }

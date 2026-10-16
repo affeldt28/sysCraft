@@ -1,21 +1,24 @@
 {
-	"extends": "@repo/typescript-config/nextjs.json",
+	"extends": "@repo/typescript-config/base.json",
 	"compilerOptions": {
-		"plugins": [
-			{
-				"name": "next"
-			}
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"jsx": "react-jsx",
+		"noEmit": true,
+		"types": [
+			"vite/client",
+			"node"
 		],
-		"strictNullChecks": true
+		"paths": {
+			"@/*": [
+				"./src/*"
+			]
+		},
+		"allowImportingTsExtensions": true
 	},
 	"include": [
-		"**/*.ts",
-		"**/*.tsx",
-		"next-env.d.ts",
-		"next.config.js",
-		".next/types/**/*.ts"
-	],
-	"exclude": [
-		"node_modules"
+		"src",
+		"vite.config.ts",
+		"vitest.config.ts"
 	]
 }

@@ -1,0 +1,44 @@
+{
+	"extends": [
+		"//"
+	],
+	"tasks": {
+		"build": {
+			"cache": false,
+			"inputs": [
+				"$TURBO_ROOT$/crates/**",
+				"$TURBO_ROOT$/Cargo.toml",
+				"$TURBO_ROOT$/Cargo.lock",
+				"$TURBO_ROOT$/rust-toolchain.toml"
+			],
+			"outputs": []
+		},
+		"lint": {
+			"cache": false,
+			"inputs": [
+				"$TURBO_ROOT$/crates/**",
+				"$TURBO_ROOT$/Cargo.toml",
+				"$TURBO_ROOT$/Cargo.lock",
+				"$TURBO_ROOT$/rust-toolchain.toml"
+			]
+		},
+		"check-types": {
+			"cache": false,
+			"inputs": [
+				"$TURBO_ROOT$/crates/**",
+				"$TURBO_ROOT$/Cargo.toml",
+				"$TURBO_ROOT$/Cargo.lock",
+				"$TURBO_ROOT$/rust-toolchain.toml"
+			]
+		},
+		"test": {
+			"cache": false,
+			"inputs": [
+				"$TURBO_ROOT$/crates/**",
+				"$TURBO_ROOT$/Cargo.toml",
+				"$TURBO_ROOT$/Cargo.lock",
+				"$TURBO_ROOT$/rust-toolchain.toml"
+			]
+		}
+	}
+}

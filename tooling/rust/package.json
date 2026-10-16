@@ -1,0 +1,12 @@
+{
+	"name": "@ferrix/rust",
+	"private": true,
+	"scripts": {
+		"build": "cd ../.. && cargo build --workspace --locked",
+		"lint": "cd ../.. && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
+		"format": "cd ../.. && cargo fmt --all",
+		"check-types": "cd ../.. && cargo check --workspace --all-targets --locked",
+		"test": "cd ../.. && cargo test --workspace --locked",
+		"dev": "cd ../.. && cargo watch --watch crates --watch Cargo.toml --watch Cargo.lock --exec \"run -p ferrix-agent --locked\""
+	}
+}

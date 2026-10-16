@@ -4,10 +4,13 @@
 	"scripts": {
 		"build": "turbo run build",
 		"dev": "turbo run dev",
-		"lint": "biome lint .",
-		"format": "biome format --write .",
+		"lint": "turbo run lint lint:js",
+		"format": "turbo run format format:js",
 		"check-types": "turbo run check-types",
-		"check": "biome check ."
+		"check": "biome check .",
+		"lint:js": "biome check .",
+		"format:js": "biome format --write .",
+		"test": "turbo run test"
 	},
 	"devDependencies": {
 		"turbo": "^2.11.9",
@@ -25,6 +28,8 @@
 	},
 	"workspaces": [
 		"apps/*",
-		"packages/*"
-	]
+		"packages/*",
+		"tooling/*"
+	],
+	"packageManager": "bun@1.4.2"
 }
