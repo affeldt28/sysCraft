@@ -6,8 +6,8 @@ contains a dashboard and a local Rust agent; it does not manage infrastructure y
 ## Stack and structure
 
 - `apps/web`: TanStack Start, React, strict TypeScript, Tailwind CSS, and shadcn/ui.
-- `crates/agent`: Tokio/Axum HTTP service with token authentication and JSON logs.
-- `crates/core`: shared Rust domain types and configuration errors.
+- `apps/agent`: Tokio/Axum HTTP service with token authentication and JSON logs.
+- `apps/core`: shared Rust domain types and configuration errors.
 - `packages/api-contract`: versioned TypeScript wire types and response validation.
 - `packages/typescript-config`: shared strict compiler settings.
 - `tooling/rust`: a private Bun workspace package that invokes Cargo at the root.

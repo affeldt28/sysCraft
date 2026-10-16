@@ -7,12 +7,12 @@ provides the application shell and theme preference, and calls the agent from a
 server function. The browser only receives a connection state and non-secret agent
 metadata. There is no browser-to-agent request and no separate API service.
 
-The Rust agent is the execution plane. In this milestone it only validates
+The Rust agent in `apps/agent` is the execution plane. In this milestone it only validates
 configuration, serves health/status, emits structured JSON startup/shutdown logs,
 and drains HTTP connections on Ctrl+C or SIGTERM. It binds exclusively to a loopback
 IP. It has no process execution or infrastructure management routes.
 
-`ferrix-core` owns shared Rust types/errors. `@ferrix/api-contract` defines the v1
+`ferrix-core` in `apps/core` owns shared Rust types/errors. `@ferrix/api-contract` defines the v1
 wire types and runtime response guard. The small contract is deliberately maintained
 in both languages rather than introducing a code generation toolchain. Rust API
 integration tests and TypeScript client tests assert the wire shape. Change both

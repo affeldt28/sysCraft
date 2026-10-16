@@ -7,6 +7,6 @@
 		"format": "cd ../.. && cargo fmt --all",
 		"check-types": "cd ../.. && cargo check --workspace --all-targets --locked",
 		"test": "cd ../.. && cargo test --workspace --locked",
-		"dev": "cd ../.. && cargo watch --watch crates --watch Cargo.toml --watch Cargo.lock --exec \"run -p ferrix-agent --locked\""
+		"dev": "cd ../.. && cargo watch --watch apps/agent --watch apps/core --watch Cargo.toml --watch Cargo.lock --exec \"run -p ferrix-agent --locked\""
 	}
 }
