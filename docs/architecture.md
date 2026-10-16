@@ -31,16 +31,17 @@ Errors use `{ "error": { "code": "unauthorized", "message": "..." } }`.
 Unknown paths and unsupported methods return JSON errors as well.
 Status and error responses use `Cache-Control: no-store`.
 
-Both services require a token generated with `openssl rand -hex 32`. The agent
+The agent and optional live web-to-agent check require a token generated with
+`openssl rand -hex 32`. The web prototype itself requires no credentials. The agent
 compares it in constant time and never silently disables authentication.
 No CORS policy is needed because browser requests do not contact the agent.
 
 ## Server boundary
 
-The route loader invokes a TanStack Start server function. Its implementation
+The dashboard’s optional live-status action invokes a TanStack Start server function. Its implementation
 imports the agent client on the server, reads server environment configuration,
-and sends the bearer token to the configured endpoint. Startup validates the URL
-and token. The client refuses redirects to prevent forwarding credentials to another
+and sends the bearer token to the configured endpoint. When supplied, startup validates the URL
+and token. Missing credentials leave live status unavailable without blocking the prototype. The client refuses redirects to prevent forwarding credentials to another
 endpoint and aborts requests after three seconds. The runtime contract guard
 rejects malformed or incompatible responses.
 
@@ -69,3 +70,12 @@ an ephemeral token, runs locked dependency installation, lint/format checks, typ
 checks, isolated tests, and builds. It needs no infrastructure services. Production
 adapters, deployment, persistence, privileged actions, and user authentication are
 outside this milestone.
+
+## Phase 2 prototype
+
+The web app now includes simulated resource management independent of the Rust
+agent. A provider-scoped typed mock service supplies immutable snapshots and
+mutations to every feature. No resource mutation calls the agent or any external
+service. Only the optional live status action uses the existing server boundary.
+See [UI prototype](ui-prototype.md) for the routes, state lifetime, shared components,
+validation, verification, limitations, and future API adapter boundary.

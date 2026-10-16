@@ -1,5 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { AppShell } from '@/components/app-shell';
+import { FeedbackProvider } from '@/components/shared/ui';
+import { MockProvider } from '@/lib/mock/context';
 import styles from '@/styles/globals.css?url';
 
 const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))}catch{}})()`;
@@ -15,9 +17,7 @@ export const Route = createRootRoute({
 	component: Root,
 	notFoundComponent: () => <p>Page not found.</p>,
 	errorComponent: () => (
-		<p role="alert">
-			The dashboard could not load. Check the server configuration and try again.
-		</p>
+		<p role="alert">This page could not load. Refresh to reset the prototype and try again.</p>
 	),
 });
 function Root() {
@@ -28,9 +28,13 @@ function Root() {
 				<script>{themeScript}</script>
 			</head>
 			<body>
-				<AppShell>
-					<Outlet />
-				</AppShell>
+				<MockProvider>
+					<FeedbackProvider>
+						<AppShell>
+							<Outlet />
+						</AppShell>
+					</FeedbackProvider>
+				</MockProvider>
 				<Scripts />
 			</body>
 		</html>

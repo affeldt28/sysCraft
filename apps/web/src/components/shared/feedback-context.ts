@@ -1,0 +1,13 @@
+import { createContext } from 'react';
+export interface Confirmation {
+	title: string;
+	message: string;
+	action: () => void | Promise<void>;
+	label?: string;
+}
+export const Feedback = createContext<{
+	confirm: (value: Confirmation) => void;
+	run: (action: () => void | Promise<unknown>, message?: string) => Promise<boolean>;
+	notify: (message: string) => void;
+	busy: boolean;
+} | null>(null);

@@ -7,9 +7,11 @@ import { readAgentConfig } from './src/lib/agent-config.ts';
 
 export default defineConfig(({ mode }) => {
 	const env = { ...loadEnv(mode, '../..', ''), ...process.env };
-	const config = readAgentConfig(env);
-	process.env.FERRIX_AGENT_URL = config.url.href;
-	process.env.FERRIX_AGENT_TOKEN = config.token;
+	if (env.FERRIX_AGENT_TOKEN) {
+		const config = readAgentConfig(env);
+		process.env.FERRIX_AGENT_URL = config.url.href;
+		process.env.FERRIX_AGENT_TOKEN = config.token;
+	}
 	return {
 		envDir: '../..',
 		resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

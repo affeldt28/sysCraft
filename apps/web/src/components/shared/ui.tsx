@@ -1,0 +1,800 @@
+import { Link } from '@tanstack/react-router';
+import { Check, ChevronDown, Inbox, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react';
+import { AlertDialog, ContextMenu, Dialog, DropdownMenu } from 'radix-ui';
+import { createContext, type FormEvent, type ReactNode, useContext, useId, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { useMock } from '@/lib/mock/context';
+import { delay } from '@/lib/mock/service';
+import { cn } from '@/lib/utils';
+import { type Confirmation, Feedback } from './feedback-context';
+
+export function NavLink({
+	href,
+	children,
+	className,
+	onClick,
+}: {
+	href: string;
+	children: ReactNode;
+	className?: string;
+	onClick?: () => void;
+}) {
+	return (
+		<Link to={href as '/'} onClick={onClick} className={className}>
+			{children}
+		</Link>
+	);
+}
+export function PageHeader({
+	eyebrow,
+	title,
+	description,
+	children,
+}: {
+	eyebrow?: string;
+	title: string;
+	description?: string;
+	children?: ReactNode;
+}) {
+	return (
+		<div className="page-heading">
+			<div>
+				{eyebrow && <p className="eyebrow">{eyebrow}</p>}
+				<h1>{title}</h1>
+				{description && <p className="text-muted-foreground mt-2 text-sm">{description}</p>}
+			</div>
+			<div className="flex flex-wrap items-center gap-2">{children}</div>
+		</div>
+	);
+}
+export function Card({
+	title,
+	description,
+	children,
+	className,
+}: {
+	title?: string;
+	description?: string;
+	children: ReactNode;
+	className?: string;
+}) {
+	return (
+		<section className={cn('panel', className)}>
+			{title && (
+				<div className="panel-heading">
+					<h2>{title}</h2>
+					{description && (
+						<p className="text-xs text-muted-foreground mt-1">{description}</p>
+					)}
+				</div>
+			)}
+			{children}
+		</section>
+	);
+}
+export function Badge({ status }: { status: string }) {
+	const positive = ['Running', 'Connected', 'Completed', 'Healthy', 'Success', 'Enabled', 'Read'];
+	const warning = ['Deploying', 'Creating', 'Restoring', 'Unavailable', 'Unread'];
+	return (
+		<span
+			className={cn(
+				'status-badge',
+				positive.includes(status)
+					? 'positive'
+					: warning.includes(status)
+						? 'warning'
+						: 'neutral',
+			)}
+		>
+			<span aria-hidden="true" className="status-dot" />
+			{status}
+		</span>
+	);
+}
+export function Usage({ value, label }: { value: number; label?: string }) {
+	return (
+		<div className="usage">
+			<div className="flex justify-between gap-4 text-xs">
+				<span>{label}</span>
+				<span className="tabular-nums">{value}%</span>
+			</div>
+			<div className="usage-track">
+				<div style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+			</div>
+		</div>
+	);
+}
+export function Metric({
+	label,
+	value,
+	detail,
+	icon,
+}: {
+	label: string;
+	value: string | number;
+	detail: string;
+	icon?: ReactNode;
+}) {
+	return (
+		<div className="metric panel">
+			<div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
+				<span>{label}</span>
+				{icon}
+			</div>
+			<p className="text-3xl font-semibold tracking-tight mt-4 tabular-nums">{value}</p>
+			<p className="mt-2 text-xs text-muted-foreground">{detail}</p>
+		</div>
+	);
+}
+export function Empty({
+	title = 'No results found',
+	description = 'Try another search or create your first resource.',
+	children,
+}: {
+	title?: string;
+	description?: string;
+	children?: ReactNode;
+}) {
+	return (
+		<div className="empty-state">
+			<Inbox size={26} aria-hidden="true" />
+			<h3>{title}</h3>
+			<p>{description}</p>
+			{children}
+		</div>
+	);
+}
+export function DemoNote({ children }: { children?: ReactNode }) {
+	return (
+		<p className="demo-note">
+			{children ??
+				'Prototype · Changes affect this browser session only. No infrastructure operations are performed.'}
+		</p>
+	);
+}
+export function Tabs({
+	items,
+	active,
+}: {
+	items: { label: string; href: string }[];
+	active: string;
+}) {
+	return (
+		<nav aria-label="Page sections" className="tabs">
+			{items.map((item) => (
+				<NavLink
+					key={item.href}
+					href={item.href}
+					className={active === item.href ? 'active' : ''}
+				>
+					{item.label}
+				</NavLink>
+			))}
+		</nav>
+	);
+}
+export type Option = string | { value: string; label: string };
+export interface FieldSpec {
+	name: string;
+	label: string;
+	type?: string;
+	options?: Option[];
+	hint?: string;
+	required?: boolean;
+	min?: number;
+	max?: number;
+	placeholder?: string;
+	disabled?: boolean;
+}
+export function Field({
+	label,
+	value,
+	onChange,
+	options,
+	type = 'text',
+	hint,
+	...props
+}: FieldSpec & { value: string; onChange: (value: string) => void }) {
+	const id = useId();
+	const { name, required, min, max, placeholder, disabled } = props;
+	return (
+		<div className="form-field">
+			<label htmlFor={id}>
+				{label}
+				{required && <span aria-hidden="true"> *</span>}
+			</label>
+			{options ? (
+				<select
+					id={id}
+					name={name}
+					value={value}
+					required={required}
+					disabled={disabled}
+					onChange={(e) => onChange(e.target.value)}
+				>
+					{options.map((option) => {
+						const item =
+							typeof option === 'string' ? { value: option, label: option } : option;
+						return (
+							<option key={item.value} value={item.value}>
+								{item.label}
+							</option>
+						);
+					})}
+				</select>
+			) : type === 'textarea' ? (
+				<textarea
+					id={id}
+					name={name}
+					value={value}
+					required={required}
+					placeholder={placeholder}
+					disabled={disabled}
+					rows={4}
+					onChange={(e) => onChange(e.target.value)}
+					className="font-mono text-xs"
+				/>
+			) : (
+				<input
+					id={id}
+					name={name}
+					type={type}
+					step={type === 'number' ? 'any' : undefined}
+					value={value}
+					min={min}
+					max={max}
+					placeholder={placeholder}
+					required={required}
+					disabled={disabled}
+					autoComplete="off"
+					onChange={(e) => onChange(e.target.value)}
+				/>
+			)}
+			{hint && <p>{hint}</p>}
+		</div>
+	);
+}
+export function FieldsForm({
+	title,
+	description,
+	fields,
+	initial,
+	onSave,
+	submit = 'Save changes',
+	children,
+}: {
+	title?: string;
+	description?: string;
+	fields: FieldSpec[];
+	initial: Record<string, string>;
+	onSave: (values: Record<string, string>) => Promise<void> | void;
+	submit?: string;
+	children?: ReactNode;
+}) {
+	const [values, setValues] = useState(initial);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState('');
+	const [saved, setSaved] = useState(false);
+	async function save(event: FormEvent) {
+		event.preventDefault();
+		setBusy(true);
+		setError('');
+		setSaved(false);
+		try {
+			await delay(350);
+			await onSave(values);
+			setSaved(true);
+		} catch (error) {
+			setError(error instanceof Error ? error.message : 'Unable to save. Try again.');
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<form onSubmit={save} className="space-y-5">
+			{title && (
+				<div>
+					<h2 className="font-semibold">{title}</h2>
+					{description && (
+						<p className="text-sm text-muted-foreground mt-1">{description}</p>
+					)}
+				</div>
+			)}
+			<div className="form-grid">
+				{fields.map((field) => (
+					<Field
+						key={field.name}
+						{...field}
+						value={values[field.name] ?? ''}
+						onChange={(value) => {
+							setValues({ ...values, [field.name]: value });
+							setSaved(false);
+						}}
+					/>
+				))}
+			</div>
+			{children}
+			{error && (
+				<p role="alert" className="form-error">
+					{error}
+				</p>
+			)}
+			<div className="flex items-center gap-3">
+				<Button type="submit" disabled={busy}>
+					{busy && <LoaderCircle size={14} className="animate-spin" />}
+					{busy ? 'Saving…' : submit}
+				</Button>
+				{saved && (
+					<p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
+						Saved in demo state.
+					</p>
+				)}
+			</div>
+		</form>
+	);
+}
+export function Modal({
+	open,
+	onOpenChange,
+	title,
+	description,
+	children,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	title: string;
+	description?: string;
+	children: ReactNode;
+}) {
+	return (
+		<Dialog.Root open={open} onOpenChange={onOpenChange}>
+			<Dialog.Portal>
+				<Dialog.Overlay className="dialog-overlay" />
+				<Dialog.Content className="dialog-content">
+					<Dialog.Title className="text-lg font-semibold pr-8">{title}</Dialog.Title>
+					<Dialog.Description className="mt-2 mb-6 text-sm text-muted-foreground">
+						{description ??
+							'This action is simulated. No real resources or credentials are changed.'}
+					</Dialog.Description>
+					<Dialog.Close asChild>
+						<button className="dialog-close" aria-label="Close dialog">
+							<X size={18} />
+						</button>
+					</Dialog.Close>
+					{children}
+				</Dialog.Content>
+			</Dialog.Portal>
+		</Dialog.Root>
+	);
+}
+export interface Action {
+	label: string;
+	onClick: () => void;
+	danger?: boolean;
+	disabled?: boolean;
+}
+export function Actions({
+	items,
+	label = 'Resource actions',
+	trigger,
+}: {
+	items: Action[];
+	label?: string;
+	trigger?: ReactNode;
+}) {
+	return (
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger asChild>
+				<Button variant="outline" size={trigger ? 'default' : 'icon'} aria-label={label}>
+					{trigger ?? <MoreHorizontal size={16} />}
+				</Button>
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Portal>
+				<DropdownMenu.Content className="menu-content" align="end" sideOffset={6}>
+					{items.map((item) => (
+						<DropdownMenu.Item
+							key={item.label}
+							className={cn('menu-item', item.danger && 'text-destructive')}
+							disabled={item.disabled}
+							onSelect={item.onClick}
+						>
+							{item.label}
+						</DropdownMenu.Item>
+					))}
+				</DropdownMenu.Content>
+			</DropdownMenu.Portal>
+		</DropdownMenu.Root>
+	);
+}
+export function FeedbackProvider({ children }: { children: ReactNode }) {
+	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+	const [toast, setToast] = useState('');
+	const [error, setError] = useState('');
+	const [busy, setBusy] = useState(false);
+	async function run(
+		action: () => void | Promise<unknown>,
+		message = 'Simulation completed. No infrastructure changed.',
+	) {
+		setBusy(true);
+		try {
+			await action();
+			setToast(message);
+			return true;
+		} catch (error) {
+			setToast(
+				error instanceof Error ? error.message : 'Simulation failed. Please try again.',
+			);
+			return false;
+		} finally {
+			setBusy(false);
+		}
+	}
+	async function accept() {
+		if (!confirmation) return;
+		setBusy(true);
+		setError('');
+		try {
+			await confirmation.action();
+			setConfirmation(null);
+			setToast('Simulation completed. No infrastructure changed.');
+		} catch (error) {
+			setError(error instanceof Error ? error.message : 'Action failed.');
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Feedback.Provider
+			value={{
+				confirm: (value) => {
+					setError('');
+					setConfirmation(value);
+				},
+				run,
+				notify: setToast,
+				busy,
+			}}
+		>
+			{children}
+			<AlertDialog.Root
+				open={!!confirmation}
+				onOpenChange={(open) => {
+					if (!open && !busy) setConfirmation(null);
+				}}
+			>
+				<AlertDialog.Portal>
+					<AlertDialog.Overlay className="dialog-overlay" />
+					<AlertDialog.Content className="dialog-content max-w-md">
+						<AlertDialog.Title className="text-lg font-semibold">
+							{confirmation?.title}
+						</AlertDialog.Title>
+						<AlertDialog.Description className="my-4 text-sm text-muted-foreground">
+							{confirmation?.message}
+						</AlertDialog.Description>
+						{error && (
+							<p role="alert" className="form-error mb-4">
+								{error}
+							</p>
+						)}
+						<div className="flex justify-end gap-2">
+							<AlertDialog.Cancel asChild>
+								<Button variant="outline" disabled={busy}>
+									Cancel
+								</Button>
+							</AlertDialog.Cancel>
+							<Button
+								onClick={accept}
+								disabled={busy}
+								className="bg-destructive text-white"
+							>
+								{busy ? 'Simulating…' : (confirmation?.label ?? 'Confirm')}
+							</Button>
+						</div>
+					</AlertDialog.Content>
+				</AlertDialog.Portal>
+			</AlertDialog.Root>
+			{toast && (
+				<div role="status" className="toast">
+					<Check size={17} />
+					<span>{toast}</span>
+					<button onClick={() => setToast('')} aria-label="Dismiss notification">
+						<X size={16} />
+					</button>
+				</div>
+			)}
+		</Feedback.Provider>
+	);
+}
+export function useFeedback() {
+	const context = useContext(Feedback);
+	if (!context) throw new Error('FeedbackProvider is required');
+	return context;
+}
+export interface Column<T> {
+	key: string;
+	label: string;
+	value: (row: T) => string | number;
+	render?: (row: T) => ReactNode;
+}
+export function filterRows<T>(rows: T[], columns: Column<T>[], query: string) {
+	const normalized = query.trim().toLowerCase();
+	return rows.filter((row) =>
+		columns.some((col) => String(col.value(row)).toLowerCase().includes(normalized)),
+	);
+}
+export function DataTable<T extends { id: string }>({
+	rows,
+	columns,
+	actions,
+	bulk,
+	filter,
+	searchLabel = 'Search resources',
+	empty,
+	initialSort,
+}: {
+	rows: T[];
+	columns: Column<T>[];
+	actions?: (row: T) => Action[];
+	bulk?: (ids: string[]) => ReactNode;
+	filter?: ReactNode;
+	searchLabel?: string;
+	empty?: string;
+	initialSort?: string;
+}) {
+	const [query, setQuery] = useState('');
+	const [sort, setSort] = useState(initialSort ?? columns[0]?.key ?? '');
+	const [descending, setDescending] = useState(false);
+	const [page, setPage] = useState(1);
+	const [size, setSize] = useState(5);
+	const [selected, setSelected] = useState<string[]>([]);
+	const filtered = filterRows(rows, columns, query);
+	const column = columns.find((col) => col.key === sort);
+	const ordered = [...filtered].sort((a, b) => {
+		const av = column?.value(a) ?? '';
+		const bv = column?.value(b) ?? '';
+		return (
+			(typeof av === 'number' && typeof bv === 'number'
+				? av - bv
+				: String(av).localeCompare(String(bv))) * (descending ? -1 : 1)
+		);
+	});
+	const pages = Math.max(1, Math.ceil(ordered.length / size));
+	const currentPage = Math.min(page, pages);
+	const visible = ordered.slice((currentPage - 1) * size, currentPage * size);
+	const chosen = selected.filter((id) => rows.some((row) => row.id === id));
+	const all = visible.length > 0 && visible.every((row) => chosen.includes(row.id));
+	function toggle(id: string) {
+		setSelected(chosen.includes(id) ? chosen.filter((value) => value !== id) : [...chosen, id]);
+	}
+	return (
+		<div className="table-panel">
+			<div className="table-toolbar">
+				<div className="search-input">
+					<Search size={15} />
+					<input
+						aria-label={searchLabel}
+						placeholder={searchLabel}
+						value={query}
+						onChange={(event) => {
+							setQuery(event.target.value);
+							setPage(1);
+						}}
+					/>
+					{query && (
+						<button aria-label="Clear search" onClick={() => setQuery('')}>
+							<X size={14} />
+						</button>
+					)}
+				</div>
+				<div className="flex items-center gap-2 flex-wrap">
+					{filter}
+					{chosen.length > 0 && (
+						<>
+							<span className="text-xs text-muted-foreground">
+								{chosen.length} selected
+							</span>
+							{bulk?.(chosen)}
+							<Button variant="outline" onClick={() => setSelected([])}>
+								Clear selection
+							</Button>
+						</>
+					)}
+				</div>
+			</div>
+			<div className="table-scroll">
+				<table>
+					<thead>
+						<tr>
+							{bulk && (
+								<th className="w-10">
+									<input
+										type="checkbox"
+										aria-label="Select all on this page"
+										checked={all}
+										onChange={() =>
+											setSelected(
+												all
+													? chosen.filter(
+															(id) =>
+																!visible.some(
+																	(row) => row.id === id,
+																),
+														)
+													: [
+															...new Set([
+																...chosen,
+																...visible.map((row) => row.id),
+															]),
+														],
+											)
+										}
+									/>
+								</th>
+							)}
+							{columns.map((col) => (
+								<th
+									key={col.key}
+									aria-sort={
+										sort === col.key
+											? descending
+												? 'descending'
+												: 'ascending'
+											: 'none'
+									}
+								>
+									<button
+										onClick={() => {
+											if (sort === col.key) setDescending(!descending);
+											else {
+												setSort(col.key);
+												setDescending(false);
+											}
+											setPage(1);
+										}}
+									>
+										{col.label}
+										<ChevronDown
+											size={12}
+											className={
+												sort === col.key ? 'opacity-100' : 'opacity-30'
+											}
+										/>
+									</button>
+								</th>
+							))}
+							{actions && (
+								<th>
+									<span className="sr-only">Actions</span>
+								</th>
+							)}
+						</tr>
+					</thead>
+					<tbody>
+						{visible.map((row) => {
+							const content = (
+								<tr
+									key={row.id}
+									className={chosen.includes(row.id) ? 'selected' : ''}
+								>
+									{bulk && (
+										<td>
+											<input
+												type="checkbox"
+												checked={chosen.includes(row.id)}
+												aria-label={`Select ${String(columns[0]?.value(row))}`}
+												onChange={() => toggle(row.id)}
+											/>
+										</td>
+									)}
+									{columns.map((col) => (
+										<td key={col.key}>{col.render?.(row) ?? col.value(row)}</td>
+									))}
+									{actions && (
+										<td className="text-right">
+											<Actions
+												label={`Actions for ${String(columns[0]?.value(row))}`}
+												items={actions(row)}
+											/>
+										</td>
+									)}
+								</tr>
+							);
+							return actions ? (
+								<ContextMenu.Root key={row.id}>
+									<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
+									<ContextMenu.Portal>
+										<ContextMenu.Content className="menu-content">
+											{actions(row).map((action) => (
+												<ContextMenu.Item
+													key={action.label}
+													onSelect={action.onClick}
+													disabled={action.disabled}
+													className={cn(
+														'menu-item',
+														action.danger && 'text-destructive',
+													)}
+												>
+													{action.label}
+												</ContextMenu.Item>
+											))}
+										</ContextMenu.Content>
+									</ContextMenu.Portal>
+								</ContextMenu.Root>
+							) : (
+								content
+							);
+						})}
+					</tbody>
+				</table>
+			</div>
+			{visible.length === 0 && (
+				<Empty description={empty ?? 'Try a different search or filter.'} />
+			)}
+			<div className="table-footer">
+				<p>
+					{ordered.length === 0
+						? '0 results'
+						: `${(currentPage - 1) * size + 1}–${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
+				</p>
+				<div className="flex gap-2 items-center">
+					<select
+						aria-label="Rows per page"
+						value={size}
+						onChange={(e) => {
+							setSize(Number(e.target.value));
+							setPage(1);
+						}}
+					>
+						{[5, 10, 20].map((n) => (
+							<option key={n} value={n}>
+								{n} / page
+							</option>
+						))}
+					</select>
+					<Button
+						variant="outline"
+						disabled={currentPage === 1}
+						onClick={() => setPage(currentPage - 1)}
+					>
+						Previous
+					</Button>
+					<span>
+						{currentPage} / {pages}
+					</span>
+					<Button
+						variant="outline"
+						disabled={currentPage === pages}
+						onClick={() => setPage(currentPage + 1)}
+					>
+						Next
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
+}
+export function DateText({ value }: { value: string }) {
+	const { state } = useMock();
+	const date = new Date(value);
+	const locale = state.settings.language === 'Deutsch' ? 'de-DE' : 'en-GB';
+	const day =
+		state.settings.dateFormat === 'YYYY-MM-DD'
+			? date.toISOString().slice(0, 10)
+			: new Intl.DateTimeFormat(locale, {
+					timeZone: 'UTC',
+					day: '2-digit',
+					month: 'short',
+					year: 'numeric',
+				}).format(date);
+	const time = new Intl.DateTimeFormat(locale, {
+		timeZone: 'UTC',
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: state.settings.timeFormat === '12 hour',
+	}).format(date);
+	return (
+		<time dateTime={value}>
+			{day} · {time}
+		</time>
+	);
+}
