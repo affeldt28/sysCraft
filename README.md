@@ -1,7 +1,22 @@
 # Ferrix
 
-A lightweight, open-source server and web hosting control panel. This first milestone
-contains a dashboard and a local Rust agent; it does not manage infrastructure yet.
+A lightweight, open-source server and web hosting control panel. The current milestone
+is a complete interactive UI prototype backed by simulated resources, alongside the
+minimal local Rust agent. No real infrastructure management is implemented.
+
+## Try the UI prototype
+
+```sh
+bun install
+bun run --filter web dev
+```
+
+Open http://127.0.0.1:3000. The web prototype needs no agent, token, or Rust runtime.
+It includes websites, containers, servers, databases, backups, security, activity,
+notifications, and settings. Mock changes survive navigation and reset on refresh.
+Only theme and sidebar preferences persist locally. See the [prototype guide](docs/ui-prototype.md)
+for workflows, state architecture, verification, limitations, and future integration points.
+The remaining setup below is for running the web and Rust agent together.
 
 ## Stack and structure
 
@@ -50,8 +65,8 @@ Open http://127.0.0.1:3000. Turbo starts the web server and cargo-watch, which
 restarts the Rust agent when its sources or Cargo configuration change.
 Restart `bun run dev` after changing `.env` or process environment values. The agent
 listens on http://127.0.0.1:8081. Non-loopback agent bindings are rejected.
-The dashboard loads agent status on the server and supports manual refresh.
-An initial Unavailable state while Cargo is compiling is normal; refresh afterward.
+The dashboard can optionally check live agent status on the server. Simulated
+resources work independently of that connection.
 
 Configuration is loaded from root `.env`; process environment values take precedence.
 The web reads `FERRIX_AGENT_URL` and `FERRIX_AGENT_TOKEN`; the agent reads
@@ -68,11 +83,11 @@ The development web server also binds to loopback.
 | `bun run lint` | Biome checks (including formatting/imports), rustfmt check, and Clippy |
 | `bun run format` | Apply Biome and rustfmt formatting |
 | `bun run check-types` | Generate route types, run TypeScript and Cargo check |
-| `bun run test` | Web boundary tests and Rust unit/API tests |
+| `bun run test` | Prototype interaction/service tests, agent boundary tests, and Rust unit/API tests |
 | `bun run check` | Run only the Biome checks |
 | `cargo run -p ferrix-agent --locked` | Run the Rust agent independently from the root |
 
-Builds validate web configuration, so configure the token before building.
+Web builds require no token. If an agent token is supplied, it is validated.
 The CI workflow generates a temporary token; no running agent or production
 services are required by its tests or build. All checks use the committed lockfiles.
 Web build output is cached by Turbo. Cargo uses its own incremental build cache;
