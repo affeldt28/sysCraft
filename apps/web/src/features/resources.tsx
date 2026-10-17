@@ -1,16 +1,4 @@
 import { useNavigate } from '@tanstack/react-router';
-import {
-	ArrowLeft,
-	ArrowRight,
-	Box,
-	Check,
-	Database,
-	ExternalLink,
-	Globe,
-	LoaderCircle,
-	Plus,
-	Server,
-} from 'lucide-react';
 import { useState } from 'react';
 import { MetricsChart } from '@/components/shared/charts';
 import {
@@ -33,6 +21,19 @@ import {
 	useFeedback,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import {
+	ArrowLeft,
+	ArrowRight,
+	Box,
+	Check,
+	Database,
+	ExternalLink,
+	Globe,
+	LoaderCircle,
+	Plus,
+	Server,
+} from '@/components/ui/icons';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import type { MockService } from '@/lib/mock/service';
 import { delay, isDomain, validateResource } from '@/lib/mock/service';
@@ -392,7 +393,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 				columns={columns}
 				searchLabel={`Search ${kind}…`}
 				filter={
-					<select
+					<SearchableSelect
 						aria-label="Filter by status"
 						value={status}
 						onChange={(e) => setStatus(e.target.value)}
@@ -405,7 +406,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 						].map((s) => (
 							<option key={s}>{s}</option>
 						))}
-					</select>
+					</SearchableSelect>
 				}
 				bulk={(ids) => (
 					<Actions
@@ -1453,7 +1454,7 @@ export function LogViewer({ resource }: { resource: Resource }) {
 					value={query}
 					onChange={(e) => setQuery(e.target.value)}
 				/>
-				<select
+				<SearchableSelect
 					aria-label="Filter log level"
 					value={level}
 					onChange={(e) => setLevel(e.target.value)}
@@ -1461,7 +1462,7 @@ export function LogViewer({ resource }: { resource: Resource }) {
 					{['All levels', 'INFO', 'WARN', 'ERROR'].map((l) => (
 						<option key={l}>{l}</option>
 					))}
-				</select>
+				</SearchableSelect>
 				<Button
 					variant="outline"
 					onClick={() => {

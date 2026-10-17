@@ -1,4 +1,3 @@
-import { Plus, Terminal } from 'lucide-react';
 import { useState } from 'react';
 import {
 	Badge,
@@ -12,6 +11,8 @@ import {
 	useFeedback,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Plus, Terminal } from '@/components/ui/icons';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import { phpCatalog } from '@/lib/mock/types';
 
@@ -177,7 +178,7 @@ export function PhpPage() {
 				]}
 				filter={
 					<>
-						<select
+						<SearchableSelect
 							aria-label="Filter PHP by server"
 							value={serverId}
 							onChange={(e) => setServerId(e.target.value)}
@@ -188,8 +189,8 @@ export function PhpPage() {
 									{server.name}
 								</option>
 							))}
-						</select>
-						<select
+						</SearchableSelect>
+						<SearchableSelect
 							aria-label="Filter PHP installation"
 							value={status}
 							onChange={(e) => setStatus(e.target.value)}
@@ -197,7 +198,7 @@ export function PhpPage() {
 							{['All versions', 'Installed', 'Not installed'].map((value) => (
 								<option key={value}>{value}</option>
 							))}
-						</select>
+						</SearchableSelect>
 					</>
 				}
 				actions={(row) =>

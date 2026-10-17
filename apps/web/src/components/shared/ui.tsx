@@ -1,8 +1,17 @@
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronDown, Inbox, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react';
 import { AlertDialog, ContextMenu, Dialog, DropdownMenu } from 'radix-ui';
 import { createContext, type FormEvent, type ReactNode, useContext, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import {
+	Check,
+	ChevronDown,
+	Inbox,
+	LoaderCircle,
+	MoreHorizontal,
+	Search,
+	X,
+} from '@/components/ui/icons';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import { delay } from '@/lib/mock/service';
 import { cn } from '@/lib/utils';
@@ -212,7 +221,7 @@ export function Field({
 				{required && <span aria-hidden="true"> *</span>}
 			</label>
 			{options ? (
-				<select
+				<SearchableSelect
 					id={id}
 					name={name}
 					value={value}
@@ -229,7 +238,7 @@ export function Field({
 							</option>
 						);
 					})}
-				</select>
+				</SearchableSelect>
 			) : type === 'textarea' ? (
 				<textarea
 					id={id}
@@ -748,7 +757,7 @@ export function DataTable<T extends { id: string }>({
 						: `${(currentPage - 1) * size + 1}–${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
 				</p>
 				<div className="flex gap-2 items-center">
-					<select
+					<SearchableSelect
 						aria-label="Rows per page"
 						value={size}
 						onChange={(e) => {
@@ -761,7 +770,7 @@ export function DataTable<T extends { id: string }>({
 								{n} / page
 							</option>
 						))}
-					</select>
+					</SearchableSelect>
 					<Button
 						variant="outline"
 						disabled={currentPage === 1}

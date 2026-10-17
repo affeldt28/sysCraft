@@ -1,4 +1,3 @@
-import { Activity as ActivityIcon, Plus, ScanSearch, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { MetricsChart } from '@/components/shared/charts';
 import {
@@ -16,6 +15,14 @@ import {
 	useFeedback,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import {
+	Activity as ActivityIcon,
+	Plus,
+	ScanSearch,
+	ShieldAlert,
+	ShieldCheck,
+} from '@/components/ui/icons';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import { Timeline } from './resources';
 export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
@@ -172,7 +179,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 							},
 						]}
 						filter={
-							<select
+							<SearchableSelect
 								aria-label="Filter detection category"
 								value={category}
 								onChange={(e) => setCategory(e.target.value)}
@@ -186,7 +193,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 								].map((c) => (
 									<option key={c}>{c}</option>
 								))}
-							</select>
+							</SearchableSelect>
 						}
 						actions={(d) => [
 							{
@@ -313,7 +320,7 @@ export function ActivityPage({
 					},
 				]}
 				filter={
-					<select
+					<SearchableSelect
 						aria-label="Filter event type"
 						value={type}
 						onChange={(e) => setType(e.target.value)}
@@ -321,7 +328,7 @@ export function ActivityPage({
 						{['All events', ...new Set(state.activity.map((a) => a.type))].map((t) => (
 							<option key={t}>{t}</option>
 						))}
-					</select>
+					</SearchableSelect>
 				}
 				actions={(a) => [{ label: 'View event details', onClick: () => setDetail(a.id) }]}
 			/>
@@ -402,7 +409,7 @@ export function NotificationsPage() {
 				]}
 				filter={
 					<>
-						<select
+						<SearchableSelect
 							aria-label="Filter notification category"
 							value={category}
 							onChange={(e) => setCategory(e.target.value)}
@@ -413,8 +420,8 @@ export function NotificationsPage() {
 							].map((c) => (
 								<option key={c}>{c}</option>
 							))}
-						</select>
-						<select
+						</SearchableSelect>
+						<SearchableSelect
 							aria-label="Filter notification read status"
 							value={read}
 							onChange={(e) => setRead(e.target.value)}
@@ -422,7 +429,7 @@ export function NotificationsPage() {
 							{['All notifications', 'Unread', 'Read'].map((v) => (
 								<option key={v}>{v}</option>
 							))}
-						</select>
+						</SearchableSelect>
 					</>
 				}
 				actions={(n) => [

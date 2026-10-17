@@ -1,4 +1,8 @@
 import type { AgentConnection } from '@ferrix/api-contract';
+import { useState } from 'react';
+import { MetricsChart } from '@/components/shared/charts';
+import { Badge, Card, DataTable, Metric, NavLink, PageHeader, Usage } from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
 import {
 	ArrowUpRight,
 	Box,
@@ -8,11 +12,7 @@ import {
 	RefreshCw,
 	Server,
 	ShieldCheck,
-} from 'lucide-react';
-import { useState } from 'react';
-import { MetricsChart } from '@/components/shared/charts';
-import { Badge, Card, DataTable, Metric, NavLink, PageHeader, Usage } from '@/components/shared/ui';
-import { Button } from '@/components/ui/button';
+} from '@/components/ui/icons';
 import { getAgentStatus } from '@/lib/agent.functions';
 import { useMock } from '@/lib/mock/context';
 import { Timeline } from './resources';

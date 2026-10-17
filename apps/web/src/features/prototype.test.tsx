@@ -151,9 +151,14 @@ describe('prototype interactions', () => {
 		await user.click(screen.getByRole('button', { name: 'Next' }));
 		await user.type(screen.getByLabelText(/Primary domain/), 'php-demo.example');
 		await user.click(screen.getByRole('button', { name: 'Next' }));
-		const select = screen.getByLabelText('PHP version') as HTMLSelectElement;
-		expect(select.value).toBe('8.3');
-		expect(Array.from(select.options).map((o) => o.value)).toEqual(['', '8.4', '8.3']);
+		const select = screen.getByLabelText('PHP version');
+		expect(select.textContent).toContain('8.3');
+		await user.click(select);
+		expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+			'Select an installed PHP version',
+			'PHP 8.4',
+			'PHP 8.3 · Default',
+		]);
 	});
 	it('creates a logical database on a selected central instance without creating a container', async () => {
 		const service = setup(<ResourceCreate kind="databases" />);
@@ -161,7 +166,9 @@ describe('prototype interactions', () => {
 		const user = userEvent.setup();
 		await user.type(await screen.findByLabelText(/Database name/), 'ui_shared');
 		expect(screen.queryByLabelText('Database engine')).toBeNull();
-		await user.selectOptions(screen.getByLabelText(/Central database server/), 'dbs-postgres');
+		await user.click(screen.getByLabelText(/Central database server/));
+		await user.type(screen.getByLabelText('Search options'), 'PostgreSQL');
+		await user.click(screen.getByRole('option', { name: /PostgreSQL/ }));
 		await user.click(screen.getByRole('button', { name: 'Create mock database' }));
 		await screen.findByRole('heading', { name: 'Database created' }, { timeout: 3000 });
 		expect(

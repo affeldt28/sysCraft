@@ -8,6 +8,7 @@ import {
 	XAxis,
 	YAxis,
 } from 'recharts';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Card } from './ui';
 
 const series: Record<string, number[]> = {
@@ -47,7 +48,7 @@ export function MetricsChart({
 		<Card>
 			<div className="flex items-center justify-between gap-3 mb-6">
 				<h2>{title}</h2>
-				<select
+				<SearchableSelect
 					aria-label={`Time range for ${title}`}
 					value={range}
 					onChange={(e) => setRange(e.target.value)}
@@ -55,7 +56,7 @@ export function MetricsChart({
 					<option value="1h">Last hour</option>
 					<option value="24h">Last 24 hours</option>
 					<option value="7d">Last 7 days</option>
-				</select>
+				</SearchableSelect>
 			</div>
 			<div
 				className="h-52 w-full min-w-0"

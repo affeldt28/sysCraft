@@ -111,3 +111,16 @@ token is for local development, not production user authentication. The web serv
 has no user authentication and must remain local. No production hosting adapter or
 deployment automation is included; the web build exports a server handler for a
 future hosting adapter. The agent runs without privileged operations.
+
+### Web icons and dropdowns
+
+Ferrix reuses Company Run v2's searchable Radix selection pattern and SVG sprite pipeline.
+All selection menus support filtering, keyboard selection, and an empty result state.
+
+Add icon SVGs in `apps/web/other/svg-icons`, including the structured `icon-source`
+comment identifying their provider and original path. Run `bun run --filter web build:icons`
+to regenerate the sprite, `IconName` type, and source/license catalog. Generation also
+runs before web development, builds, and type checks. Use the typed `Icon` component
+in `apps/web/src/components/ui/icon.tsx`; the named exports in `icons.tsx` provide
+convenient components for shared navigation definitions. Source licenses are retained
+in `apps/web/other/svg-icons/licenses`.

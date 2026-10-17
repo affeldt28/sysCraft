@@ -1,5 +1,4 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Archive, Plus } from 'lucide-react';
 import { useState } from 'react';
 import {
 	Badge,
@@ -16,6 +15,8 @@ import {
 	useFeedback,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Archive, Plus } from '@/components/ui/icons';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import type { Schedule, Storage } from '@/lib/mock/types';
 export function BackupTabs({ active }: { active: string }) {
@@ -115,7 +116,7 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 					},
 				]}
 				filter={
-					<select
+					<SearchableSelect
 						aria-label="Filter backup status"
 						value={status}
 						onChange={(e) => setStatus(e.target.value)}
@@ -123,7 +124,7 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 						{['All statuses', 'Completed', 'Creating', 'Restoring'].map((s) => (
 							<option key={s}>{s}</option>
 						))}
-					</select>
+					</SearchableSelect>
 				}
 				actions={(b) => [
 					{

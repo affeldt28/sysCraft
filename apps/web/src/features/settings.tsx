@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import {
 	Card,
@@ -12,6 +11,7 @@ import {
 } from '@/components/shared/ui';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { Plus } from '@/components/ui/icons';
 import { useMock } from '@/lib/mock/context';
 import type { Account } from '@/lib/mock/types';
 export function AccountsView({ databaseId }: { databaseId?: string }) {

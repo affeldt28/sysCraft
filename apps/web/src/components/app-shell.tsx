@@ -1,4 +1,6 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { Dialog, Popover } from 'radix-ui';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
 	Activity,
 	Archive,
@@ -19,9 +21,7 @@ import {
 	Terminal,
 	User,
 	X,
-} from 'lucide-react';
-import { Dialog, Popover } from 'radix-ui';
-import { type ReactNode, useEffect, useState } from 'react';
+} from '@/components/ui/icons';
 import { useMock } from '@/lib/mock/context';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
 import { ThemeToggle } from './theme-toggle';
