@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferrix-core = { path = "../core" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync", "fs"] }
 axum = "0.8"
 serde.workspace = true
 tracing = "0.1"
@@ -15,8 +15,15 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 thiserror.workspace = true
 subtle = "2"
 dotenvy = "0.15"
+sysinfo = "0.38"
+bollard = "0.21"
+futures-util = "0.3"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"

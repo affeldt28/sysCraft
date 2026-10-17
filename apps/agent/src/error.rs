@@ -10,6 +10,16 @@ use thiserror::Error;
 pub enum ApiError {
     #[error("a valid bearer token is required")]
     Unauthorized,
+    #[error("invalid request")]
+    Validation,
+    #[error("Docker is unavailable")]
+    DockerUnavailable,
+    #[error("agent is sampling initial metrics")]
+    AgentUnavailable,
+    #[error("request timed out")]
+    Timeout,
+    #[error("internal error")]
+    Internal,
     #[error("route not found")]
     NotFound,
     #[error("method not allowed")]
@@ -29,6 +39,11 @@ struct ErrorDetail {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = match self {
+            Self::Validation => (StatusCode::BAD_REQUEST, "validation_error"),
+            Self::DockerUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable"),
+            Self::AgentUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable"),
+            Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, "request_timeout"),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),

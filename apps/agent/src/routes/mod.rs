@@ -10,22 +10,36 @@ use axum::{
     response::Response,
     routing::get,
 };
-use ferrix_core::AgentStatus;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
-pub fn router(token: String) -> Router {
+#[derive(Clone)]
+pub struct AppState {pub monitor: crate::monitor::Monitor, pub identity: String}
+pub fn router(token: String) -> Router { router_with_identity(token, "ferrix-local".into()) }
+pub fn router_with_identity(token: String, identity: String) -> Router {
+    let state=AppState {monitor:crate::monitor::Monitor::start(),identity};
     let protected = Router::new()
         .route("/api/v1/status", get(status))
+        .route("/api/v1/system/info",get(info))
+        .route("/api/v1/system/metrics",get(metrics))
+        .route("/api/v1/system/disks",get(disks))
+        .route("/api/v1/system/services",get(services))
+        .route("/api/v1/docker/containers",get(containers))
+        .route("/api/v1/docker/containers/{id}",get(details))
+        .route("/api/v1/docker/containers/{id}/stats",get(stats))
+        .route("/api/v1/docker/containers/{id}/logs",get(logs))
+        .with_state(state)
         .route_layer(middleware::from_fn_with_state(
             Arc::new(token),
             authenticate,
         ));
     Router::new()
         .route("/health", get(health::health))
+        .route("/ready",get(health::health))
         .merge(protected)
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
+        .layer(middleware::from_fn(observe))
 }
 
 async fn authenticate(
@@ -49,11 +63,27 @@ async fn authenticate(
     Ok(response)
 }
 
-async fn status() -> Json<AgentStatus> {
-    Json(AgentStatus {
-        api_version: "v1",
-        status: "healthy",
-        service: "ferrix-agent",
-        version: env!("CARGO_PKG_VERSION"),
-    })
+async fn status(State(state):State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({"api_version":"v1","status":"healthy","service":"ferrix-agent","version":env!("CARGO_PKG_VERSION"),"identity":state.identity}))
+}
+async fn info(State(state):State<AppState>)->Result<Json<serde_json::Value>,ApiError>{state.monitor.read("info").map(Json).ok_or(ApiError::AgentUnavailable)}
+async fn metrics(State(state):State<AppState>)->Result<Json<serde_json::Value>,ApiError>{state.monitor.read("metrics").map(Json).ok_or(ApiError::AgentUnavailable)}
+async fn disks(State(state):State<AppState>)->Result<Json<serde_json::Value>,ApiError>{state.monitor.read("disks").map(Json).ok_or(ApiError::AgentUnavailable)}
+async fn services()->Json<serde_json::Value>{Json(crate::services::list().await)}
+async fn containers()->Result<Json<serde_json::Value>,ApiError>{crate::docker::list().await.map(Json)}
+async fn details(axum::extract::Path(id):axum::extract::Path<String>)->Result<Json<serde_json::Value>,ApiError>{crate::docker::details(&id).await.map(Json)}
+async fn stats(axum::extract::Path(id):axum::extract::Path<String>)->Result<Json<serde_json::Value>,ApiError>{crate::docker::stats(&id).await.map(Json)}
+async fn logs(axum::extract::Path(id):axum::extract::Path<String>,axum::extract::RawQuery(query):axum::extract::RawQuery)->Result<Json<serde_json::Value>,ApiError>{
+ let tail=match query {None=>100,Some(value)=>value.strip_prefix("tail=").and_then(|value|value.parse::<u16>().ok()).ok_or(ApiError::Validation)?};
+ crate::docker::logs(&id,tail).await.map(Json)
+}
+async fn observe(request:Request,next:Next)->Response {
+ let id=request.headers().get("x-request-id").and_then(|value|value.to_str().ok()).filter(|value|value.len()<=64 && value.bytes().all(|byte|byte.is_ascii_alphanumeric() || byte==b'-')).map(String::from).unwrap_or_else(||uuid::Uuid::new_v4().to_string());
+ let start=std::time::Instant::now();
+ let operation=request.uri().path().split('/').take(5).collect::<Vec<_>>().join("/");
+ let mut response=match tokio::time::timeout(std::time::Duration::from_secs(8),next.run(request)).await {Ok(response)=>response,Err(_)=>axum::response::IntoResponse::into_response(ApiError::Timeout)};
+ response.headers_mut().insert("x-request-id",id.parse().unwrap());
+ response.headers_mut().insert("cache-control","no-store".parse().unwrap());
+ tracing::info!(request_id=%id,operation=%operation,duration_ms=start.elapsed().as_millis() as u64,result=response.status().as_u16(),"agent request");
+ response
 }

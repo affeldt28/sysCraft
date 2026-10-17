@@ -42,7 +42,7 @@ async fn status_requires_correct_token() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
-        json!({ "api_version": "v1", "status": "healthy", "service": "ferrix-agent", "version": env!("CARGO_PKG_VERSION") })
+        json!({ "api_version": "v1", "status": "healthy", "service": "ferrix-agent", "version": env!("CARGO_PKG_VERSION"), "identity":"ferrix-local" })
     );
 }
 
