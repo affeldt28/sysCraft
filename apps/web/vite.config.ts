@@ -3,14 +3,16 @@ import tailwindcss from '@tailwindcss/vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
-import { readAgentConfig } from './src/lib/agent-config.ts';
 
 export default defineConfig(({ mode }) => {
 	const env = { ...loadEnv(mode, '../..', ''), ...process.env };
-	if (env.FERRIX_AGENT_TOKEN) {
-		const config = readAgentConfig(env);
-		process.env.FERRIX_AGENT_URL = config.url.href;
-		process.env.FERRIX_AGENT_TOKEN = config.token;
+	for (const [key, value] of Object.entries(env)) {
+		if (
+			(key.startsWith('FERRIX_') ||
+				['DATABASE_URL', 'BETTER_AUTH_URL', 'BETTER_AUTH_SECRET'].includes(key)) &&
+			value !== undefined
+		)
+			process.env[key] = value;
 	}
 	return {
 		envDir: '../..',

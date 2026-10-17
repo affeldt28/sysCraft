@@ -2,13 +2,61 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
-export const Route=createFileRoute('/login')({component:Login});
+export const Route = createFileRoute('/login')({ component: Login });
 function Login() {
- const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
- return <main className="mx-auto max-w-sm px-6 py-24"><h1 className="text-2xl font-semibold">Sign in to Ferrix</h1><p className="text-muted-foreground my-4">Administrator access</p>
- <form className="space-y-5" onSubmit={async event=>{event.preventDefault();setBusy(true);setError('');const form=new FormData(event.currentTarget);
- try {const result=await authClient.signIn.email({email:String(form.get('email')),password:String(form.get('password'))});if(result.error) setError('Unable to sign in. Check your credentials or try again later.');else window.location.assign('/');} catch {setError('Sign in is temporarily unavailable.');} finally {setBusy(false);}}}>
- <div className="form-field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" autoComplete="username" required /></div>
- <div className="form-field"><label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" required /></div>
- {error && <p role="alert" className="form-error">{error}</p>}<Button type="submit" disabled={busy}>{busy?'Signing in…':'Sign in'}</Button></form></main>;
+	const [error, setError] = useState('');
+	const [busy, setBusy] = useState(false);
+	return (
+		<main className="mx-auto max-w-sm px-6 py-24">
+			<h1 className="text-2xl font-semibold">Sign in to Ferrix</h1>
+			<p className="text-muted-foreground my-4">Administrator access</p>
+			<form
+				className="space-y-5"
+				onSubmit={async (event) => {
+					event.preventDefault();
+					setBusy(true);
+					setError('');
+					const form = new FormData(event.currentTarget);
+					try {
+						const result = await authClient.signIn.email({
+							email: String(form.get('email')),
+							password: String(form.get('password')),
+						});
+						if (result.error)
+							setError(
+								'Unable to sign in. Check your credentials or try again later.',
+							);
+						else window.location.assign('/');
+					} catch {
+						setError('Sign in is temporarily unavailable.');
+					} finally {
+						setBusy(false);
+					}
+				}}
+			>
+				<div className="form-field">
+					<label htmlFor="email">Email</label>
+					<input id="email" name="email" type="email" autoComplete="username" required />
+				</div>
+				<div className="form-field">
+					<label htmlFor="password">Password</label>
+					<input
+						id="password"
+						name="password"
+						type="password"
+						autoComplete="current-password"
+						required
+					/>
+				</div>
+				{error && (
+					<p role="alert" className="form-error">
+						{error}
+					</p>
+				)}
+				<Button type="submit" disabled={busy}>
+					{busy ? 'Signing in…' : 'Sign in'}
+				</Button>
+			</form>
+		</main>
+	);
 }

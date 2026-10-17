@@ -52,3 +52,55 @@ async fn unknown_routes_use_json_errors() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "not_found");
 }
+
+#[tokio::test]
+async fn monitoring_is_authenticated_and_infrastructure_mutations_are_rejected() {
+    for path in [
+        "/api/v1/system/info",
+        "/api/v1/system/metrics",
+        "/api/v1/system/disks",
+        "/api/v1/system/services",
+        "/api/v1/docker/containers",
+    ] {
+        let (status, _) = request(path, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let app = router("a".repeat(64));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/docker/containers")
+                .header("Authorization", format!("Bearer {}", "a".repeat(64)))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(response.headers().contains_key("x-request-id"));
+}
+
+#[tokio::test]
+async fn unavailable_docker_does_not_crash_the_agent() {
+    assert!(matches!(ferrix_agent::docker::connect_at("/tmp/ferrix-nonexistent-test-daemon.sock"),Err(ferrix_agent::error::ApiError::DockerUnavailable)));
+}
+
+#[tokio::test]
+async fn system_information_is_real_and_serializable() {
+    let monitor = ferrix_agent::monitor::Monitor::start();
+    for _ in 0..40 {
+        if monitor.read("info").is_some() {break;}
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let info = monitor.read("info").unwrap();
+    assert!(info["logical_cpus"].as_u64().unwrap() > 0);
+    assert_eq!(info["architecture"], std::env::consts::ARCH);
+    let metrics = monitor.read("metrics").unwrap();
+    assert!(metrics["timestamp"].as_u64().unwrap() > 0);
+    assert!(
+        metrics["memory_percent"]
+            .as_f64()
+            .is_some_and(|value| (0.0..=100.0).contains(&value))
+    );
+}

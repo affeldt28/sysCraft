@@ -1,18 +1,34 @@
-import { createRootRoute, HeadContent, Outlet, Scripts, redirect, useRouterState } from '@tanstack/react-router';
+import {
+	createRootRoute,
+	HeadContent,
+	Outlet,
+	redirect,
+	Scripts,
+	useRouterState,
+} from '@tanstack/react-router';
 import { AppShell } from '@/components/app-shell';
 import { FeedbackProvider } from '@/components/shared/ui';
+import { LivePages } from '@/features/live';
+import { RuntimeProvider } from '@/lib/live-context';
 import { MockProvider } from '@/lib/mock/context';
 import { getAccess } from '@/lib/session.functions';
 import styles from '@/styles/globals.css?url';
 
 const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))}catch{}})()`;
 export const Route = createRootRoute({
-	beforeLoad: async ({location}) => {
- const access=await getAccess();
- if(access.mode === 'live' && !access.user && location.pathname !== '/login' && !location.pathname.startsWith('/api/') && !['/health','/ready'].includes(location.pathname)) throw redirect({to:'/login'});
- return {access};
-},
- head: () => ({
+	beforeLoad: async ({ location }) => {
+		const access = await getAccess();
+		if (
+			access.mode === 'live' &&
+			!access.user &&
+			location.pathname !== '/login' &&
+			!location.pathname.startsWith('/api/') &&
+			!['/health', '/ready'].includes(location.pathname)
+		)
+			throw redirect({ to: '/login' });
+		return { access };
+	},
+	head: () => ({
 		meta: [
 			{ charSet: 'utf-8' },
 			{ name: 'viewport', content: 'width=device-width, initial-scale=1' },
@@ -27,8 +43,9 @@ export const Route = createRootRoute({
 	),
 });
 function Root() {
- const path=useRouterState({select:state=>state.location.pathname});
- const publicPage=path === '/login';
+	const { access } = Route.useRouteContext();
+	const path = useRouterState({ select: (state) => state.location.pathname });
+	const publicPage = path === '/login';
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>
@@ -36,11 +53,21 @@ function Root() {
 				<script>{themeScript}</script>
 			</head>
 			<body>
-				<MockProvider>
-					<FeedbackProvider>
-						{publicPage ? <Outlet/> : <AppShell><Outlet/></AppShell>}
-					</FeedbackProvider>
-				</MockProvider>
+				<RuntimeProvider value={access}>
+					<MockProvider>
+						<FeedbackProvider>
+							{publicPage ? (
+								<Outlet />
+							) : (
+								<AppShell>
+									<LivePages>
+										<Outlet />
+									</LivePages>
+								</AppShell>
+							)}
+						</FeedbackProvider>
+					</MockProvider>
+				</RuntimeProvider>
 				<Scripts />
 			</body>
 		</html>

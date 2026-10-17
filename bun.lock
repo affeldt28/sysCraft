@@ -54,6 +54,9 @@
     },
     "packages/api-contract": {
       "name": "@ferrix/api-contract",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/typescript-config": {
       "name": "@repo/typescript-config",

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Dialog, Popover } from 'radix-ui';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -22,7 +23,11 @@ import {
 	User,
 	X,
 } from '@/components/ui/icons';
+import { authClient } from '@/lib/auth-client';
+import { getPreferences } from '@/lib/infrastructure.functions';
+import { useRuntime } from '@/lib/live-context';
 import { useMock } from '@/lib/mock/context';
+import { unwrap } from '@/lib/providers';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
 import { ThemeToggle } from './theme-toggle';
 import { Button } from './ui/button';
@@ -42,6 +47,14 @@ const navigation = [
 ];
 export function AppShell({ children }: { children: ReactNode }) {
 	const { state, service } = useMock();
+	const { mode, user } = useRuntime();
+	const live = mode === 'live';
+	const preferences = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+		enabled: live,
+		staleTime: 60000,
+	});
 	const navigate = useNavigate();
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 	const [mobile, setMobile] = useState(false);
@@ -49,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [query, setQuery] = useState('');
 	const [notes, setNotes] = useState(false);
 	const collapsed = state.settings.collapsed;
-	const unread = state.notifications.filter((n) => !n.read).length;
+	const unread = live ? 0 : state.notifications.filter((n) => !n.read).length;
 	useEffect(() => {
 		try {
 			const stored = localStorage.getItem('ferrix-sidebar');
@@ -85,7 +98,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</span>
 					{!compact && (
 						<>
-							<span>{state.settings.appName}</span>
+							<span>
+								{live
+									? (preferences.data?.appName ?? 'Ferrix')
+									: state.settings.appName}
+							</span>
 							<span className="brand-version">0.1</span>
 						</>
 					)}
@@ -136,9 +153,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 						<>
 							<div className="flex gap-2 items-center text-xs">
 								<span className="status-dot bg-emerald-500" />
-								Demo workspace
+								{live ? 'Live workspace' : 'Demo workspace'}
 							</div>
-							<p>All operations are simulated.</p>
+							<p>
+								{live
+									? 'Infrastructure is read-only.'
+									: 'All operations are simulated.'}
+							</p>
 						</>
 					)}
 					<Button
@@ -154,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 		);
 	}
 	const segments = pathname.split('/').filter(Boolean);
-	const results = state.resources
+	const results = (live ? [] : state.resources)
 		.filter((r) =>
 			`${r.name} ${r.kind} ${Object.values(r.config).join(' ')}`
 				.toLowerCase()
@@ -235,75 +256,79 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<kbd>⌘ K</kbd>
 						</button>
 						<ThemeToggle />
-						<Popover.Root open={notes} onOpenChange={setNotes}>
-							<Popover.Trigger asChild>
-								<Button
-									variant="outline"
-									size="icon"
-									aria-label={`Notifications, ${unread} unread`}
-									className="relative"
-								>
-									<Bell size={16} />
-									{unread > 0 && <span className="notification-dot" />}
-								</Button>
-							</Popover.Trigger>
-							<Popover.Portal>
-								<Popover.Content
-									className="notification-popover"
-									align="end"
-									sideOffset={10}
-								>
-									<div className="flex justify-between items-center p-4 border-b">
-										<h2>Notifications</h2>
-										<button
-											className="text-xs text-muted-foreground hover:text-foreground"
-											onClick={() => service.markRead()}
-										>
-											Mark all read
-										</button>
-									</div>
-									{state.notifications.slice(0, 4).map((note) => (
-										<NavLink
-											key={note.id}
-											href={note.href}
-											onClick={() => {
-												service.markRead(note.id);
-												setNotes(false);
-											}}
-											className="notification-preview"
-										>
-											<span
-												className={`status-dot ${note.read ? 'bg-muted-foreground' : 'bg-chart-1'}`}
-											/>
-											<div>
-												<p className="text-sm font-medium">{note.title}</p>
-												<p className="text-xs text-muted-foreground mt-1">
-													{note.message}
-												</p>
-											</div>
-										</NavLink>
-									))}
-									{state.notifications.length === 0 && (
-										<Empty
-											title="You're all caught up"
-											description="No notifications in this session."
-										/>
-									)}
-									<NavLink
-										href="/notifications"
-										onClick={() => setNotes(false)}
-										className="block text-center p-3 text-xs border-t"
+						{!live && (
+							<Popover.Root open={notes} onOpenChange={setNotes}>
+								<Popover.Trigger asChild>
+									<Button
+										variant="outline"
+										size="icon"
+										aria-label={`Notifications, ${unread} unread`}
+										className="relative"
 									>
-										View all notifications
-									</NavLink>
-								</Popover.Content>
-							</Popover.Portal>
-						</Popover.Root>
+										<Bell size={16} />
+										{unread > 0 && <span className="notification-dot" />}
+									</Button>
+								</Popover.Trigger>
+								<Popover.Portal>
+									<Popover.Content
+										className="notification-popover"
+										align="end"
+										sideOffset={10}
+									>
+										<div className="flex justify-between items-center p-4 border-b">
+											<h2>Notifications</h2>
+											<button
+												className="text-xs text-muted-foreground hover:text-foreground"
+												onClick={() => service.markRead()}
+											>
+												Mark all read
+											</button>
+										</div>
+										{state.notifications.slice(0, 4).map((note) => (
+											<NavLink
+												key={note.id}
+												href={note.href}
+												onClick={() => {
+													service.markRead(note.id);
+													setNotes(false);
+												}}
+												className="notification-preview"
+											>
+												<span
+													className={`status-dot ${note.read ? 'bg-muted-foreground' : 'bg-chart-1'}`}
+												/>
+												<div>
+													<p className="text-sm font-medium">
+														{note.title}
+													</p>
+													<p className="text-xs text-muted-foreground mt-1">
+														{note.message}
+													</p>
+												</div>
+											</NavLink>
+										))}
+										{state.notifications.length === 0 && (
+											<Empty
+												title="You're all caught up"
+												description="No notifications in this session."
+											/>
+										)}
+										<NavLink
+											href="/notifications"
+											onClick={() => setNotes(false)}
+											className="block text-center p-3 text-xs border-t"
+										>
+											View all notifications
+										</NavLink>
+									</Popover.Content>
+								</Popover.Portal>
+							</Popover.Root>
+						)}
 						<Actions
 							label="Open user menu"
 							trigger={
 								<span className="user-avatar">
-									{state.settings.name
+									{(live ? (user?.name ?? 'Administrator') : state.settings.name)
 										.split(' ')
 										.map((n) => n[0])
 										.join('')
@@ -311,6 +336,20 @@ export function AppShell({ children }: { children: ReactNode }) {
 								</span>
 							}
 							items={[
+								...(live
+									? [
+											{
+												label: 'Sign out',
+												onClick: () => {
+													void authClient
+														.signOut()
+														.then(() =>
+															window.location.assign('/login'),
+														);
+												},
+											},
+										]
+									: []),
 								{
 									label: 'Profile settings',
 									onClick: () => {
@@ -328,10 +367,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</div>
 				</header>
 				<div className="prototype-banner">
-					<span className="prototype-tag">PROTOTYPE</span>
-					<span>Explore your infrastructure. Every resource action is simulated.</span>
+					<span className="prototype-tag">{live ? 'LIVE · READ ONLY' : 'PROTOTYPE'}</span>
+					<span>
+						{live
+							? 'Real server and container monitoring. Other sections remain labeled prototypes.'
+							: 'Explore your infrastructure. Every resource action is simulated.'}
+					</span>
 					<NavLink href="/settings/advanced">
-						About this demo
+						{live ? 'Application settings' : 'About this demo'}
 						<ChevronRight size={12} />
 					</NavLink>
 				</div>
@@ -340,7 +383,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 				</main>
 				<footer className="app-footer">
 					<span>Ferrix · Control without complexity</span>
-					<span>Mock data · Session only</span>
+					<span>
+						{live
+							? 'Live infrastructure · Persistent configuration'
+							: 'Mock data · Session only'}
+					</span>
 				</footer>
 			</div>
 			<Modal

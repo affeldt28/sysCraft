@@ -1,0 +1,705 @@
+import type { SystemMetrics } from '@ferrix/api-contract';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
+import { type ReactNode, useEffect, useState } from 'react';
+import {
+	Area,
+	AreaChart,
+	CartesianGrid,
+	ResponsiveContainer,
+	Tooltip,
+	XAxis,
+	YAxis,
+} from 'recharts';
+import {
+	Badge,
+	Card,
+	DataTable,
+	Empty,
+	FieldsForm,
+	Metric,
+	NavLink,
+	PageHeader,
+	Tabs,
+} from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { authClient } from '@/lib/auth-client';
+import {
+	getInfrastructure,
+	getLiveServer,
+	getPreferences,
+	registerServer,
+	updatePreferences,
+} from '@/lib/infrastructure.functions';
+import { useRuntime } from '@/lib/live-context';
+import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
+
+const pct = (value: number | null | undefined) =>
+	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
+const bytes = (value: number | null | undefined) =>
+	value == null ? 'Unavailable' : `${(value / 1024 / 1024).toFixed(1)} MiB`;
+function useOverview() {
+	return useQuery({
+		queryKey: keys.overview,
+		queryFn: async () => unwrap(await getInfrastructure()),
+		refetchInterval: 30000,
+	});
+}
+function State({
+	query,
+}: {
+	query: {
+		isPending: boolean;
+		error: Error | null;
+		isFetching: boolean;
+		dataUpdatedAt: number;
+		refetch: () => unknown;
+	};
+}) {
+	if (query.isPending) return <p role="status">Loading infrastructure…</p>;
+	if (query.error)
+		return (
+			<Card>
+				<p role="alert">Unable to load infrastructure: {query.error.message}</p>
+				<Button variant="outline" onClick={() => void query.refetch()}>
+					Retry
+				</Button>
+			</Card>
+		);
+	return (
+		<p className="text-xs text-muted-foreground my-3">
+			{query.isFetching
+				? 'Refreshing…'
+				: `Updated ${new Date(query.dataUpdatedAt).toLocaleTimeString()}`}{' '}
+			· Refreshes every 30 seconds ·{' '}
+			{Date.now() - query.dataUpdatedAt > 60000 ? 'Stale data' : 'Read-only monitoring'}
+		</p>
+	);
+}
+function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
+	return (
+		<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 my-5">
+			<Metric
+				label="CPU utilization"
+				value={pct(metrics?.cpu_percent)}
+				detail="Measured host CPU"
+			/>
+			<Metric
+				label="Memory utilization"
+				value={pct(metrics?.memory_percent)}
+				detail={`${bytes(metrics?.memory_used_bytes)} used`}
+			/>
+			<Metric
+				label="Disk utilization"
+				value={pct(metrics?.disk_percent)}
+				detail="Root filesystem"
+			/>
+			<Metric
+				label="Network throughput"
+				value={
+					metrics?.network_rx_bytes_per_second == null
+						? 'Unavailable'
+						: `${(metrics.network_rx_bytes_per_second / 1024).toFixed(1)} KiB/s`
+				}
+				detail={
+					metrics?.network_tx_bytes_per_second == null
+						? 'Transmit unavailable'
+						: `${(metrics.network_tx_bytes_per_second / 1024).toFixed(1)} KiB/s transmitted`
+				}
+			/>
+		</div>
+	);
+}
+export function LivePages({ children }: { children: ReactNode }) {
+	const { mode } = useRuntime();
+	const path = useRouterState({ select: (state) => state.location.pathname });
+	if (mode === 'demo') return children;
+	const parts = path.split('/').filter(Boolean);
+	if (path === '/') return <LiveDashboard />;
+	if (parts[0] === 'servers')
+		return parts[1] === 'new' ? (
+			<RegisterServer />
+		) : parts[1] ? (
+			<LiveServer id={parts[1]} tab={parts[2] ?? 'overview'} />
+		) : (
+			<LiveServers />
+		);
+	if (parts[0] === 'containers')
+		return parts[1] === 'new' ? (
+			<DisabledOperation />
+		) : parts[1] ? (
+			<LiveContainerPage encoded={parts[1]} tab={parts[2] ?? 'overview'} />
+		) : (
+			<LiveContainers />
+		);
+	if (parts[0] === 'activity') return <LiveAudit />;
+	if (parts[0] === 'settings') return <LiveSettings />;
+	return (
+		<>
+			<p className="demo-note mb-5">
+				Prototype section · All data and actions below are simulated and do not affect your
+				monitored hosts.
+			</p>
+			{children}
+		</>
+	);
+}
+function DisabledOperation() {
+	return (
+		<Empty
+			title="Read-only infrastructure"
+			description="Container creation and lifecycle operations are disabled in live mode."
+		/>
+	);
+}
+function LiveDashboard() {
+	const query = useOverview();
+	const rows = query.data?.servers ?? [];
+	return (
+		<>
+			<PageHeader
+				title="Overview"
+				eyebrow="Live infrastructure"
+				description="Actual host monitoring and Docker discovery."
+			/>
+			<State query={query} />
+			{query.data && (
+				<>
+					<div className="grid sm:grid-cols-3 gap-4">
+						<Metric
+							label="Connected servers"
+							value={`${rows.filter((row) => row.server.status === 'Connected').length} / ${rows.length}`}
+							detail="Registered hosts"
+						/>
+						<Metric
+							label="Discovered containers"
+							value={
+								rows.some((row) => row.docker.state === 'available')
+									? rows.reduce(
+											(sum, row) => sum + row.docker.containers.length,
+											0,
+										)
+									: 'Unavailable'
+							}
+							detail="From available Docker engines only"
+						/>
+						<Metric
+							label="Docker engines"
+							value={`${rows.filter((row) => row.docker.state === 'available').length} available`}
+							detail="No infrastructure changes enabled"
+						/>
+					</div>
+					{rows.length === 0 && (
+						<Empty
+							title="No servers registered"
+							description="Register an enrolled agent to begin monitoring."
+						>
+							<Button asChild>
+								<NavLink href="/servers/new">Register server</NavLink>
+							</Button>
+						</Empty>
+					)}
+					{rows.map((row) => (
+						<section key={row.server.id} className="mt-6">
+							<div className="flex gap-3 items-center">
+								<NavLink
+									href={`/servers/${row.server.id}`}
+									className="font-semibold"
+								>
+									{row.server.name}
+								</NavLink>
+								<Badge status={row.server.status} />
+								<span className="text-xs">Docker {row.docker.state}</span>
+							</div>
+							{row.error && (
+								<p role="alert">
+									Agent unavailable · {row.error.replaceAll('_', ' ')} · Last
+									success {row.server.lastConnectedAt ?? 'never'}
+								</p>
+							)}
+							<Metrics metrics={row.metrics} />
+							{row.metrics && (
+								<p className="text-xs text-muted-foreground">
+									Measured {new Date(row.metrics.timestamp).toLocaleString()}
+									{Date.now() - row.metrics.timestamp > 60000
+										? ' · Stale measurement'
+										: ''}
+								</p>
+							)}
+						</section>
+					))}
+					<AuditTable events={query.data.events} />
+				</>
+			)}
+		</>
+	);
+}
+function LiveServers() {
+	const query = useOverview();
+	return (
+		<>
+			<PageHeader
+				title="Servers"
+				description="Registered agent connections. Registration does not deploy an agent."
+			>
+				<Button asChild>
+					<NavLink href="/servers/new">Register server</NavLink>
+				</Button>
+			</PageHeader>
+			<State query={query} />
+			{query.data && (
+				<DataTable
+					rows={query.data.servers.map((row) => ({
+						...row.server,
+						docker: row.docker.state,
+					}))}
+					columns={[
+						{
+							key: 'name',
+							label: 'Server',
+							value: (row) => row.name,
+							render: (row) => (
+								<NavLink href={`/servers/${row.id}`}>{row.name}</NavLink>
+							),
+						},
+						{ key: 'hostname', label: 'Hostname', value: (row) => row.hostname },
+						{
+							key: 'status',
+							label: 'Agent',
+							value: (row) => row.status,
+							render: (row) => <Badge status={row.status} />,
+						},
+						{ key: 'docker', label: 'Docker', value: (row) => row.docker },
+						{
+							key: 'updated',
+							label: 'Last successful connection',
+							value: (row) => row.lastConnectedAt ?? 'Never',
+						},
+					]}
+				/>
+			)}
+		</>
+	);
+}
+function RegisterServer() {
+	const client = useQueryClient();
+	const query = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+		staleTime: 60000,
+	});
+	return (
+		<>
+			<PageHeader
+				title="Register server"
+				description="Choose a connection enrolled by your operator. No agent is installed and no host configuration is changed."
+			/>
+			{query.isPending ? (
+				<p role="status">Loading enrolled connections…</p>
+			) : query.error ? (
+				<p role="alert">Unable to load enrolled connections.</p>
+			) : (
+				<Card>
+					<FieldsForm
+						fields={[
+							{ name: 'name', label: 'Display name', required: true },
+							{ name: 'hostname', label: 'Hostname', required: true },
+							{
+								name: 'endpointRef',
+								label: 'Enrolled connection',
+								options: query.data.endpoints,
+								required: true,
+							},
+						]}
+						initial={{
+							name: '',
+							hostname: '',
+							endpointRef: query.data.endpoints[0] ?? '',
+						}}
+						submit="Register server"
+						onSave={async (values) => {
+							unwrap(await registerServer({ data: values }));
+							await client.invalidateQueries({ queryKey: keys.overview });
+							window.location.assign('/servers');
+						}}
+					/>
+				</Card>
+			)}
+		</>
+	);
+}
+function LiveServer({ id, tab }: { id: string; tab: string }) {
+	const query = useQuery({
+		queryKey: keys.server(id),
+		queryFn: async () => unwrap(await getLiveServer({ data: id })),
+		refetchInterval: 30000,
+	});
+	const data = query.data;
+	return (
+		<>
+			<PageHeader
+				title={data?.server.name ?? 'Server'}
+				description="Actual host information and measurements."
+			/>
+			<Tabs
+				active={`/servers/${id}${tab === 'overview' ? '' : `/${tab}`}`}
+				items={['overview', 'metrics', 'services', 'settings'].map((item) => ({
+					label: item[0]?.toUpperCase() + item.slice(1),
+					href: `/servers/${id}${item === 'overview' ? '' : `/${item}`}`,
+				}))}
+			/>
+			<State query={query} />
+			{data && (
+				<>
+					<div className="flex gap-3 items-center">
+						<Badge status={data.server.status} />
+						<span>
+							Docker {data.docker.state} · Agent{' '}
+							{data.server.agentVersion ?? 'unknown'}
+						</span>
+					</div>
+					{data.error && (
+						<p role="alert">
+							Agent unavailable. Last successful connection:{' '}
+							{data.server.lastConnectedAt ?? 'Never'}
+						</p>
+					)}
+					{tab === 'settings' ? (
+						<Card title="Connection configuration">
+							<p>{data.server.hostname}</p>
+							<p className="text-sm text-muted-foreground">
+								Connection credentials and transport settings are managed by the
+								operator’s enrollment configuration.
+							</p>
+						</Card>
+					) : tab === 'services' ? (
+						<Card title="Allowlisted system services">
+							<p>Service discovery: {data.services.status}</p>
+							{data.services.services.map((service) => (
+								<p key={service.name}>
+									{service.name}: {service.active_state ?? 'Unknown'} /{' '}
+									{service.sub_state ?? 'Unknown'}
+								</p>
+							))}
+						</Card>
+					) : (
+						<>
+							<Metrics metrics={data.metrics} />
+							{data.info && (
+								<Card title="System information">
+									<dl className="grid sm:grid-cols-2 gap-3 text-sm">
+										{Object.entries(data.info).map(([key, value]) => (
+											<div key={key}>
+												<dt className="text-muted-foreground">
+													{key.replaceAll('_', ' ')}
+												</dt>
+												<dd>{value ?? 'Unavailable'}</dd>
+											</div>
+										))}
+									</dl>
+								</Card>
+							)}
+							{tab === 'metrics' && (
+								<Card title="Recorded utilization">
+									<p className="text-xs text-muted-foreground">
+										At most one sample per minute, retained for seven days. Gaps
+										indicate missing measurements.
+									</p>
+									{data.history.length < 2 ? (
+										<p className="mt-3">Collecting history…</p>
+									) : (
+										<div className="h-64 mt-4">
+											<ResponsiveContainer width="100%" height="100%">
+												<AreaChart
+													data={[...data.history]
+														.reverse()
+														.map((row) => ({
+															...row,
+															time: new Date(
+																row.timestamp,
+															).toLocaleTimeString(),
+														}))}
+												>
+													<CartesianGrid stroke="var(--border)" />
+													<XAxis dataKey="time" />
+													<YAxis domain={[0, 100]} />
+													<Tooltip />
+													{['cpu', 'memory', 'disk'].map((key, index) => (
+														<Area
+															key={key}
+															dataKey={key}
+															fill="transparent"
+															stroke={
+																['#2563eb', '#10b981', '#f59e0b'][
+																	index
+																]
+															}
+															connectNulls={false}
+														/>
+													))}
+												</AreaChart>
+											</ResponsiveContainer>
+										</div>
+									)}
+								</Card>
+							)}
+							<Card title="Filesystems">
+								<DataTable
+									rows={data.disks.map((disk, index) => ({
+										...disk,
+										id: String(index),
+									}))}
+									columns={[
+										{
+											key: 'mount',
+											label: 'Mount',
+											value: (row) => row.mount_point,
+										},
+										{
+											key: 'fs',
+											label: 'Filesystem',
+											value: (row) => row.filesystem,
+										},
+										{
+											key: 'used',
+											label: 'Used',
+											value: (row) => bytes(row.used_bytes),
+										},
+										{
+											key: 'total',
+											label: 'Total',
+											value: (row) => bytes(row.total_bytes),
+										},
+									]}
+								/>
+							</Card>
+						</>
+					)}
+				</>
+			)}
+		</>
+	);
+}
+function LiveContainers() {
+	const query = useOverview();
+	const [status, setStatus] = useState('all');
+	const rows =
+		query.data?.servers.flatMap((row) =>
+			row.docker.containers.map((container) => ({
+				...container,
+				key: container.id,
+				id: `${row.server.id}~${container.id}`,
+				server: row.server.name,
+			})),
+		) ?? [];
+	return (
+		<>
+			<PageHeader
+				title="Containers"
+				description="Discovered Docker containers. Lifecycle changes are disabled."
+			/>
+			<State query={query} />
+			{query.data?.servers
+				.filter((row) => row.docker.state !== 'available')
+				.map((row) => (
+					<p key={row.server.id} role="alert">
+						{row.server.name}: Docker unavailable
+					</p>
+				))}
+			{query.data && (
+				<DataTable
+					rows={rows.filter((row) => status === 'all' || row.state === status)}
+					filter={
+						<SearchableSelect
+							aria-label="Container status"
+							value={status}
+							onChange={(event) => setStatus(event.target.value)}
+						>
+							{['all', ...new Set(rows.map((row) => row.state))].map((value) => (
+								<option key={value} value={value}>
+									{value === 'all' ? 'All statuses' : value}
+								</option>
+							))}
+						</SearchableSelect>
+					}
+					columns={[
+						{
+							key: 'name',
+							label: 'Container',
+							value: (row) => row.name,
+							render: (row) => (
+								<NavLink href={`/containers/${row.id}`}>{row.name}</NavLink>
+							),
+						},
+						{ key: 'image', label: 'Image', value: (row) => row.image },
+						{ key: 'state', label: 'Status', value: (row) => row.state },
+						{ key: 'server', label: 'Server', value: (row) => row.server },
+						{
+							key: 'health',
+							label: 'Health',
+							value: (row) => row.health ?? 'Not reported',
+						},
+					]}
+				/>
+			)}
+		</>
+	);
+}
+function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
+	const [serverId = '', id = ''] = encoded.split('~');
+	const provider = new AgentContainerProvider(serverId);
+	const query = useQuery({
+		queryKey: keys.container(serverId, id),
+		queryFn: () => provider.get(id),
+		refetchInterval: 30000,
+	});
+	const logs = useMutation({ mutationFn: () => provider.getLogs(id, 100), gcTime: 0 });
+	useEffect(() => {
+		logs.reset();
+	}, [tab, encoded]);
+	const data = query.data;
+	return (
+		<>
+			<PageHeader
+				title={data?.detail.name?.replace(/^\//, '') ?? 'Container'}
+				description="Read-only Docker information. Environment values are redacted."
+			/>
+			<Tabs
+				active={`/containers/${encoded}${tab === 'overview' ? '' : `/${tab}`}`}
+				items={['overview', 'logs', 'settings'].map((item) => ({
+					label: item[0]?.toUpperCase() + item.slice(1),
+					href: `/containers/${encoded}${item === 'overview' ? '' : `/${item}`}`,
+				}))}
+			/>
+			<State query={query} />
+			{tab === 'logs' ? (
+				<Card title="Container logs">
+					<p className="text-sm text-muted-foreground mb-4">
+						Logs may contain credentials or other secrets. They are retrieved on demand
+						and are not stored by Ferrix. Up to 100 recent lines, limited to 64 KiB.
+					</p>
+					<Button onClick={() => logs.mutate()} disabled={logs.isPending}>
+						{logs.isPending ? 'Loading logs…' : 'Load recent logs'}
+					</Button>
+					{logs.error && <p role="alert">{logs.error.message}</p>}
+					{logs.data && (
+						<>
+							<pre className="terminal whitespace-pre-wrap break-all mt-4">
+								{logs.data.entries
+									.map((entry) => `[${entry.stream}] ${entry.message}`)
+									.join('')}
+							</pre>
+							{logs.data.truncated && <p>Output truncated at the retrieval limit.</p>}
+						</>
+					)}
+				</Card>
+			) : (
+				data && (
+					<>
+						<div className="grid sm:grid-cols-3 gap-4 mb-4">
+							<Metric
+								label="CPU"
+								value={pct(data.stats?.cpu_percent)}
+								detail="Docker CPU (may exceed 100% across cores)"
+							/>
+							<Metric
+								label="Memory"
+								value={bytes(data.stats?.memory_used_bytes)}
+								detail={`Limit: ${bytes(data.stats?.memory_limit_bytes)}`}
+							/>
+							<Metric
+								label="Network received"
+								value={bytes(data.stats?.network_rx_bytes)}
+								detail={`Sent: ${bytes(data.stats?.network_tx_bytes)}`}
+							/>
+						</div>
+						<Card title="Container details">
+							<pre className="whitespace-pre-wrap break-all text-xs">
+								{JSON.stringify(data.detail, null, 2)}
+							</pre>
+						</Card>
+					</>
+				)
+			)}
+		</>
+	);
+}
+type Events = NonNullable<Awaited<ReturnType<typeof getInfrastructure>>['data']>['events'];
+function AuditTable({ events }: { events: Events }) {
+	return (
+		<Card title="Recent audit events">
+			<DataTable
+				rows={events}
+				columns={[
+					{
+						key: 'time',
+						label: 'Time',
+						value: (row) => new Date(row.timestamp).toLocaleString(),
+					},
+					{ key: 'action', label: 'Action', value: (row) => row.action },
+					{ key: 'actor', label: 'Actor', value: (row) => row.actor },
+					{ key: 'result', label: 'Result', value: (row) => row.result },
+				]}
+			/>
+		</Card>
+	);
+}
+function LiveAudit() {
+	const query = useOverview();
+	return (
+		<>
+			<PageHeader title="Audit activity" description="Actual application audit events." />
+			<State query={query} />
+			{query.data && <AuditTable events={query.data.events} />}
+		</>
+	);
+}
+function LiveSettings() {
+	const { user } = useRuntime();
+	const client = useQueryClient();
+	const query = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+	});
+	return (
+		<>
+			<PageHeader
+				title="Application settings"
+				description="Persistent control-plane configuration."
+			/>
+			{query.data && (
+				<Card>
+					<FieldsForm
+						initial={{ appName: query.data.appName }}
+						fields={[{ name: 'appName', label: 'Application name', required: true }]}
+						onSave={async (values) => {
+							unwrap(
+								await updatePreferences({
+									data: { appName: values.appName ?? 'Ferrix' },
+								}),
+							);
+							await client.invalidateQueries({ queryKey: ['preferences'] });
+						}}
+					/>
+				</Card>
+			)}
+			<Card title="Administrator">
+				<p>
+					{user?.name} · {user?.email}
+				</p>
+				<Button
+					className="mt-4"
+					variant="outline"
+					onClick={async () => {
+						await authClient.signOut();
+						window.location.assign('/login');
+					}}
+				>
+					Sign out
+				</Button>
+			</Card>
+			{query.error && <p role="alert">Settings are unavailable.</p>}
+		</>
+	);
+}

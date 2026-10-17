@@ -17,13 +17,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let parent = config.socket.parent().ok_or("missing socket directory")?;
-    if !parent.exists() {std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;}
-    if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {return Err("agent socket directory must have mode 0700".into());}
+    if !parent.exists() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+    }
+    if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {
+        return Err("agent socket directory must have mode 0700".into());
+    }
     // Never remove a pre-existing socket: it may belong to a running agent.
-    let listener=tokio::net::UnixListener::bind(&config.socket)?;
-    std::fs::set_permissions(&config.socket,std::fs::Permissions::from_mode(0o600))?;
+    let listener = tokio::net::UnixListener::bind(&config.socket)?;
+    std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
     tracing::info!("agent listening on private Unix socket");
-    axum::serve(listener,router_with_identity(config.token,config.identity)).with_graceful_shutdown(shutdown()).await?;
+    axum::serve(
+        listener,
+        router_with_identity(config.token, config.identity),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
     std::fs::remove_file(&config.socket)?;
     Ok(())
 }

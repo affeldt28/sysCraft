@@ -1,0 +1,265 @@
+import '@tanstack/react-start/server-only';
+import {
+	agentIdentitySchema,
+	containerDetailSchema,
+	containerLogsSchema,
+	containerStatsSchema,
+	containersSchema,
+	diskSchema,
+	servicesSchema,
+	systemInfoSchema,
+	systemMetricsSchema,
+} from '@ferrix/api-contract';
+import { and, desc, eq, lt } from 'drizzle-orm';
+import { z } from 'zod';
+import { agentQuery } from './agent';
+import { database } from './db';
+import { auditEvents, servers, settings, snapshots } from './db/schema';
+import { enrollments, validateRegistration } from './enrollment';
+import { ControlError } from './errors';
+export async function audit(
+	actor: string,
+	action: string,
+	resourceType: string,
+	resourceId: string | null,
+	result: string,
+	metadata: Record<string, string | number | boolean> = {},
+) {
+	// Metadata is assembled by callers from explicit safe fields; never pass arbitrary requests.
+	await database()
+		.db.insert(auditEvents)
+		.values({
+			id: crypto.randomUUID(),
+			actor,
+			action,
+			resourceType,
+			resourceId,
+			result,
+			metadata,
+		});
+}
+export async function server(id: string) {
+	const [row] = await database().db.select().from(servers).where(eq(servers.id, id));
+	if (!row) throw new ControlError('not_found');
+	return row;
+}
+export function publicServer(row: typeof servers.$inferSelect) {
+	return {
+		id: row.id,
+		name: row.name,
+		hostname: row.hostname,
+		status: row.status,
+		agentVersion: row.agentVersion,
+		lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
+	};
+}
+export async function pollServer(row: typeof servers.$inferSelect, requestId: string) {
+	try {
+		const identity = await agentQuery(
+			row.endpointRef,
+			'/api/v1/status',
+			agentIdentitySchema,
+			requestId,
+		);
+		const [info, metrics, docker] = await Promise.all([
+			agentQuery(row.endpointRef, '/api/v1/system/info', systemInfoSchema, requestId),
+			agentQuery(row.endpointRef, '/api/v1/system/metrics', systemMetricsSchema, requestId),
+			agentQuery(row.endpointRef, '/api/v1/docker/containers', containersSchema, requestId)
+				.then((value) => ({ state: 'available' as const, containers: value.containers }))
+				.catch(() => ({ state: 'unavailable' as const, containers: [] })),
+		]);
+		const now = new Date();
+		await database()
+			.db.update(servers)
+			.set({
+				status: 'Connected',
+				agentVersion: identity.version,
+				lastConnectedAt: now,
+				updatedAt: now,
+			})
+			.where(eq(servers.id, row.id));
+		// One sample per server per minute, with seven days of retention. Unique index handles concurrent polls.
+		await database()
+			.db.insert(snapshots)
+			.values({
+				id: crypto.randomUUID(),
+				serverId: row.id,
+				timestamp: new Date(Math.floor(now.getTime() / 60000) * 60000),
+				cpu: metrics.cpu_percent,
+				memory: metrics.memory_percent,
+				disk: metrics.disk_percent,
+				networkRx: metrics.network_rx_bytes_per_second,
+				networkTx: metrics.network_tx_bytes_per_second,
+			})
+			.onConflictDoNothing();
+		await database()
+			.db.delete(snapshots)
+			.where(lt(snapshots.timestamp, new Date(now.getTime() - 7 * 86400000)));
+		return {
+			server: publicServer({
+				...row,
+				status: 'Connected',
+				agentVersion: identity.version,
+				lastConnectedAt: now,
+			}),
+			info,
+			metrics,
+			docker,
+			error: null,
+		};
+	} catch (error) {
+		await database()
+			.db.update(servers)
+			.set({ status: 'Unavailable', updatedAt: new Date() })
+			.where(eq(servers.id, row.id));
+		return {
+			server: publicServer({ ...row, status: 'Unavailable' }),
+			info: null,
+			metrics: null,
+			docker: { state: 'unavailable' as const, containers: [] },
+			error: error instanceof ControlError ? error.code : 'agent_unavailable',
+		};
+	}
+}
+export async function overview(requestId: string) {
+	const rows = await database().db.select().from(servers).orderBy(servers.createdAt).limit(20);
+	// Avoid a connection burst when several hosts are disconnected.
+	const results = [];
+	for (let i = 0; i < rows.length; i += 4)
+		results.push(
+			...(await Promise.all(rows.slice(i, i + 4).map((row) => pollServer(row, requestId)))),
+		);
+	const events = await database()
+		.db.select({
+			id: auditEvents.id,
+			actor: auditEvents.actor,
+			action: auditEvents.action,
+			resourceType: auditEvents.resourceType,
+			resourceId: auditEvents.resourceId,
+			timestamp: auditEvents.timestamp,
+			result: auditEvents.result,
+		})
+		.from(auditEvents)
+		.orderBy(desc(auditEvents.timestamp))
+		.limit(20);
+	return {
+		servers: results,
+		events: events.map((event) => ({ ...event, timestamp: event.timestamp.toISOString() })),
+	};
+}
+export async function register(value: unknown, actor: string) {
+	let input: ReturnType<typeof validateRegistration>;
+	try {
+		input = validateRegistration(value, process.env);
+	} catch {
+		throw new ControlError('validation_error');
+	}
+	const id = crypto.randomUUID();
+	await database().db.transaction(async (tx) => {
+		// Registration is serialized to enforce a modest initial enrollment limit.
+		await tx.execute((await import('drizzle-orm')).sql`SELECT pg_advisory_xact_lock(4711822)`);
+		if ((await tx.select({ id: servers.id }).from(servers).limit(20)).length >= 20)
+			throw new ControlError('validation_error');
+		await tx.insert(servers).values({ id, ...input });
+		await tx
+			.insert(auditEvents)
+			.values({
+				id: crypto.randomUUID(),
+				actor,
+				action: 'server.register',
+				resourceType: 'server',
+				resourceId: id,
+				result: 'Success',
+			});
+	});
+	return { id };
+}
+export async function serverDetails(id: string, requestId: string) {
+	const row = await server(id);
+	const status = await pollServer(row, requestId);
+	if (!status.info)
+		return {
+			...status,
+			disks: [],
+			services: { status: 'unavailable' as const, services: [] },
+			history: [],
+		};
+	const [disks, services, history] = await Promise.all([
+		agentQuery(row.endpointRef, '/api/v1/system/disks', z.array(diskSchema), requestId),
+		agentQuery(row.endpointRef, '/api/v1/system/services', servicesSchema, requestId),
+		database()
+			.db.select()
+			.from(snapshots)
+			.where(and(eq(snapshots.serverId, id), lt(snapshots.timestamp, new Date())))
+			.orderBy(desc(snapshots.timestamp))
+			.limit(60),
+	]);
+	return {
+		...status,
+		disks,
+		services,
+		history: history.map((value) => ({ ...value, timestamp: value.timestamp.toISOString() })),
+	};
+}
+export async function containerDetails(serverId: string, id: string, requestId: string) {
+	const row = await server(serverId);
+	const detail = await agentQuery(
+		row.endpointRef,
+		`/api/v1/docker/containers/${id}`,
+		containerDetailSchema,
+		requestId,
+	);
+	const stats = await agentQuery(
+		row.endpointRef,
+		`/api/v1/docker/containers/${id}/stats`,
+		containerStatsSchema,
+		requestId,
+	).catch(() => null);
+	return { server: publicServer(row), detail, stats };
+}
+export async function containerLogs(
+	serverId: string,
+	id: string,
+	tail: number,
+	actor: string,
+	requestId: string,
+) {
+	const row = await server(serverId);
+	const logs = await agentQuery(
+		row.endpointRef,
+		`/api/v1/docker/containers/${id}/logs?tail=${tail}`,
+		containerLogsSchema,
+		requestId,
+	);
+	await audit(actor, 'container.logs.read', 'container', id, 'Success', {
+		tail,
+		truncated: logs.truncated,
+	});
+	return logs;
+}
+export async function saveSettings(value: { appName: string }, actor: string) {
+	await database().db.transaction(async (tx) => {
+		await tx
+			.insert(settings)
+			.values({ key: 'general', value })
+			.onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+		await tx
+			.insert(auditEvents)
+			.values({
+				id: crypto.randomUUID(),
+				actor,
+				action: 'settings.update',
+				resourceType: 'settings',
+				resourceId: 'general',
+				result: 'Success',
+			});
+	});
+	return value;
+}
+export async function preferences() {
+	const [row] = await database().db.select().from(settings).where(eq(settings.key, 'general'));
+	return {
+		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'Ferrix',
+		endpoints: Object.keys(enrollments(process.env)),
+	};
+}

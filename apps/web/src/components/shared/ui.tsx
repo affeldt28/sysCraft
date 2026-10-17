@@ -12,6 +12,7 @@ import {
 	X,
 } from '@/components/ui/icons';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useRuntime } from '@/lib/live-context';
 import { useMock } from '@/lib/mock/context';
 import { delay } from '@/lib/mock/service';
 import { cn } from '@/lib/utils';
@@ -290,6 +291,7 @@ export function FieldsForm({
 	submit?: string;
 	children?: ReactNode;
 }) {
+	const { mode } = useRuntime();
 	const [values, setValues] = useState(initial);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState('');
@@ -346,7 +348,7 @@ export function FieldsForm({
 				</Button>
 				{saved && (
 					<p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
-						Saved in demo state.
+						{mode === 'live' ? 'Settings saved.' : 'Saved in demo state.'}
 					</p>
 				)}
 			</div>
