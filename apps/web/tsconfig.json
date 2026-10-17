@@ -24,6 +24,7 @@
 		"drizzle.config.ts",
 		"e2e",
 		"playwright.config.ts",
-		"../../tooling/dev"
+		"../../tooling/dev",
+		"../../ops/production"
 	]
 }

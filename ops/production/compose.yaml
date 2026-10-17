@@ -1,0 +1,27 @@
+name: ferrix-production
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ferrix_cluster_admin
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - postgres_admin_password
+    ports:
+      - "127.0.0.1:${FERRIX_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ferrix-postgres:/var/lib/postgresql
+      - ./bootstrap.sh:/opt/ferrix/bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ferrix_cluster_admin -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+secrets:
+  postgres_admin_password:
+    file: ${FERRIX_DEPLOY_DIRECTORY:?Run deployment setup first}/postgres-admin-password
+volumes:
+  ferrix-postgres:

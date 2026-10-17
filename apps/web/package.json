@@ -12,7 +12,8 @@
 		"db:migrate": "bun --env-file=../../.env other/migrate.ts",
 		"admin:setup": "bun --env-file=../../.env other/setup-admin.ts",
 		"test:e2e": "playwright test",
-		"dev:app": "bun run build:icons && vite --host 127.0.0.1 --port 3000 --strictPort"
+		"dev:app": "bun run build:icons && vite --host 127.0.0.1 --port 3000 --strictPort",
+		"deploy:setup": "bun other/deploy-setup.ts"
 	},
 	"dependencies": {
 		"@ferrix/api-contract": "workspace:*",

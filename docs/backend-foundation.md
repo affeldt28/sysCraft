@@ -39,7 +39,15 @@ installation is needed. Bun and the pinned Rust toolchain remain prerequisites.
 Do not use the managed development launcher as a production deployment. Production
 requires PostgreSQL, HTTPS, operator-managed secrets and the explicit setup below.
 
-## Local live setup
+## Default production database
+
+Deployment now sets up a Ferrix-managed PostgreSQL instance and dedicated control-plane
+database through `bun run deploy:setup`. See [production deployment](production-deployment.md).
+The same instance is reserved for future isolated website databases; Ferrix's own
+credentials and database are never shared. The manual setup below is an alternative,
+not the default deployment flow.
+
+## Manual external PostgreSQL setup
 
 1. Copy `.env.example` to `.env`. Generate **independent** database, authentication,
    and agent secrets with `openssl rand -hex 32`; do not use example/test passwords.

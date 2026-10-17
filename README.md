@@ -51,20 +51,16 @@ Install [Bun](https://bun.sh/) 1.4.2, Node.js 24 or newer, and
 Rust 1.99.1 with rustfmt and Clippy in `rust-toolchain.toml`. First use downloads it.
 Rust source watching is included in the development launcher; `cargo-watch` is not required.
 
-## Production / external PostgreSQL setup
+## Production deployment
 
-Follow [the backend guide](docs/backend-foundation.md#local-live-setup). External deployments need
-PostgreSQL, reviewed Drizzle migrations, a locally provisioned administrator,
-independent secrets and a private Unix socket shared with the agent. The included
-Compose service starts PostgreSQL only; Docker access remains isolated to the agent.
+Production uses a Ferrix-managed PostgreSQL instance. `bun run deploy:setup` creates
+its dedicated control-plane database, private credentials, schema and initial
+administrator during deployment. The same instance can later host isolated website
+databases, with separate users and permissions.
 
-```sh
-bun run --filter web db:migrate
-```
-
-Set `FERRIX_MODE=demo` to use the prototype independently. Set `FERRIX_MODE=live`
-to require administrator login and query real infrastructure. Never prefix credentials
-with `VITE_`. Process environment takes precedence over the root `.env` file.
+See [production database deployment](docs/production-deployment.md) for the command,
+required HTTPS/admin inputs, persistence and upgrade behavior. PGlite remains the
+zero-configuration development database.
 
 ## Commands
 
