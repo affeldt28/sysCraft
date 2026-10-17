@@ -26,6 +26,7 @@ pub fn router_with_identity(token: String, identity: String) -> Router {
         monitor: crate::monitor::Monitor::start(),
         identity,
     };
+    let readiness = state.monitor.clone();
     let protected = Router::new()
         .route("/api/v1/status", get(status))
         .route("/api/v1/system/info", get(info))
@@ -43,7 +44,22 @@ pub fn router_with_identity(token: String, identity: String) -> Router {
         ));
     Router::new()
         .route("/health", get(health::health))
-        .route("/ready", get(health::health))
+        .route(
+            "/ready",
+            get(move || {
+                let ready = readiness.read("info").is_some();
+                async move {
+                    (
+                        if ready {
+                            axum::http::StatusCode::OK
+                        } else {
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE
+                        },
+                        Json(serde_json::json!({"status":if ready {"ready"}else{"sampling"}})),
+                    )
+                }
+            }),
+        )
         .merge(protected)
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
@@ -71,10 +87,14 @@ async fn authenticate(
     Ok(response)
 }
 
-async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(
-        serde_json::json!({"api_version":"v1","status":"healthy","service":"ferrix-agent","version":env!("CARGO_PKG_VERSION"),"identity":state.identity}),
-    )
+async fn status(State(state): State<AppState>) -> Json<ferrix_core::AgentStatus> {
+    Json(ferrix_core::AgentStatus {
+        api_version: "v1",
+        status: "healthy",
+        service: "ferrix-agent",
+        version: env!("CARGO_PKG_VERSION"),
+        identity: state.identity,
+    })
 }
 async fn info(State(state): State<AppState>) -> Result<Json<serde_json::Value>, ApiError> {
     state

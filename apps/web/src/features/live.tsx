@@ -62,6 +62,12 @@ function State({
 		return (
 			<Card>
 				<p role="alert">Unable to load infrastructure: {query.error.message}</p>
+				{query.dataUpdatedAt > 0 && (
+					<p className="text-xs mt-2">
+						Any cached values below may be stale. Last successful refresh:{' '}
+						{new Date(query.dataUpdatedAt).toLocaleString()}
+					</p>
+				)}
 				<Button variant="outline" onClick={() => void query.refetch()}>
 					Retry
 				</Button>
@@ -388,6 +394,13 @@ function LiveServer({ id, tab }: { id: string; tab: string }) {
 							<Metrics metrics={data.metrics} />
 							{data.info && (
 								<Card title="System information">
+									{data.infoUpdatedAt && (
+										<p className="text-xs text-muted-foreground mb-4">
+											System information updated{' '}
+											{new Date(data.infoUpdatedAt).toLocaleString()} ·
+											Refreshes every five minutes
+										</p>
+									)}
 									<dl className="grid sm:grid-cols-2 gap-3 text-sm">
 										{Object.entries(data.info).map(([key, value]) => (
 											<div key={key}>
@@ -731,6 +744,7 @@ function LiveSettings() {
 			{query.data && (
 				<Card>
 					<FieldsForm
+						successMessage="Settings saved."
 						initial={{ appName: query.data.appName }}
 						fields={[{ name: 'appName', label: 'Application name', required: true }]}
 						onSave={async (values) => {

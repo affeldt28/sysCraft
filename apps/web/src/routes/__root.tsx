@@ -22,7 +22,6 @@ export const Route = createRootRoute({
 			access.mode === 'live' &&
 			!access.user &&
 			location.pathname !== '/login' &&
-			!location.pathname.startsWith('/api/') &&
 			!['/health', '/ready'].includes(location.pathname)
 		)
 			throw redirect({ to: '/login' });
@@ -39,7 +38,9 @@ export const Route = createRootRoute({
 	component: Root,
 	notFoundComponent: () => <p>Page not found.</p>,
 	errorComponent: () => (
-		<p role="alert">This page could not load. Refresh to reset the prototype and try again.</p>
+		<p role="alert">
+			This page could not load. Check the application connection and try again.
+		</p>
 	),
 });
 function Root() {

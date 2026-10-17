@@ -1,81 +1,26 @@
 # Architecture
 
-## Control plane and execution plane
+The browser talks only to TanStack Start. Live server functions validate administrator
+sessions, authorize requests, validate input, use Drizzle/PostgreSQL for application state,
+and query operator-enrolled Rust agents. Demo mode uses the original in-memory services.
+No failed live request falls back to simulated data.
 
-The TanStack Start app is the TypeScript control plane. It renders the dashboard,
-provides the application shell and theme preference, and calls the agent from a
-server function. The browser only receives a connection state and non-secret agent
-metadata. There is no browser-to-agent request and no separate API service.
+The Rust agent is the infrastructure boundary. It exposes a versioned, authenticated,
+read-only API over a restricted Unix socket. It samples host metrics with sysinfo,
+queries Docker with Bollard, and queries a fixed systemd allowlist through zbus on Linux.
+It does not execute commands, provision infrastructure, or expose arbitrary files.
+Remote enrollment requires a private mTLS gateway in front of the Unix socket.
 
-The Rust agent in `apps/agent` is the execution plane. In this milestone it only validates
-configuration, serves health/status, emits structured JSON startup/shutdown logs,
-and drains HTTP connections on Ctrl+C or SIGTERM. It binds exclusively to a loopback
-IP. It has no process execution or infrastructure management routes.
+PostgreSQL stores administrator sessions, server registrations, connection status,
+limited historical samples, audit events and application preferences. Agent credentials
+remain in operator-controlled environment/secret files rather than database columns.
+Migrations and initial administrator setup are explicit commands, never startup actions.
 
-`ferrix-core` in `apps/core` owns shared Rust types/errors. `@ferrix/api-contract` defines the v1
-wire types and runtime response guard. The small contract is deliberately maintained
-in both languages rather than introducing a code generation toolchain. Rust API
-integration tests and TypeScript client tests assert the wire shape. Change both
-contracts and tests together; breaking changes require a new API version.
+`packages/api-contract` provides the v1 runtime schemas and TypeScript wire types.
+`apps/core` contains Rust shared domain types. TanStack Query supplies foreground
+refresh, bounded caching and invalidation. Container providers implement the same
+interface for real queries and explicitly simulated previews/tests.
 
-## API v1
-
-| Endpoint | Authentication | Response |
-| --- | --- | --- |
-| `GET /health` | Public | `{ "status": "healthy", "service": "ferrix-agent", "version": "0.1.0" }` |
-| `GET /api/v1/status` | Bearer token | Health fields plus `"api_version": "v1"` |
-
-The actual version is compiled from Cargo package metadata. Public health only
-indicates process availability and does not reveal configuration or credentials.
-Errors use `{ "error": { "code": "unauthorized", "message": "..." } }`.
-Unknown paths and unsupported methods return JSON errors as well.
-Status and error responses use `Cache-Control: no-store`.
-
-The agent and optional live web-to-agent check require a token generated with
-`openssl rand -hex 32`. The web prototype itself requires no credentials. The agent
-compares it in constant time and never silently disables authentication.
-No CORS policy is needed because browser requests do not contact the agent.
-
-## Server boundary
-
-The dashboard’s optional live-status action invokes a TanStack Start server function. Its implementation
-imports the agent client on the server, reads server environment configuration,
-and sends the bearer token to the configured endpoint. When supplied, startup validates the URL
-and token. Missing credentials leave live status unavailable without blocking the prototype. The client refuses redirects to prevent forwarding credentials to another
-endpoint and aborts requests after three seconds. The runtime contract guard
-rejects malformed or incompatible responses.
-
-- `Connected`: a valid v1 response was received.
-- `Unauthorized`: the agent returned HTTP 401 or 403.
-- `Unavailable`: network failure, timeout, another HTTP failure, or invalid response.
-
-Configuration failures fail startup instead of appearing as connectivity failures.
-Credentials and internal error details are never returned to the browser.
-The configuration is trusted administrator input. Keep the web service on loopback
-until user authentication exists. Do not use this development boundary over an
-untrusted network. Future transports (Unix sockets or mutual TLS) can replace the
-server-side client without changing dashboard components or the public wire types.
-
-## Build and development
-
-Bun workspaces cover apps, packages, and `tooling/rust`. Existing Turbo build/dev/
-type-check orchestration is extended with lint, format, and test tasks. The Rust
-wrapper changes to the repository root before invoking Cargo; Cargo remains the
-only authority for the Rust workspace and its lockfile. Rust builds use Cargo's
-local incremental cache; Turbo caches web outputs only. Root Biome checks include
-configuration and shared packages. Generated route trees and build outputs are ignored.
-
-The root `.env` is shared for local development and is ignored by Git. CI generates
-an ephemeral token, runs locked dependency installation, lint/format checks, type
-checks, isolated tests, and builds. It needs no infrastructure services. Production
-adapters, deployment, persistence, privileged actions, and user authentication are
-outside this milestone.
-
-## Phase 2 prototype
-
-The web app now includes simulated resource management independent of the Rust
-agent. A provider-scoped typed mock service supplies immutable snapshots and
-mutations to every feature. No resource mutation calls the agent or any external
-service. Only the optional live status action uses the existing server boundary.
-See [UI prototype](ui-prototype.md) for the routes, state lifetime, shared components,
-validation, verification, limitations, and future API adapter boundary.
+See [the backend foundation guide](backend-foundation.md) for API endpoints, schema,
+transport enrollment, security boundaries, setup, testing and current limitations.
+The [prototype guide](ui-prototype.md) describes the original demo workflows.

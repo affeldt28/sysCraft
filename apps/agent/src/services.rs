@@ -24,20 +24,22 @@ pub async fn list() -> Value {
     ] {
         let path: Result<zbus::zvariant::OwnedObjectPath, _> =
             manager.call("GetUnit", &(name,)).await;
-        if let Ok(path) = path {
-            if let Ok(unit) = zbus::Proxy::new(
-                &connection,
-                "org.freedesktop.systemd1",
-                path.as_str(),
-                "org.freedesktop.systemd1.Unit",
-            )
-            .await
-            {
-                let active: Option<String> = unit.get_property("ActiveState").await.ok();
-                let sub: Option<String> = unit.get_property("SubState").await.ok();
-                services.push(json!({"name":name,"active_state":active,"sub_state":sub}));
-            }
-        }
+        let Ok(path) = path else {
+            continue;
+        };
+        let Ok(unit) = zbus::Proxy::new(
+            &connection,
+            "org.freedesktop.systemd1",
+            path.as_str(),
+            "org.freedesktop.systemd1.Unit",
+        )
+        .await
+        else {
+            continue;
+        };
+        let active: Option<String> = unit.get_property("ActiveState").await.ok();
+        let sub: Option<String> = unit.get_property("SubState").await.ok();
+        services.push(json!({"name":name,"active_state":active,"sub_state":sub}));
     }
     json!({"status":"available","services":services})
 }

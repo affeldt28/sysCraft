@@ -5,7 +5,11 @@ import { z } from 'zod';
 
 const email = z.email().parse(process.env.FERRIX_ADMIN_EMAIL);
 const name = z.string().trim().min(1).max(100).parse(process.env.FERRIX_ADMIN_NAME);
-const password = z.string().min(12).max(128).parse(readFileSync(0, 'utf8').trimEnd());
+const password = z
+	.string()
+	.min(12)
+	.max(128)
+	.parse(readFileSync(0, 'utf8').replace(/\r?\n$/, ''));
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
 const hash = await hashPassword(password);
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });

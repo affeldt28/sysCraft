@@ -17,6 +17,24 @@ import { database } from './db';
 import { auditEvents, servers, settings, snapshots } from './db/schema';
 import { enrollments, validateRegistration } from './enrollment';
 import { ControlError } from './errors';
+
+const infoCache = new Map<
+	string,
+	{ value: import('@ferrix/api-contract').SystemInfo; updatedAt: number }
+>();
+async function cachedInfo(row: typeof servers.$inferSelect, requestId: string) {
+	const cached = infoCache.get(row.id);
+	if (cached && Date.now() - cached.updatedAt < 300000) return cached;
+	const value = await agentQuery(
+		row.endpointRef,
+		'/api/v1/system/info',
+		systemInfoSchema,
+		requestId,
+	);
+	const entry = { value, updatedAt: Date.now() };
+	infoCache.set(row.id, entry);
+	return entry;
+}
 export async function audit(
 	actor: string,
 	action: string,
@@ -60,7 +78,7 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 			requestId,
 		);
 		const [info, metrics, docker] = await Promise.all([
-			agentQuery(row.endpointRef, '/api/v1/system/info', systemInfoSchema, requestId),
+			cachedInfo(row, requestId),
 			agentQuery(row.endpointRef, '/api/v1/system/metrics', systemMetricsSchema, requestId),
 			agentQuery(row.endpointRef, '/api/v1/docker/containers', containersSchema, requestId)
 				.then((value) => ({ state: 'available' as const, containers: value.containers }))
@@ -77,19 +95,20 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 			})
 			.where(eq(servers.id, row.id));
 		// One sample per server per minute, with seven days of retention. Unique index handles concurrent polls.
-		await database()
-			.db.insert(snapshots)
-			.values({
-				id: crypto.randomUUID(),
-				serverId: row.id,
-				timestamp: new Date(Math.floor(now.getTime() / 60000) * 60000),
-				cpu: metrics.cpu_percent,
-				memory: metrics.memory_percent,
-				disk: metrics.disk_percent,
-				networkRx: metrics.network_rx_bytes_per_second,
-				networkTx: metrics.network_tx_bytes_per_second,
-			})
-			.onConflictDoNothing();
+		if (Math.abs(now.getTime() - metrics.timestamp) <= 60000)
+			await database()
+				.db.insert(snapshots)
+				.values({
+					id: crypto.randomUUID(),
+					serverId: row.id,
+					timestamp: new Date(Math.floor(metrics.timestamp / 60000) * 60000),
+					cpu: metrics.cpu_percent,
+					memory: metrics.memory_percent,
+					disk: metrics.disk_percent,
+					networkRx: metrics.network_rx_bytes_per_second,
+					networkTx: metrics.network_tx_bytes_per_second,
+				})
+				.onConflictDoNothing();
 		await database()
 			.db.delete(snapshots)
 			.where(lt(snapshots.timestamp, new Date(now.getTime() - 7 * 86400000)));
@@ -100,12 +119,14 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 				agentVersion: identity.version,
 				lastConnectedAt: now,
 			}),
-			info,
+			info: info.value,
+			infoUpdatedAt: info.updatedAt,
 			metrics,
 			docker,
 			error: null,
 		};
 	} catch (error) {
+		infoCache.delete(row.id);
 		await database()
 			.db.update(servers)
 			.set({ status: 'Unavailable', updatedAt: new Date() })
@@ -113,6 +134,7 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 		return {
 			server: publicServer({ ...row, status: 'Unavailable' }),
 			info: null,
+			infoUpdatedAt: null,
 			metrics: null,
 			docker: { state: 'unavailable' as const, containers: [] },
 			error: error instanceof ControlError ? error.code : 'agent_unavailable',

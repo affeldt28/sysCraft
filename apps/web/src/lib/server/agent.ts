@@ -12,6 +12,7 @@ export async function requestAgent(
 	path: string,
 	requestId: string,
 	env: Record<string, string | undefined> = process.env,
+	timeoutMs = 10000,
 ): Promise<unknown> {
 	const config = enrollments(env)[ref];
 	if (!config) throw new ControlError('validation_error', requestId);
@@ -28,7 +29,7 @@ export async function requestAgent(
 		method: 'GET',
 		path,
 		headers: { authorization: `Bearer ${token}`, 'x-request-id': requestId },
-		signal: AbortSignal.timeout(10000),
+		signal: AbortSignal.timeout(Math.min(10000, Math.max(1, timeoutMs))),
 	};
 	if (config.transport === 'unix') options.socketPath = config.socket;
 	const tls =

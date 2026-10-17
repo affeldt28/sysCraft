@@ -1,8 +1,13 @@
 # Ferrix
 
-A lightweight, open-source server and web hosting control panel. The current milestone
-is a complete interactive UI prototype backed by simulated resources, alongside the
-minimal local Rust agent. No real infrastructure management is implemented.
+A lightweight, open-source server and web hosting control panel. Phase 3 adds
+PostgreSQL persistence, administrator authentication, secure agent connections, real
+host monitoring and read-only Docker discovery. The original prototype remains
+available in explicit demo mode.
+
+See the [backend setup and security guide](docs/backend-foundation.md) for live setup,
+initial administrator provisioning, migrations, agent APIs, development integration
+checks and deployment boundaries.
 
 ## Try the UI prototype
 
@@ -21,7 +26,7 @@ The remaining setup below is for running the web and Rust agent together.
 ## Stack and structure
 
 - `apps/web`: TanStack Start, React, strict TypeScript, Tailwind CSS, and shadcn/ui.
-- `apps/agent`: Tokio/Axum HTTP service with token authentication and JSON logs.
+- `apps/agent`: Tokio/Axum Unix-socket service with system metrics, Bollard discovery and JSON logs.
 - `apps/core`: shared Rust domain types and configuration errors.
 - `packages/api-contract`: versioned TypeScript wire types and response validation.
 - `packages/typescript-config`: shared strict compiler settings.
@@ -42,37 +47,21 @@ Install the development watcher once:
 cargo install cargo-watch --version 8.5.3 --locked
 ```
 
-## Local setup
+## Local live setup
 
-From the repository root:
-
-```sh
-bun install
-cp .env.example .env
-openssl rand -hex 32
-```
-
-Paste the generated value into `FERRIX_AGENT_TOKEN` in `.env`. Use the same token
-for the web service and agent. Never commit `.env` or real credentials.
-The token must be 64 lowercase hex characters; an empty or malformed token fails
-startup. This validates its format, so use the generator rather than inventing one.
+Follow [the backend guide](docs/backend-foundation.md#local-live-setup). Live mode needs
+PostgreSQL, reviewed Drizzle migrations, a locally provisioned administrator,
+independent secrets and a private Unix socket shared with the agent. The included
+Compose service starts PostgreSQL only; Docker access remains isolated to the agent.
 
 ```sh
+bun run --filter web db:migrate
 bun run dev
 ```
 
-Open http://127.0.0.1:3000. Turbo starts the web server and cargo-watch, which
-restarts the Rust agent when its sources or Cargo configuration change.
-Restart `bun run dev` after changing `.env` or process environment values. The agent
-listens on http://127.0.0.1:8081. Non-loopback agent bindings are rejected.
-The dashboard can optionally check live agent status on the server. Simulated
-resources work independently of that connection.
-
-Configuration is loaded from root `.env`; process environment values take precedence.
-The web reads `FERRIX_AGENT_URL` and `FERRIX_AGENT_TOKEN`; the agent reads
-`FERRIX_AGENT_HOST`, `FERRIX_AGENT_PORT`, `FERRIX_AGENT_TOKEN`, and `RUST_LOG`.
-Never prefix credentials with `VITE_`: those variables are public by convention.
-The development web server also binds to loopback.
+Set `FERRIX_MODE=demo` to use the prototype independently. Set `FERRIX_MODE=live`
+to require administrator login and query real infrastructure. Never prefix credentials
+with `VITE_`. Process environment takes precedence over the root `.env` file.
 
 ## Commands
 
@@ -87,30 +76,28 @@ The development web server also binds to loopback.
 | `bun run check` | Run only the Biome checks |
 | `cargo run -p ferrix-agent --locked` | Run the Rust agent independently from the root |
 
-Web builds require no token. If an agent token is supplied, it is validated.
+Web builds require no running database or agent. Agent credentials are validated by the agent at startup and by the control plane when connecting.
 The CI workflow generates a temporary token; no running agent or production
 services are required by its tests or build. All checks use the committed lockfiles.
 Web build output is cached by Turbo. Cargo uses its own incremental build cache;
 Rust Turbo caching is disabled to avoid restoring incompatible platform artifacts.
 Development and formatting tasks are never cached.
 
-Check the public health endpoint:
+The agent listens on a private Unix socket, with no TCP listener. Public health:
 
 ```sh
-curl http://127.0.0.1:8081/health
+curl --unix-socket /tmp/ferrix-agent/agent.sock http://localhost/health
 ```
 
-`GET /api/v1/status` requires `Authorization: Bearer <your generated token>`.
-It returns `401` with a JSON error when authentication is absent or wrong.
+Infrastructure endpoints require a bearer token and an enrolled, verified agent identity.
+Remote connections require a private mTLS gateway; see the backend guide.
 
 ## Current limitations
 
-This foundation has no Docker/systemd integration, provisioning, database,
-persistent state, user management, backups, or multi-server support. The bearer
-token is for local development, not production user authentication. The web server
-has no user authentication and must remain local. No production hosting adapter or
-deployment automation is included; the web build exports a server handler for a
-future hosting adapter. The agent runs without privileged operations.
+Infrastructure is read-only. Website/database provisioning, container lifecycle changes,
+backup execution and CrowdSec integration remain prototype-only. Production deployment,
+private mTLS certificate enrollment, administrator recovery, and database backups require
+operator setup. Tests use a dedicated Docker API fixture and never change existing containers.
 
 ### Web icons and dropdowns
 

@@ -2,12 +2,16 @@ import { createFileRoute } from '@tanstack/react-router';
 
 async function handler({ request }: { request: Request }) {
 	const { auth } = await import('@/lib/server/auth');
-	const response = await auth().handler(request);
 	const action = new URL(request.url).pathname.endsWith('/sign-in/email')
 		? 'auth.sign-in'
 		: new URL(request.url).pathname.endsWith('/sign-out')
 			? 'auth.sign-out'
 			: null;
+	const actor =
+		action === 'auth.sign-out'
+			? ((await auth().api.getSession({ headers: request.headers }))?.user.id ?? 'anonymous')
+			: 'anonymous';
+	const response = await auth().handler(request);
 	if (request.method === 'POST' && action) {
 		const requestId = crypto.randomUUID();
 		response.headers.set('x-request-id', requestId);
@@ -16,7 +20,7 @@ async function handler({ request }: { request: Request }) {
 		);
 		if (!response.ok || action === 'auth.sign-out') {
 			const { audit } = await import('@/lib/server/infrastructure');
-			await audit('anonymous', action, 'session', null, response.ok ? 'Success' : 'Rejected');
+			await audit(actor, action, 'session', null, response.ok ? 'Success' : 'Rejected');
 		}
 	}
 	response.headers.set('cache-control', 'no-store');

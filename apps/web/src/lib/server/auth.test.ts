@@ -102,6 +102,16 @@ it('authenticates a provisioned administrator, rejects signup and invalid sessio
 			}),
 		);
 		expect(csrf.status).toBe(403);
+		let limited = false;
+		for (let i = 0; i < 6; i++) {
+			const attempt = req('sign-in/email', {
+				email: 'nobody@example.test',
+				password: 'test-only-password-123!',
+			});
+			attempt.headers.set('x-forwarded-for', `192.0.2.${i}`);
+			if ((await auth.handler(attempt)).status === 429) limited = true;
+		}
+		expect(limited).toBe(true);
 	} finally {
 		await pg.close();
 	}

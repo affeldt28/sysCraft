@@ -8,6 +8,7 @@ pub struct AgentStatus {
     pub status: &'static str,
     pub service: &'static str,
     pub version: &'static str,
+    pub identity: String,
 }
 
 #[derive(Debug, Error)]

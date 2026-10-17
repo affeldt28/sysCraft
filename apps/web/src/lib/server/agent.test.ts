@@ -54,9 +54,11 @@ it('authenticates over a Unix socket, verifies identity and rejects malformed re
 	};
 	let identity = 'test-agent';
 	let responseStatus = 200;
+	let stalled = false;
 	const server = createServer((request, response) => {
 		expect(request.headers.authorization).toBe(`Bearer ${env.FERRIX_AGENT_TOKEN}`);
 		expect(request.headers['x-request-id']).toBe('test-request');
+		if (stalled) return;
 		response.setHeader('content-type', 'application/json');
 		response.statusCode = responseStatus;
 		response.end(
@@ -98,6 +100,10 @@ it('authenticates over a Unix socket, verifies identity and rejects malformed re
 		await expect(
 			requestAgent('local', '/../../etc/passwd', 'test-request', env),
 		).rejects.toMatchObject({ code: 'validation_error' });
+		stalled = true;
+		await expect(
+			requestAgent('local', '/api/v1/status', 'test-request', env, 15),
+		).rejects.toMatchObject({ code: 'request_timeout' });
 	} finally {
 		server.closeAllConnections();
 		await new Promise<void>((resolve) => server.close(() => resolve()));
