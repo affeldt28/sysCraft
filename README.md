@@ -67,7 +67,7 @@ zero-configuration development database.
 | Command | Purpose |
 | --- | --- |
 | `bun run dev` | Start both services with source watching |
-| `bun run build` | Build web client/server into `apps/web/dist` and Rust into `target/debug` |
+| `bun run build` | Build web client/server into `apps/console/dist` and Rust into `target/debug` |
 | `bun run lint` | Biome checks (including formatting/imports), rustfmt check, and Clippy |
 | `bun run format` | Apply Biome and rustfmt formatting |
 | `bun run check-types` | Generate route types, run TypeScript and Cargo check |
@@ -103,10 +103,10 @@ operator setup. Tests use a dedicated Docker API fixture and never change existi
 Ferrix reuses Company Run v2's searchable Radix selection pattern and SVG sprite pipeline.
 All selection menus support filtering, keyboard selection, and an empty result state.
 
-Add icon SVGs in `apps/web/other/svg-icons`, including the structured `icon-source`
-comment identifying their provider and original path. Run `bun run --filter web build:icons`
+Add icon SVGs in `apps/console/other/svg-icons`, including the structured `icon-source`
+comment identifying their provider and original path. Run `bun run --filter console build:icons`
 to regenerate the sprite, `IconName` type, and source/license catalog. Generation also
-runs before web development, builds, and type checks. Use the typed `Icon` component
-in `apps/web/src/components/ui/icon.tsx`; the named exports in `icons.tsx` provide
+runs before console development, builds, and type checks. Use the typed `Icon` component
+in `apps/console/src/components/ui/icon.tsx`; the named exports in `icons.tsx` provide
 convenient components for shared navigation definitions. Source licenses are retained
-in `apps/web/other/svg-icons/licenses`.
+in `apps/console/other/svg-icons/licenses`.

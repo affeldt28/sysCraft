@@ -272,13 +272,13 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/git,node,rust,linux,macos,turbo,dotenv,windows,visualstudiocode
 # Ferrix generated outputs
-apps/web/dist/
-apps/web/.tanstack/
-apps/web/src/routeTree.gen.ts
+apps/*/dist/
+apps/*/.tanstack/
+apps/*/src/routeTree.gen.ts
 
 # Browser verification artifacts
-apps/web/test-results/
-apps/web/playwright-report/
+apps/*/test-results/
+apps/*/playwright-report/
 
 # Persistent private local development state
 .ferrix/

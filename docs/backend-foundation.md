@@ -97,7 +97,7 @@ On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 
 ## Persistence and migrations
 
-`apps/web/src/lib/server/db/schema.ts` defines the PostgreSQL schema:
+`apps/console/src/lib/server/db/schema.ts` defines the PostgreSQL schema:
 
 - better-auth user, session, account, verification and persistent rate-limit tables;
 - servers: operator enrollment reference, display name, hostname, status, agent version,
@@ -106,9 +106,9 @@ On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 - audit events: actor ID, action, resource, result, time and explicitly selected safe metadata;
 - application settings: persistent general application preferences.
 
-`apps/web/drizzle/0000_odd_moon_knight.sql` is the initial Drizzle migration. Run
-`bun run --filter web db:generate` after schema changes, review the SQL, and run
-`bun run --filter web db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
+`apps/console/drizzle/0000_odd_moon_knight.sql` is the initial Drizzle migration. Run
+`bun run --filter console db:generate` after schema changes, review the SQL, and run
+`bun run --filter console db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
 Back up PostgreSQL before applying future migrations. No infrastructure is provisioned
 by these migrations.
 
