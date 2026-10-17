@@ -83,14 +83,19 @@ async fn monitoring_is_authenticated_and_infrastructure_mutations_are_rejected()
 
 #[tokio::test]
 async fn unavailable_docker_does_not_crash_the_agent() {
-    assert!(matches!(ferrix_agent::docker::connect_at("/tmp/ferrix-nonexistent-test-daemon.sock"),Err(ferrix_agent::error::ApiError::DockerUnavailable)));
+    assert!(matches!(
+        ferrix_agent::docker::connect_at("/tmp/ferrix-nonexistent-test-daemon.sock"),
+        Err(ferrix_agent::error::ApiError::DockerUnavailable)
+    ));
 }
 
 #[tokio::test]
 async fn system_information_is_real_and_serializable() {
     let monitor = ferrix_agent::monitor::Monitor::start();
     for _ in 0..40 {
-        if monitor.read("info").is_some() {break;}
+        if monitor.read("info").is_some() {
+            break;
+        }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
     let info = monitor.read("info").unwrap();

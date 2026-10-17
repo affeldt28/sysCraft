@@ -45,13 +45,14 @@
 		".env*"
 	],
 	"globalPassThroughEnv": [
-		"FERRIX_AGENT_*",
+		"FERRIX_*",
+		"DATABASE_URL",
+		"BETTER_AUTH_*",
 		"RUST_LOG",
 		"CARGO_HOME",
 		"RUSTUP_HOME"
 	],
 	"globalEnv": [
-		"FERRIX_AGENT_URL",
-		"FERRIX_AGENT_TOKEN"
+		"FERRIX_MODE"
 	]
 }

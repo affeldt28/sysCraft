@@ -34,23 +34,19 @@ it('authenticates a provisioned administrator, rejects signup and invalid sessio
 			),
 		);
 		const db = drizzle(pg, { schema });
-		await db
-			.insert(schema.user)
-			.values({
-				id: 'admin',
-				email: 'admin@example.test',
-				name: 'Administrator',
-				role: 'admin',
-			});
-		await db
-			.insert(schema.account)
-			.values({
-				id: 'credential',
-				userId: 'admin',
-				providerId: 'credential',
-				accountId: 'admin',
-				password: await hashPassword('test-only-password-123!'),
-			});
+		await db.insert(schema.user).values({
+			id: 'admin',
+			email: 'admin@example.test',
+			name: 'Administrator',
+			role: 'admin',
+		});
+		await db.insert(schema.account).values({
+			id: 'credential',
+			userId: 'admin',
+			providerId: 'credential',
+			accountId: 'admin',
+			password: await hashPassword('test-only-password-123!'),
+		});
 		const auth = betterAuth({
 			...authOptions({
 				BETTER_AUTH_URL: 'http://localhost:3000',

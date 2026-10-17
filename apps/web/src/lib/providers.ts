@@ -100,3 +100,13 @@ export class MockContainerProvider implements ContainerProvider {
 		};
 	}
 }
+
+export function containerProvider(
+	mode: 'demo' | 'live',
+	serverId: string,
+	service?: MockService,
+): ContainerProvider {
+	if (mode === 'live') return new AgentContainerProvider(serverId);
+	if (!service) throw new Error('Demo provider requires a mock service');
+	return new MockContainerProvider(service, serverId);
+}

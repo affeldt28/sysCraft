@@ -12,7 +12,7 @@ pub fn connect() -> Result<Docker, ApiError> {
         std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     connect_at(&socket)
 }
-pub fn connect_at(socket:&str)->Result<Docker,ApiError>{
+pub fn connect_at(socket: &str) -> Result<Docker, ApiError> {
     if !std::path::Path::new(socket).is_absolute() {
         return Err(ApiError::DockerUnavailable);
     }
@@ -109,30 +109,36 @@ pub fn map_stats(value: Value) -> Value {
     let cache = number(&memory["stats"]["inactive_file"])
         .or_else(|| number(&memory["stats"]["total_inactive_file"]));
     let memory_used = number(&memory["usage"]).map(|usage| (usage - cache.unwrap_or(0.0)).max(0.0));
-    let networks = value["networks"].as_object().map(|networks| {
-        networks.values().fold((0_u64, 0_u64), |(rx, tx), net| {
-            (
-                rx.saturating_add(net["rx_bytes"].as_u64().unwrap_or(0)),
-                tx.saturating_add(net["tx_bytes"].as_u64().unwrap_or(0)),
-            )
+    let networks = value["networks"].as_object().and_then(|networks| {
+        if networks.is_empty() {
+            return None;
+        }
+        networks.values().try_fold((0_u64, 0_u64), |(rx, tx), net| {
+            Some((
+                rx.saturating_add(net["rx_bytes"].as_u64()?),
+                tx.saturating_add(net["tx_bytes"].as_u64()?),
+            ))
         })
     });
     let block = value["blkio_stats"]["io_service_bytes_recursive"]
         .as_array()
-        .map(|entries| {
-            entries.iter().fold((0_u64, 0_u64), |(read, write), entry| {
-                match entry["op"].as_str() {
-                    Some("Read") => (
-                        read.saturating_add(entry["value"].as_u64().unwrap_or(0)),
-                        write,
-                    ),
-                    Some("Write") => (
-                        read,
-                        write.saturating_add(entry["value"].as_u64().unwrap_or(0)),
-                    ),
-                    _ => (read, write),
-                }
-            })
+        .and_then(|entries| {
+            if entries.is_empty() {
+                return None;
+            }
+            entries
+                .iter()
+                .try_fold((0_u64, 0_u64), |(read, write), entry| {
+                    match entry["op"].as_str() {
+                        Some("Read") => {
+                            Some((read.saturating_add(entry["value"].as_u64()?), write))
+                        }
+                        Some("Write") => {
+                            Some((read, write.saturating_add(entry["value"].as_u64()?)))
+                        }
+                        _ => Some((read, write)),
+                    }
+                })
         });
     json!({"timestamp":value["read"],"cpu_percent":cpu_percent,"memory_used_bytes":memory_used,"memory_limit_bytes":memory["limit"],"network_rx_bytes":networks.map(|v|v.0),"network_tx_bytes":networks.map(|v|v.1),"block_read_bytes":block.map(|v|v.0),"block_write_bytes":block.map(|v|v.1)})
 }

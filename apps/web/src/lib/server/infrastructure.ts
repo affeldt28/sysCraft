@@ -26,17 +26,15 @@ export async function audit(
 	metadata: Record<string, string | number | boolean> = {},
 ) {
 	// Metadata is assembled by callers from explicit safe fields; never pass arbitrary requests.
-	await database()
-		.db.insert(auditEvents)
-		.values({
-			id: crypto.randomUUID(),
-			actor,
-			action,
-			resourceType,
-			resourceId,
-			result,
-			metadata,
-		});
+	await database().db.insert(auditEvents).values({
+		id: crypto.randomUUID(),
+		actor,
+		action,
+		resourceType,
+		resourceId,
+		result,
+		metadata,
+	});
 }
 export async function server(id: string) {
 	const [row] = await database().db.select().from(servers).where(eq(servers.id, id));
@@ -161,16 +159,14 @@ export async function register(value: unknown, actor: string) {
 		if ((await tx.select({ id: servers.id }).from(servers).limit(20)).length >= 20)
 			throw new ControlError('validation_error');
 		await tx.insert(servers).values({ id, ...input });
-		await tx
-			.insert(auditEvents)
-			.values({
-				id: crypto.randomUUID(),
-				actor,
-				action: 'server.register',
-				resourceType: 'server',
-				resourceId: id,
-				result: 'Success',
-			});
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'server.register',
+			resourceType: 'server',
+			resourceId: id,
+			result: 'Success',
+		});
 	});
 	return { id };
 }
@@ -243,16 +239,14 @@ export async function saveSettings(value: { appName: string }, actor: string) {
 			.insert(settings)
 			.values({ key: 'general', value })
 			.onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
-		await tx
-			.insert(auditEvents)
-			.values({
-				id: crypto.randomUUID(),
-				actor,
-				action: 'settings.update',
-				resourceType: 'settings',
-				resourceId: 'general',
-				result: 'Success',
-			});
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'settings.update',
+			resourceType: 'settings',
+			resourceId: 'general',
+			result: 'Success',
+		});
 	});
 	return value;
 }

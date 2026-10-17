@@ -33,7 +33,7 @@ import {
 	updatePreferences,
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
-import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
+import { containerProvider, keys, unwrap } from '@/lib/providers';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
@@ -548,7 +548,7 @@ function LiveContainers() {
 }
 function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 	const [serverId = '', id = ''] = encoded.split('~');
-	const provider = new AgentContainerProvider(serverId);
+	const provider = containerProvider('live', serverId);
 	const query = useQuery({
 		queryKey: keys.container(serverId, id),
 		queryFn: () => provider.get(id),
@@ -597,7 +597,7 @@ function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 			) : (
 				data && (
 					<>
-						<div className="grid sm:grid-cols-3 gap-4 mb-4">
+						<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
 							<Metric
 								label="CPU"
 								value={pct(data.stats?.cpu_percent)}
@@ -613,11 +613,71 @@ function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 								value={bytes(data.stats?.network_rx_bytes)}
 								detail={`Sent: ${bytes(data.stats?.network_tx_bytes)}`}
 							/>
+							<Metric
+								label="Block I/O read"
+								value={bytes(data.stats?.block_read_bytes)}
+								detail={`Written: ${bytes(data.stats?.block_write_bytes)}`}
+							/>
 						</div>
+						{data.stats?.timestamp && (
+							<p className="text-xs text-muted-foreground mb-4">
+								Measured {new Date(data.stats.timestamp).toLocaleString()}
+							</p>
+						)}
+						{!data.stats && (
+							<p className="demo-note">
+								Docker statistics are unavailable for this container.
+							</p>
+						)}
 						<Card title="Container details">
-							<pre className="whitespace-pre-wrap break-all text-xs">
-								{JSON.stringify(data.detail, null, 2)}
-							</pre>
+							<dl className="grid sm:grid-cols-2 gap-4 text-sm">
+								{Object.entries({
+									Image: data.detail.image,
+									Status: data.detail.state.status ?? 'Unavailable',
+									'Restart policy': data.detail.restart_policy ?? 'Unavailable',
+									'Memory limit':
+										data.detail.limits.memory_bytes === 0
+											? 'Unlimited'
+											: bytes(data.detail.limits.memory_bytes),
+									'CPU limit':
+										data.detail.limits.nano_cpus == null
+											? 'Unavailable'
+											: data.detail.limits.nano_cpus === 0
+												? 'Unlimited'
+												: `${data.detail.limits.nano_cpus / 1e9} cores`,
+								}).map(([label, value]) => (
+									<div key={label}>
+										<dt className="text-muted-foreground">{label}</dt>
+										<dd className="break-all">{value}</dd>
+									</div>
+								))}
+							</dl>
+							<h3 className="mt-5 mb-2">Environment variables</h3>
+							<p className="text-xs text-muted-foreground mb-2">
+								Values are redacted by the agent.
+							</p>
+							<ul className="text-xs font-mono">
+								{data.detail.environment?.map((value) => (
+									<li key={value}>{value}</li>
+								))}
+							</ul>
+							<h3 className="mt-5 mb-2">Networks</h3>
+							{data.detail.networks?.map((network) => (
+								<p key={network.name} className="text-sm">
+									{network.name} · {network.ip_address ?? 'Address unavailable'}
+								</p>
+							))}
+							<h3 className="mt-5 mb-2">Mounts</h3>
+							{data.detail.mounts?.length ? (
+								data.detail.mounts.map((mount) => (
+									<p key={mount.destination} className="text-sm">
+										{mount.destination} · {mount.type} ·{' '}
+										{mount.read_write ? 'Read/write' : 'Read only'}
+									</p>
+								))
+							) : (
+								<p className="text-sm text-muted-foreground">No mounts reported</p>
+							)}
 						</Card>
 					</>
 				)

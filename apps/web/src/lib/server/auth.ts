@@ -12,6 +12,7 @@ export function authOptions(env: Record<string, string | undefined>) {
 		throw new Error('BETTER_AUTH_SECRET must have at least 32 random characters');
 	return {
 		secret: env.BETTER_AUTH_SECRET,
+		logger: { disabled: true },
 		baseURL: origin.origin,
 		trustedOrigins: [origin.origin],
 		emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
@@ -34,6 +35,7 @@ export function authOptions(env: Record<string, string | undefined>) {
 			customRules: { '/sign-in/email': { window: 60, max: 5 } },
 		},
 		advanced: {
+			ipAddress: { ipAddressHeaders: [] },
 			disableOriginCheck: false,
 			disableCSRFCheck: false,
 			useSecureCookies: env.NODE_ENV === 'production',
@@ -50,15 +52,13 @@ export function createAuth() {
 			session: {
 				create: {
 					after: async (session) => {
-						await database()
-							.db.insert(schema.auditEvents)
-							.values({
-								id: crypto.randomUUID(),
-								actor: session.userId,
-								action: 'auth.sign-in',
-								resourceType: 'session',
-								result: 'Success',
-							});
+						await database().db.insert(schema.auditEvents).values({
+							id: crypto.randomUUID(),
+							actor: session.userId,
+							action: 'auth.sign-in',
+							resourceType: 'session',
+							result: 'Success',
+						});
 					},
 				},
 			},
