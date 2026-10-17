@@ -1,12 +1,18 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
+import { createRootRoute, HeadContent, Outlet, Scripts, redirect, useRouterState } from '@tanstack/react-router';
 import { AppShell } from '@/components/app-shell';
 import { FeedbackProvider } from '@/components/shared/ui';
 import { MockProvider } from '@/lib/mock/context';
+import { getAccess } from '@/lib/session.functions';
 import styles from '@/styles/globals.css?url';
 
 const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))}catch{}})()`;
 export const Route = createRootRoute({
-	head: () => ({
+	beforeLoad: async ({location}) => {
+ const access=await getAccess();
+ if(access.mode === 'live' && !access.user && location.pathname !== '/login' && !location.pathname.startsWith('/api/') && !['/health','/ready'].includes(location.pathname)) throw redirect({to:'/login'});
+ return {access};
+},
+ head: () => ({
 		meta: [
 			{ charSet: 'utf-8' },
 			{ name: 'viewport', content: 'width=device-width, initial-scale=1' },
@@ -21,6 +27,8 @@ export const Route = createRootRoute({
 	),
 });
 function Root() {
+ const path=useRouterState({select:state=>state.location.pathname});
+ const publicPage=path === '/login';
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>
@@ -30,9 +38,7 @@ function Root() {
 			<body>
 				<MockProvider>
 					<FeedbackProvider>
-						<AppShell>
-							<Outlet />
-						</AppShell>
+						{publicPage ? <Outlet/> : <AppShell><Outlet/></AppShell>}
 					</FeedbackProvider>
 				</MockProvider>
 				<Scripts />

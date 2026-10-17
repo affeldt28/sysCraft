@@ -9,7 +9,8 @@
     "test": "vitest run",
     "build:icons": "bun ./other/build-icons.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "bun --env-file=../../.env other/migrate.ts"
+    "db:migrate": "bun --env-file=../../.env other/migrate.ts",
+    "admin:setup": "bun --env-file=../../.env other/setup-admin.ts"
   },
   "dependencies": {
     "@ferrix/api-contract": "workspace:*",
