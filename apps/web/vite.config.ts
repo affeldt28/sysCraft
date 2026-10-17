@@ -16,6 +16,19 @@ export default defineConfig(({ mode }) => {
 	}
 	return {
 		envDir: '../..',
+		server: {
+			fs: {
+				deny: [
+					'.env',
+					'.env.*',
+					'*.{crt,pem,key,p12,pfx,cer,der}',
+					'.npmrc',
+					'.yarnrc.yml',
+					'**/.git/**',
+					'**/.ferrix/**',
+				],
+			},
+		},
 		resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
 		plugins: [tailwindcss(), tanstackStart(), react()],
 	};

@@ -18,10 +18,14 @@ const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');
 export const Route = createRootRoute({
 	beforeLoad: async ({ location }) => {
 		const access = await getAccess();
+		if (access.needsSetup && location.pathname !== '/setup') throw redirect({ to: '/setup' });
+		if (!access.needsSetup && location.pathname === '/setup')
+			throw redirect({ to: access.user ? '/' : '/login' });
 		if (
 			access.mode === 'live' &&
 			!access.user &&
 			location.pathname !== '/login' &&
+			location.pathname !== '/setup' &&
 			!['/health', '/ready'].includes(location.pathname)
 		)
 			throw redirect({ to: '/login' });
@@ -46,7 +50,7 @@ export const Route = createRootRoute({
 function Root() {
 	const { access } = Route.useRouteContext();
 	const path = useRouterState({ select: (state) => state.location.pathname });
-	const publicPage = path === '/login';
+	const publicPage = path === '/login' || path === '/setup';
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>

@@ -279,3 +279,6 @@ apps/web/src/routeTree.gen.ts
 # Browser verification artifacts
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Persistent private local development state
+.ferrix/

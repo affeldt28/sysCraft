@@ -23,6 +23,7 @@
 		"other",
 		"drizzle.config.ts",
 		"e2e",
-		"playwright.config.ts"
+		"playwright.config.ts",
+		"../../tooling/dev"
 	]
 }

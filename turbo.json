@@ -21,7 +21,10 @@
 		},
 		"dev": {
 			"cache": false,
-			"persistent": true
+			"persistent": true,
+			"dependsOn": [
+				"//#dev:prepare"
+			]
 		},
 		"lint": {},
 		"//#lint:js": {
@@ -37,6 +40,9 @@
 			"dependsOn": [
 				"^build"
 			]
+		},
+		"//#dev:prepare": {
+			"cache": false
 		}
 	},
 	"globalDependencies": [

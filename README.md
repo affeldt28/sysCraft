@@ -9,14 +9,22 @@ See the [backend setup and security guide](docs/backend-foundation.md) for live 
 initial administrator provisioning, migrations, agent APIs, development integration
 checks and deployment boundaries.
 
-## Try the UI prototype
+## Start development
 
 ```sh
 bun install
-bun run --filter web dev
+bun run dev
 ```
 
-Open http://127.0.0.1:3000. The web prototype needs no agent, token, or Rust runtime.
+Open http://127.0.0.1:3000. Turborepo prepares private local secrets, runs the Rust
+agent, and uses persistent PGlite storage in `.ferrix/development`. No Docker,
+PostgreSQL server, `.env` editing, or separate migration command is needed. On the
+first visit, create your own administrator; later visits show login. Your account,
+sessions, server registration and settings survive restarts. Production still uses
+PostgreSQL and explicit migrations.
+
+For the standalone UI prototype, run `FERRIX_MODE=demo bun run --filter web dev`.
+That mode needs no agent, database, credentials or Rust runtime.
 It includes websites, containers, servers, PHP versions, databases, backups, security, activity,
 notifications, and settings. Mock changes survive navigation and reset on refresh.
 Only theme and sidebar preferences persist locally. See the [prototype guide](docs/ui-prototype.md)
@@ -41,22 +49,17 @@ See [architecture](docs/architecture.md) for the trust boundary and API contract
 Install [Bun](https://bun.sh/) 1.4.2, Node.js 24 or newer, and
 [Rust via rustup](https://www.rust-lang.org/tools/install). The repository pins
 Rust 1.99.1 with rustfmt and Clippy in `rust-toolchain.toml`. First use downloads it.
-Install the development watcher once:
+Rust source watching is included in the development launcher; `cargo-watch` is not required.
 
-```sh
-cargo install cargo-watch --version 8.5.3 --locked
-```
+## Production / external PostgreSQL setup
 
-## Local live setup
-
-Follow [the backend guide](docs/backend-foundation.md#local-live-setup). Live mode needs
+Follow [the backend guide](docs/backend-foundation.md#local-live-setup). External deployments need
 PostgreSQL, reviewed Drizzle migrations, a locally provisioned administrator,
 independent secrets and a private Unix socket shared with the agent. The included
 Compose service starts PostgreSQL only; Docker access remains isolated to the agent.
 
 ```sh
 bun run --filter web db:migrate
-bun run dev
 ```
 
 Set `FERRIX_MODE=demo` to use the prototype independently. Set `FERRIX_MODE=live`

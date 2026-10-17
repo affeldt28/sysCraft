@@ -1,0 +1,71 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { prepareDevelopment } from '../../../../../tooling/dev/config';
+import { closeDatabase, database, initializeDatabase, managedDevelopment } from './db';
+import { servers, user } from './db/schema';
+import { createInitialAdmin } from './initial-admin';
+
+it('prepares persistent private dev secrets without external database configuration', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ferrix-dev-config-'));
+	try {
+		const first = await prepareDevelopment({ FERRIX_DEV_PORT: '3014' }, directory);
+		const second = await prepareDevelopment({}, directory);
+		expect(first.env.BETTER_AUTH_SECRET).toBe(second.env.BETTER_AUTH_SECRET);
+		expect(first.env.FERRIX_AGENT_TOKEN).toBe(second.env.FERRIX_AGENT_TOKEN);
+		expect(first.env.BETTER_AUTH_SECRET).not.toBe(first.env.FERRIX_AGENT_TOKEN);
+		expect(first.env.FERRIX_MODE).toBe('live');
+		expect(first.env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3014');
+		expect((await stat(join(directory, 'secrets.json'))).mode & 0o777).toBe(0o600);
+		expect(
+			JSON.parse(await readFile(join(directory, 'runtime.json'), 'utf8')).env
+				.FERRIX_DEV_DATABASE,
+		).toBe(join(directory, 'database'));
+		await expect(prepareDevelopment({ NODE_ENV: 'production' }, directory)).rejects.toThrow();
+		await expect(
+			prepareDevelopment({ FERRIX_DEV_PORT: 'invalid' }, directory),
+		).rejects.toThrow();
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+it('migrates file-backed PGlite, provisions exactly one administrator and preserves state after reopening', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ferrix-dev-database-'));
+	vi.stubEnv('FERRIX_DEV_MANAGED', '1');
+	vi.stubEnv('FERRIX_DEV_DATABASE', join(directory, 'database'));
+	vi.stubEnv('NODE_ENV', 'development');
+	try {
+		expect(managedDevelopment()).toBe(true);
+		await initializeDatabase();
+		await initializeDatabase();
+		expect(await database().db.select().from(servers)).toHaveLength(1);
+		await createInitialAdmin({
+			name: 'Local administrator',
+			email: 'local@example.test',
+			password: 'only-a-test-password-123!',
+		});
+		await expect(
+			createInitialAdmin({
+				name: 'Other',
+				email: 'other@example.test',
+				password: 'only-a-test-password-123!',
+			}),
+		).rejects.toMatchObject({ code: 'forbidden' });
+		await closeDatabase();
+		await initializeDatabase();
+		expect((await database().db.select().from(user))[0]?.email).toBe('local@example.test');
+		expect(await database().db.select().from(servers)).toHaveLength(1);
+		expect(
+			managedDevelopment({
+				NODE_ENV: 'production',
+				FERRIX_DEV_MANAGED: '1',
+				FERRIX_DEV_DATABASE: 'somewhere',
+			}),
+		).toBe(false);
+	} finally {
+		await closeDatabase();
+		vi.unstubAllEnvs();
+		await rm(directory, { recursive: true, force: true });
+	}
+}, 20000);

@@ -1,0 +1,57 @@
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+export const root = resolve(import.meta.dirname, '../..');
+export const directory = resolve(root, '.ferrix/development');
+export const runtimeFile = resolve(directory, 'runtime.json');
+export async function prepareDevelopment(
+	sourceEnv: Record<string, string | undefined> = process.env,
+	outputDirectory = directory,
+) {
+	if (sourceEnv.NODE_ENV === 'production')
+		throw new Error('Managed development cannot run in production');
+	await mkdir(outputDirectory, { recursive: true, mode: 0o700 });
+	const secretsFile = resolve(outputDirectory, 'secrets.json');
+	let secrets: { auth: string; agent: string };
+	try {
+		secrets = JSON.parse(await readFile(secretsFile, 'utf8'));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+		secrets = { auth: randomBytes(32).toString('hex'), agent: randomBytes(32).toString('hex') };
+		await writeFile(secretsFile, JSON.stringify(secrets), { mode: 0o600, flag: 'wx' });
+	}
+	if (!/^[a-f0-9]{64}$/.test(secrets.auth) || !/^[a-f0-9]{64}$/.test(secrets.agent))
+		throw new Error('Invalid local development secrets; restore the private secrets file');
+	const port = Number(sourceEnv.FERRIX_DEV_PORT ?? 3000);
+	if (!Number.isInteger(port) || port < 1024 || port > 65535)
+		throw new Error('FERRIX_DEV_PORT must be between 1024 and 65535');
+	const socket = resolve(outputDirectory, 'agent.sock');
+	const env = {
+		NODE_ENV: 'development',
+		FERRIX_MODE: sourceEnv.FERRIX_MODE === 'demo' ? 'demo' : 'live',
+		FERRIX_DEV_MANAGED: '1',
+		FERRIX_DEV_DATABASE: resolve(outputDirectory, 'database'),
+		BETTER_AUTH_SECRET: secrets.auth,
+		BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
+		FERRIX_AGENT_TOKEN: secrets.agent,
+		FERRIX_AGENT_ID: 'ferrix-development',
+		FERRIX_AGENT_SOCKET: socket,
+		FERRIX_AGENTS: JSON.stringify({
+			local: {
+				transport: 'unix',
+				socket,
+				identity: 'ferrix-development',
+				tokenEnv: 'FERRIX_AGENT_TOKEN',
+			},
+		}),
+	};
+	await writeFile(resolve(outputDirectory, 'runtime.json'), JSON.stringify({ port, env }), {
+		mode: 0o600,
+	});
+	return { port, env };
+}
+export async function developmentConfig() {
+	return JSON.parse(await readFile(runtimeFile, 'utf8')) as Awaited<
+		ReturnType<typeof prepareDevelopment>
+	>;
+}

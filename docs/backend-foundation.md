@@ -8,6 +8,37 @@ live failures to demo data. Websites, databases, PHP installations, backups, sec
 and notifications remain clearly labeled prototypes. Their simulated operations have
 no backend implementation.
 
+## Zero-configuration local development
+
+```sh
+bun install
+bun run dev
+```
+
+Turborepo prepares development configuration before either persistent task starts.
+Development uses file-backed **PGlite**, the same Drizzle PostgreSQL schema and migrations,
+and a private local Rust agent. There is no separate database service and Docker is
+optional. Open `http://127.0.0.1:3000`; the first visit opens `/setup` to choose your own
+administrator name, email and password. Later visits require login.
+
+Local data and independent generated secrets live in ignored `.ferrix/development`
+with private filesystem permissions. Accounts, settings, local enrollment and sessions
+survive development restarts. The local agent is registered automatically. PGlite
+migrations run once before the first database access; production PostgreSQL migrations
+remain explicit. The setup form is enabled only for managed development, accepts only
+the configured loopback origin, and closes transactionally after the first user exists.
+There are no shipped credentials and public better-auth signup remains disabled.
+
+`FERRIX_DEV_PORT=3012 bun run dev` changes the web port. `FERRIX_MODE=demo bun run dev`
+retains explicit demo mode. The standalone `bun run --filter web dev` keeps externally
+supplied configuration; `FERRIX_MODE=demo bun run --filter web dev` starts the UI alone.
+Managed development isolates itself from any external `DATABASE_URL` so startup never
+migrates an existing PostgreSQL database. Source watching is built in; no `cargo-watch`
+installation is needed. Bun and the pinned Rust toolchain remain prerequisites.
+
+Do not use the managed development launcher as a production deployment. Production
+requires PostgreSQL, HTTPS, operator-managed secrets and the explicit setup below.
+
 ## Local live setup
 
 1. Copy `.env.example` to `.env`. Generate **independent** database, authentication,
@@ -40,9 +71,9 @@ no backend implementation.
    Use your database administration/recovery procedure if the only administrator loses
    access; email recovery and additional administrator management are not implemented.
 
-5. Run `bun run dev`. The Rust watcher must be installed as described in the README.
-   Alternatively run `cargo run -p ferrix-agent --locked` and
-   `bun run --filter web dev` in separate terminals. Open the web app and sign in.
+5. Run `cargo run -p ferrix-agent --locked` and
+   `bun run --filter web dev` in separate terminals. Root `bun run dev` uses its isolated
+   PGlite configuration instead of this external PostgreSQL setup. Open the web app and sign in.
 6. Register a server under **Servers → Register server** using the `local` enrolled
    connection. Registration stores configuration; it does not install an agent.
 
@@ -69,7 +100,7 @@ On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 
 `apps/web/drizzle/0000_odd_moon_knight.sql` is the initial Drizzle migration. Run
 `bun run --filter web db:generate` after schema changes, review the SQL, and run
-`bun run --filter web db:migrate` explicitly. Application startup never migrates.
+`bun run --filter web db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
 Back up PostgreSQL before applying future migrations. No infrastructure is provisioned
 by these migrations.
 

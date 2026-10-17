@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
 
 async function handler({ request }: { request: Request }) {
+	const { initializeDatabase } = await import('@/lib/server/db');
+	await initializeDatabase();
 	const { auth } = await import('@/lib/server/auth');
 	const action = new URL(request.url).pathname.endsWith('/sign-in/email')
 		? 'auth.sign-in'

@@ -4,6 +4,8 @@ import { isAdministrator } from '../runtime';
 import { auth } from './auth';
 import { ControlError } from './errors';
 export async function requireAdmin() {
+	const { initializeDatabase } = await import('./db');
+	await initializeDatabase();
 	const session = await auth().api.getSession({ headers: getRequestHeaders() });
 	if (!session) throw new ControlError('unauthorized');
 	if (!isAdministrator(session)) throw new ControlError('forbidden');

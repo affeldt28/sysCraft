@@ -14,7 +14,7 @@ Remote enrollment requires a private mTLS gateway in front of the Unix socket.
 PostgreSQL stores administrator sessions, server registrations, connection status,
 limited historical samples, audit events and application preferences. Agent credentials
 remain in operator-controlled environment/secret files rather than database columns.
-Migrations and initial administrator setup are explicit commands, never startup actions.
+Production migrations and initial administrator setup are explicit commands. Managed local development uses persistent PGlite, automatic development migrations and a first-run administrator form.
 
 `packages/api-contract` provides the v1 runtime schemas and TypeScript wire types.
 `apps/core` contains Rust shared domain types. TanStack Query supplies foreground
