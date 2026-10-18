@@ -22,7 +22,7 @@ function stopChild() {
 }
 function launch(command: string, args: string[]) {
 	child = spawn(command, args, {
-		cwd: kind === 'web' ? resolve(root, 'apps/web') : root,
+		cwd: kind === 'web' ? resolve(root, 'apps/console') : root,
 		env,
 		stdio: 'inherit',
 		detached: true,

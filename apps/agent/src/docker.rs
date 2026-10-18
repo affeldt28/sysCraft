@@ -25,11 +25,21 @@ pub fn valid_id(id: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
-fn docker_error(error: bollard::errors::Error) -> ApiError {
+pub fn docker_error(error: bollard::errors::Error) -> ApiError {
     match error {
         bollard::errors::Error::DockerResponseServerError {
             status_code: 404, ..
         } => ApiError::NotFound,
+        bollard::errors::Error::DockerResponseServerError {
+            status_code: 400, ..
+        } => ApiError::Validation,
+        bollard::errors::Error::DockerResponseServerError {
+            status_code: 401 | 403,
+            ..
+        } => ApiError::Forbidden,
+        bollard::errors::Error::DockerResponseServerError {
+            status_code: 409, ..
+        } => ApiError::Conflict,
         _ => ApiError::DockerUnavailable,
     }
 }
@@ -37,6 +47,9 @@ pub fn safe_labels(value: &Value) -> Value {
     let mut labels = serde_json::Map::new();
     for key in [
         "ferrix.managed",
+        "io.ferrix.managed",
+        "io.ferrix.resource-id",
+        "io.ferrix.project-id",
         "com.docker.compose.service",
         "com.docker.compose.project",
     ] {
@@ -200,6 +213,112 @@ pub async fn logs(id: &str, tail: u16) -> Result<Value, ApiError> {
     }
     Ok(json!({"entries":entries,"truncated":truncated}))
 }
+
+pub async fn inventory(kind: &str) -> Result<Value, ApiError> {
+    use bollard::query_parameters::{ListImagesOptions, ListNetworksOptions, ListVolumesOptions};
+    let docker = connect()?;
+    let containers = docker
+        .list_containers(Some(ListContainersOptions {
+            all: true,
+            ..Default::default()
+        }))
+        .await
+        .map_err(docker_error)?;
+    let items:Vec<Value>=match kind{
+ "images"=>docker.list_images(None::<ListImagesOptions>).await.map_err(docker_error)?.into_iter().take(1000).map(|i|{
+ let used:Vec<_>=containers.iter().filter(|c|c.image_id.as_ref()==Some(&i.id)).filter_map(|c|c.id.clone()).collect();
+ json!({"id":i.id,"name":i.repo_tags.first().cloned().unwrap_or_else(||"untagged".into()),"kind":"image","tags":i.repo_tags,"size":i.size,"created":i.created.to_string(),"driver":null,"mountpoint":null,"subnets":[],"containers":used,"labels":{}})
+ }).collect(),
+ "volumes"=>docker.list_volumes(None::<ListVolumesOptions>).await.map_err(docker_error)?.volumes.unwrap_or_default().into_iter().take(1000).map(|v|{
+ let used:Vec<_>=containers.iter().filter(|c|c.mounts.as_ref().is_some_and(|ms|ms.iter().any(|m|m.name.as_ref()==Some(&v.name)))).filter_map(|c|c.id.clone()).collect();
+ json!({"id":v.name,"name":v.name,"kind":"volume","tags":[],"size":null,"created":v.created_at,"driver":v.driver,"mountpoint":v.mountpoint,"subnets":[],"containers":used,"labels":safe_labels(&json!(v.labels))})
+ }).collect(),
+ "networks"=>{
+ let mut values=Vec::new();
+ for network in docker.list_networks(None::<ListNetworksOptions>).await.map_err(docker_error)?.into_iter().take(1000){
+ let id=network.id.ok_or(ApiError::Internal)?;
+ let net=docker.inspect_network(&id,None::<bollard::query_parameters::InspectNetworkOptions>).await.map_err(docker_error)?;
+ let used:Vec<String>=net.containers.unwrap_or_default().into_keys().collect();
+ let subnets:Vec<String>=net.ipam.and_then(|i|i.config).unwrap_or_default().into_iter().filter_map(|c|c.subnet).collect();
+ values.push(json!({"id":id,"name":net.name.unwrap_or_default(),"kind":"network","tags":[],"size":null,"created":net.created,"driver":net.driver,"mountpoint":null,"subnets":subnets,"containers":used,"labels":safe_labels(&json!(net.labels))}));
+ }values
+ },_=>return Err(ApiError::Validation)};
+    Ok(json!({"items":items}))
+}
+
+pub async fn follow(
+    id: String,
+    tail: u16,
+) -> Result<
+    axum::response::sse::Sse<
+        impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>,
+    >,
+    ApiError,
+> {
+    valid_id(&id)?;
+    if !(1..=500).contains(&tail) {
+        return Err(ApiError::Validation);
+    }
+    static SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::OnceLock::new();
+    let permit = SLOTS
+        .get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(16)))
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::Conflict)?;
+    let socket =
+        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+    if !std::path::Path::new(&socket).is_absolute() {
+        return Err(ApiError::DockerUnavailable);
+    }
+    let docker = Docker::connect_with_socket(&socket, 330, bollard::API_DEFAULT_VERSION)
+        .map_err(|_| ApiError::DockerUnavailable)?;
+    docker
+        .inspect_container(&id, None)
+        .await
+        .map_err(docker_error)?;
+    let (tx, rx) = tokio::sync::mpsc::channel::<String>(16);
+    tokio::spawn(async move {
+        let _permit = permit;
+        let mut logs = docker.logs(
+            &id,
+            Some(LogsOptions {
+                stdout: true,
+                stderr: true,
+                timestamps: true,
+                follow: true,
+                tail: tail.to_string(),
+                ..Default::default()
+            }),
+        );
+        let deadline = tokio::time::sleep(std::time::Duration::from_secs(300));
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+             ()=tx.closed()=>break,
+             ()=&mut deadline=>break,
+             item=logs.next()=>{
+              let Some(Ok(output))=item else{break};
+              let channel=match &output{LogOutput::StdErr{..}=>"stderr",LogOutput::StdOut{..}=>"stdout",_=>"console"};
+              let raw=output.into_bytes();
+              for chunk in raw.chunks(16384){
+               let value=json!({"stream":channel,"message":String::from_utf8_lossy(chunk)}).to_string();
+               if tx.send(value).await.is_err(){return;}
+              }
+             }
+            }
+        }
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv()
+            .await
+            .map(|message| (Ok(axum::response::sse::Event::default().data(message)), rx))
+    });
+    Ok(axum::response::sse::Sse::new(stream).keep_alive(
+        axum::response::sse::KeepAlive::default().interval(std::time::Duration::from_secs(10)),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

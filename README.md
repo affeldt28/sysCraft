@@ -1,9 +1,12 @@
 # Ferrix
 
-A lightweight, open-source server and web hosting control panel. Phase 3 adds
-PostgreSQL persistence, administrator authentication, secure agent connections, real
-host monitoring and read-only Docker discovery. The original prototype remains
+A lightweight, open-source server and web hosting control panel. Phase 4 adds
+managed Docker deployment, lifecycle operations, images, volumes, bridge networks,
+live logs and persistent operation tracking. The original prototype remains
 available in explicit demo mode.
+
+See the [Docker management guide](docs/docker-management.md) for operations, ownership,
+recovery, security limits and isolated integration tests.
 
 See the [backend setup and security guide](docs/backend-foundation.md) for live setup,
 initial administrator provisioning, migrations, agent APIs, development integration
@@ -33,7 +36,7 @@ The remaining setup below is for running the web and Rust agent together.
 
 ## Stack and structure
 
-- `apps/web`: TanStack Start, React, strict TypeScript, Tailwind CSS, and shadcn/ui.
+- `apps/console`: TanStack Start, React, strict TypeScript, Tailwind CSS, and shadcn/ui.
 - `apps/agent`: Tokio/Axum Unix-socket service with system metrics, Bollard discovery and JSON logs.
 - `apps/core`: shared Rust domain types and configuration errors.
 - `packages/api-contract`: versioned TypeScript wire types and response validation.
@@ -93,7 +96,7 @@ Remote connections require a private mTLS gateway; see the backend guide.
 
 ## Current limitations
 
-Infrastructure is read-only. Website/database provisioning, container lifecycle changes,
+Verified Ferrix-managed Docker resources support lifecycle operations. Website/database provisioning,
 backup execution and CrowdSec integration remain prototype-only. Production deployment,
 private mTLS certificate enrollment, administrator recovery, and database backups require
 operator setup. Tests use a dedicated Docker API fixture and never change existing containers.
@@ -104,7 +107,7 @@ Ferrix reuses Company Run v2's searchable Radix selection pattern and SVG sprite
 All selection menus support filtering, keyboard selection, and an empty result state.
 
 Add icon SVGs in `apps/console/other/svg-icons`, including the structured `icon-source`
-comment identifying their provider and original path. Run `bun run --filter console build:icons`
+comment identifying their provider and original path. Run `bun run --filter web build:icons`
 to regenerate the sprite, `IconName` type, and source/license catalog. Generation also
 runs before console development, builds, and type checks. Use the typed `Icon` component
 in `apps/console/src/components/ui/icon.tsx`; the named exports in `icons.tsx` provide

@@ -54,7 +54,7 @@ async fn unknown_routes_use_json_errors() {
 }
 
 #[tokio::test]
-async fn monitoring_is_authenticated_and_infrastructure_mutations_are_rejected() {
+async fn monitoring_is_authenticated_and_unscoped_mutations_are_rejected() {
     for path in [
         "/api/v1/system/info",
         "/api/v1/system/metrics",

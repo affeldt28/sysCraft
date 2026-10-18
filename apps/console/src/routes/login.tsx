@@ -1,16 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
 export const Route = createFileRoute('/login')({ component: Login });
 function Login() {
 	const [error, setError] = useState('');
+	const [hydrated, setHydrated] = useState(false);
+	useEffect(() => setHydrated(true), []);
 	const [busy, setBusy] = useState(false);
 	return (
 		<main className="mx-auto max-w-sm px-6 py-24">
 			<h1 className="text-2xl font-semibold">Sign in to Ferrix</h1>
 			<p className="text-muted-foreground my-4">Administrator access</p>
 			<form
+				method="post"
 				className="space-y-5"
 				onSubmit={async (event) => {
 					event.preventDefault();
@@ -36,11 +39,19 @@ function Login() {
 			>
 				<div className="form-field">
 					<label htmlFor="email">Email</label>
-					<input id="email" name="email" type="email" autoComplete="username" required />
+					<input
+						disabled={!hydrated}
+						id="email"
+						name="email"
+						type="email"
+						autoComplete="username"
+						required
+					/>
 				</div>
 				<div className="form-field">
 					<label htmlFor="password">Password</label>
 					<input
+						disabled={!hydrated}
 						id="password"
 						name="password"
 						type="password"
@@ -53,7 +64,7 @@ function Login() {
 						{error}
 					</p>
 				)}
-				<Button type="submit" disabled={busy}>
+				<Button type="submit" disabled={busy || !hydrated}>
 					{busy ? 'Signing in…' : 'Sign in'}
 				</Button>
 			</form>

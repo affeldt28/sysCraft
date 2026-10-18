@@ -8,6 +8,7 @@ export const Route = createFileRoute('/ready')({
 					if (dataMode(process.env) === 'live') {
 						const { database, initializeDatabase } = await import('@/lib/server/db');
 						await initializeDatabase();
+						(await import('@/lib/server/operations')).ensureWorker();
 						const { sql } = await import('drizzle-orm');
 						await database().db.execute(sql`SELECT id FROM servers LIMIT 1`);
 					}

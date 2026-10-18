@@ -8,6 +8,13 @@
 			"when": 1792270699139,
 			"tag": "0000_odd_moon_knight",
 			"breakpoints": true
+		},
+		{
+			"idx": 1,
+			"version": "7",
+			"when": 1792274978086,
+			"tag": "0001_reflective_dazzler",
+			"breakpoints": true
 		}
 	]
 }

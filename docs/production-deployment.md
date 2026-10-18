@@ -74,3 +74,9 @@ credentials in browser-facing configuration. Privileged provisioning credentials
 remain in a separately authorized deployment/agent boundary, not the routine web runtime.
 
 The Compose image uses the [official PostgreSQL image's secret-file and persistent-volume conventions](https://github.com/docker-library/docs/blob/master/postgres/README.md).
+
+The production agent now persists Docker ownership and operation receipts in
+`FERRIX_AGENT_STATE` (default `/var/lib/ferrix/agent/operations.json`). Provision its private
+parent directory for the agent account and retain it across deployments/reboots. Probe
+`/ready` to start/recover the PostgreSQL operation worker. See
+[Docker management](docker-management.md) before enabling changes on a server.

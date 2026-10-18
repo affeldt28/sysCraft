@@ -47,8 +47,12 @@ jobs:
         run: bun run test
       - name: Build
         run: bun run build
+      - name: Verify isolated Docker API operations
+        run: cd apps/console && bun other/test-docker-operations.ts
+      - name: Verify operations against a dedicated Docker Engine
+        run: bash ops/testing/docker-integration.sh
       - name: Install browser test runtime
-        run: cd apps/web && bunx playwright install --with-deps chromium
+        run: cd apps/console && bunx playwright install --with-deps chromium
       - name: Verify isolated administrator and monitoring workflows
         env:
           FERRIX_TEST_DATABASE_URL: postgresql://ferrix_e2e:isolated-ci-postgres-password@127.0.0.1:5432/ferrix_e2e

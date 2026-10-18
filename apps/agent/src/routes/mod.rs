@@ -17,26 +17,44 @@ use subtle::ConstantTimeEq;
 pub struct AppState {
     pub monitor: crate::monitor::Monitor,
     pub identity: String,
+    pub operations: crate::operations::Store,
 }
 pub fn router(token: String) -> Router {
     router_with_identity(token, "ferrix-local".into())
 }
 pub fn router_with_identity(token: String, identity: String) -> Router {
+    router_with_store(
+        token.clone(),
+        identity.clone(),
+        crate::operations::Store::new(token, identity),
+    )
+}
+pub fn router_with_store(
+    token: String,
+    identity: String,
+    operations: crate::operations::Store,
+) -> Router {
     let state = AppState {
         monitor: crate::monitor::Monitor::start(),
         identity,
+        operations,
     };
     let readiness = state.monitor.clone();
     let protected = Router::new()
         .route("/api/v1/status", get(status))
+        .route("/api/v1/docker/operations", axum::routing::post(submit))
         .route("/api/v1/system/info", get(info))
         .route("/api/v1/system/metrics", get(metrics))
         .route("/api/v1/system/disks", get(disks))
         .route("/api/v1/system/services", get(services))
         .route("/api/v1/docker/containers", get(containers))
+        .route("/api/v1/docker/images", get(images))
+        .route("/api/v1/docker/volumes", get(volumes))
+        .route("/api/v1/docker/networks", get(networks))
         .route("/api/v1/docker/containers/{id}", get(details))
         .route("/api/v1/docker/containers/{id}/stats", get(stats))
         .route("/api/v1/docker/containers/{id}/logs", get(logs))
+        .route("/api/v1/docker/containers/{id}/logs/follow", get(follow))
         .with_state(state)
         .route_layer(middleware::from_fn_with_state(
             Arc::new(token),
@@ -180,4 +198,52 @@ async fn observe(request: Request, next: Next) -> Response {
         .insert("cache-control", "no-store".parse().unwrap());
     tracing::info!(request_id=%id,operation=%operation,duration_ms=start.elapsed().as_millis() as u64,result=response.status().as_u16(),"agent request");
     response
+}
+
+async fn submit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<crate::operations::Receipt>, ApiError> {
+    if body.len() > 65536 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-ferrix-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-ferrix-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    crate::mutations::submit(state.operations, &body)
+        .await
+        .map(Json)
+}
+
+async fn images() -> Result<Json<serde_json::Value>, ApiError> {
+    crate::docker::inventory("images").await.map(Json)
+}
+async fn volumes() -> Result<Json<serde_json::Value>, ApiError> {
+    crate::docker::inventory("volumes").await.map(Json)
+}
+async fn networks() -> Result<Json<serde_json::Value>, ApiError> {
+    crate::docker::inventory("networks").await.map(Json)
+}
+
+async fn follow(
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    if query.keys().any(|key| key != "tail") {
+        return Err(ApiError::Validation);
+    }
+    let tail = query
+        .get("tail")
+        .map(|v| v.parse::<u16>())
+        .transpose()
+        .map_err(|_| ApiError::Validation)?
+        .unwrap_or(100);
+    crate::docker::follow(id, tail).await
 }

@@ -8,6 +8,10 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ApiError {
+    #[error("resource ownership or capability denied")]
+    Forbidden,
+    #[error("resource conflict or unsafe state")]
+    Conflict,
     #[error("a valid bearer token is required")]
     Unauthorized,
     #[error("invalid request")]
@@ -39,6 +43,8 @@ struct ErrorDetail {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = match self {
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+            Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::Validation => (StatusCode::BAD_REQUEST, "validation_error"),
             Self::DockerUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable"),
             Self::AgentUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable"),

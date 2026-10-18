@@ -1,0 +1,443 @@
+import '@tanstack/react-start/server-only';
+import {
+	agentIdentitySchema,
+	type OperationInput,
+	operationInputSchema,
+	receiptSchema,
+} from '@ferrix/api-contract';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { agentQuery, requestAgent } from './agent';
+import { database, initializeDatabase } from './db';
+import { auditEvents, dockerResources, operations, servers, user } from './db/schema';
+import { enrollments } from './enrollment';
+import { ControlError } from './errors';
+import { server } from './infrastructure';
+import { fingerprint, seal, unseal } from './operation-security';
+
+export const publicOperation = (row: typeof operations.$inferSelect) => ({
+	id: row.id,
+	type: row.type,
+	resourceType: row.resourceType,
+	resourceId: row.resourceId,
+	serverId: row.serverId,
+	requestedBy: row.requestedBy,
+	status: row.status,
+	progress: row.progress,
+	errorCode: row.errorCode,
+	safeMessage: row.safeMessage,
+	manualIntervention: row.manualIntervention,
+	createdAt: row.createdAt.toISOString(),
+	startedAt: row.startedAt?.toISOString() ?? null,
+	completedAt: row.completedAt?.toISOString() ?? null,
+});
+export async function history(serverId?: string) {
+	ensureWorker();
+	const rows = await database()
+		.db.select({
+			operation: operations,
+			actorName: user.name,
+			serverName: servers.name,
+			resourceName: dockerResources.name,
+		})
+		.from(operations)
+		.innerJoin(user, eq(user.id, operations.requestedBy))
+		.innerJoin(servers, eq(servers.id, operations.serverId))
+		.innerJoin(dockerResources, eq(dockerResources.id, operations.resourceId))
+		.where(serverId ? eq(operations.serverId, serverId) : undefined)
+		.orderBy(desc(operations.createdAt))
+		.limit(100);
+	return rows.map((row) => ({
+		...publicOperation(row.operation),
+		actorName: row.actorName,
+		serverName: row.serverName,
+		resourceName: row.resourceName,
+	}));
+}
+export async function ownedResources(serverId?: string) {
+	return database()
+		.db.select()
+		.from(dockerResources)
+		.where(
+			and(
+				isNull(dockerResources.deletedAt),
+				serverId ? eq(dockerResources.serverId, serverId) : undefined,
+			),
+		);
+}
+export async function enqueue(value: OperationInput, actor: string) {
+	const input = operationInputSchema.parse(value),
+		hash = fingerprint(input);
+	const existing = await database()
+		.db.select()
+		.from(operations)
+		.where(eq(operations.idempotencyKey, input.idempotencyKey));
+	if (existing[0]) {
+		if (existing[0].fingerprint !== hash || existing[0].requestedBy !== actor)
+			throw new ControlError('validation_error');
+		ensureWorker();
+		return publicOperation(existing[0]);
+	}
+	const host = await server(input.serverId),
+		identity = enrollments(process.env)[host.endpointRef]?.identity;
+	if (!identity) throw new ControlError('agent_unavailable');
+	await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, crypto.randomUUID());
+	const kind = input.request.action.split('_')[0]!;
+	const creating = ['container_create', 'volume_create', 'network_create', 'image_pull'].includes(
+		input.request.action,
+	);
+	const id = crypto.randomUUID(),
+		resourceId = creating ? crypto.randomUUID() : input.resourceId;
+	if (!resourceId) throw new ControlError('validation_error');
+	const name =
+		'config' in input.request
+			? input.request.config.name
+			: 'name' in input.request
+				? input.request.name
+				: 'reference' in input.request
+					? input.request.reference
+					: resourceId;
+	const result = await database().db.transaction(async (tx) => {
+		// Serialize admission, including name reservations and per-resource operation locks.
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		const [duplicate] = await tx
+			.select()
+			.from(operations)
+			.where(eq(operations.idempotencyKey, input.idempotencyKey));
+		if (duplicate) {
+			if (duplicate.fingerprint !== hash || duplicate.requestedBy !== actor)
+				throw new ControlError('validation_error');
+			return duplicate;
+		}
+		if (creating) {
+			const [conflict] = await tx
+				.select()
+				.from(dockerResources)
+				.where(
+					and(
+						eq(dockerResources.serverId, host.id),
+						eq(dockerResources.kind, kind),
+						eq(dockerResources.name, name),
+						isNull(dockerResources.deletedAt),
+					),
+				);
+			if (conflict) throw new ControlError('validation_error');
+			await tx.insert(dockerResources).values({
+				id: resourceId,
+				serverId: host.id,
+				serverIdentity: identity,
+				projectId: host.id,
+				kind,
+				name,
+			});
+		}
+		const [resource] = await tx
+			.select()
+			.from(dockerResources)
+			.where(
+				and(
+					eq(dockerResources.id, resourceId),
+					eq(dockerResources.serverId, host.id),
+					isNull(dockerResources.deletedAt),
+				),
+			);
+		if (
+			!resource ||
+			resource.kind !== kind ||
+			resource.serverIdentity !== identity ||
+			(!creating && !resource.dockerId)
+		)
+			throw new ControlError('forbidden');
+		const [busy] = await tx
+			.select()
+			.from(operations)
+			.where(
+				and(
+					eq(operations.resourceId, resourceId),
+					sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention} = true)`,
+				),
+			);
+		if (busy) throw new ControlError('validation_error');
+		const body = {
+			id,
+			resource_id: resourceId,
+			project_id: resource.projectId,
+			server_identity: identity,
+			docker_id: resource.dockerId,
+			request: input.request,
+		};
+		if (Buffer.byteLength(JSON.stringify(body), 'utf8') > 65536)
+			throw new ControlError('validation_error');
+		const [row] = await tx
+			.insert(operations)
+			.values({
+				id,
+				type: input.request.action,
+				resourceType: kind,
+				resourceId,
+				serverId: host.id,
+				requestedBy: actor,
+				idempotencyKey: input.idempotencyKey,
+				fingerprint: hash,
+				payload: seal(body),
+			})
+			.returning();
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: input.request.action,
+			resourceType: kind,
+			resourceId,
+			result: 'Pending',
+			metadata: { operationId: id, serverId: host.id },
+		});
+		return row!;
+	});
+	ensureWorker();
+	return publicOperation(result);
+}
+const globals = globalThis as typeof globalThis & {
+	__ferrixWorker?: ReturnType<typeof setInterval>;
+	__ferrixWorkerBusy?: boolean;
+};
+export function ensureWorker() {
+	if (globals.__ferrixWorker) return;
+	globals.__ferrixWorker = setInterval(() => {
+		void tick().catch(() => {
+			/* Persisted leases recover transient DB outages. */
+		});
+	}, 1000);
+	globals.__ferrixWorker.unref();
+	void tick().catch(() => {
+		/* Nothing remains to release before a stream is acquired. */
+	});
+}
+export async function tick() {
+	if (globals.__ferrixWorkerBusy) return;
+	globals.__ferrixWorkerBusy = true;
+	try {
+		await initializeDatabase();
+		const owner = crypto.randomUUID();
+		const claimed = await database().db.transaction(async (tx) => {
+			const [row] = await tx
+				.select()
+				.from(operations)
+				.where(
+					sql`(${operations.status} = 'Pending' OR ${operations.status} = 'Running') AND (${operations.leaseUntil} IS NULL OR ${operations.leaseUntil} < NOW())`,
+				)
+				.orderBy(operations.createdAt)
+				.limit(1)
+				.for('update', { skipLocked: true });
+			if (!row) return null;
+			const [updated] = await tx
+				.update(operations)
+				.set({
+					status: 'Running',
+					startedAt: row.startedAt ?? new Date(),
+					leaseOwner: owner,
+					leaseUntil: new Date(Date.now() + 30000),
+					attempts: row.attempts + 1,
+				})
+				.where(eq(operations.id, row.id))
+				.returning();
+			return updated!;
+		});
+		if (!claimed) return;
+		const row = claimed;
+		if (row.startedAt && Date.now() - row.startedAt.getTime() > 600000) {
+			await database()
+				.db.update(operations)
+				.set({
+					status: 'Interrupted',
+					manualIntervention: true,
+					errorCode: 'operation_deadline',
+					safeMessage:
+						'Operation deadline exceeded. Recheck actual state before continuing.',
+					completedAt: new Date(),
+					leaseOwner: null,
+					leaseUntil: null,
+				})
+				.where(and(eq(operations.id, row.id), eq(operations.leaseOwner, owner)));
+			return;
+		}
+		try {
+			const [actor] = await database()
+				.db.select()
+				.from(user)
+				.where(eq(user.id, row.requestedBy));
+			if (actor?.role !== 'admin') throw new ControlError('forbidden');
+			const host = await server(row.serverId);
+			await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, row.id);
+			if (!row.payload) throw new ControlError('internal_error');
+			const body = JSON.stringify(unseal(row.payload));
+			const receipt = receiptSchema.parse(
+				await requestAgent(
+					host.endpointRef,
+					'/api/v1/docker/operations',
+					row.id,
+					process.env,
+					10000,
+					{ body },
+				),
+			);
+			if (receipt.id !== row.id || receipt.resource_id !== row.resourceId)
+				throw new ControlError('agent_unavailable');
+			const terminal = ['Succeeded', 'Failed', 'Cancelled', 'Interrupted'].includes(
+				receipt.status,
+			);
+			await database().db.transaction(async (tx) => {
+				const [lease] = await tx
+					.select()
+					.from(operations)
+					.where(and(eq(operations.id, row.id), eq(operations.leaseOwner, owner)))
+					.for('update');
+				if (!lease) return;
+				await tx
+					.update(operations)
+					.set({
+						status: receipt.status,
+						progress: receipt.progress,
+						attempts: 0,
+						errorCode: receipt.code,
+						safeMessage: receipt.code?.replaceAll('_', ' ') ?? null,
+						manualIntervention: receipt.manual_intervention,
+						leaseOwner: null,
+						leaseUntil: new Date(Date.now() + 2000),
+						...(terminal
+							? {
+									completedAt: new Date(),
+									...(receipt.manual_intervention ||
+									receipt.status === 'Interrupted'
+										? {}
+										: { payload: null }),
+								}
+							: {}),
+					})
+					.where(eq(operations.id, row.id));
+				if (
+					receipt.status === 'Failed' &&
+					!receipt.manual_intervention &&
+					!receipt.docker_id &&
+					['container_create', 'volume_create', 'network_create', 'image_pull'].includes(
+						row.type,
+					)
+				)
+					await tx
+						.update(dockerResources)
+						.set({ deletedAt: new Date() })
+						.where(eq(dockerResources.id, row.resourceId));
+				if (receipt.docker_id)
+					await tx
+						.update(dockerResources)
+						.set({ dockerId: receipt.docker_id, digest: receipt.digest })
+						.where(eq(dockerResources.id, row.resourceId));
+				if (receipt.status === 'Succeeded' && row.type.endsWith('_delete'))
+					await tx
+						.update(dockerResources)
+						.set({ deletedAt: new Date() })
+						.where(eq(dockerResources.id, row.resourceId));
+				if (terminal)
+					await tx.insert(auditEvents).values({
+						id: crypto.randomUUID(),
+						actor: row.requestedBy,
+						action: row.type,
+						resourceType: row.resourceType,
+						resourceId: row.resourceId,
+						result: receipt.status,
+						metadata: {
+							operationId: row.id,
+							serverId: row.serverId,
+							manualIntervention: receipt.manual_intervention,
+						},
+					});
+			});
+		} catch (error) {
+			const transient =
+				error instanceof ControlError &&
+				['agent_unavailable', 'docker_unavailable', 'request_timeout', 'conflict'].includes(
+					error.code,
+				);
+			const code = error instanceof ControlError ? error.code : 'internal_error';
+			// A lost response is ambiguous: redispatch only the identical operation ID to the agent journal.
+			const retry = transient && row.attempts < 5;
+			await database()
+				.db.update(operations)
+				.set({
+					status: retry ? 'Running' : 'Interrupted',
+					errorCode: code,
+					safeMessage: retry
+						? 'Connection unavailable; reconciling the same operation.'
+						: 'Operation interrupted. Inspect actual resources before starting another operation.',
+					manualIntervention: !retry,
+					leaseOwner: null,
+					leaseUntil: new Date(Date.now() + Math.min(30000, 1000 * 2 ** row.attempts)),
+					...(!retry ? { completedAt: new Date() } : {}),
+				})
+				.where(and(eq(operations.id, row.id), eq(operations.leaseOwner, owner)));
+		}
+	} finally {
+		globals.__ferrixWorkerBusy = false;
+	}
+}
+
+export async function reconcileOperation(id: string, actor: string) {
+	await database().db.transaction(async (tx) => {
+		const [row] = await tx.select().from(operations).where(eq(operations.id, id)).for('update');
+		if (!row || !row.payload || !row.manualIntervention)
+			throw new ControlError('validation_error');
+		await tx
+			.update(operations)
+			.set({
+				status: 'Running',
+				startedAt: new Date(),
+				completedAt: null,
+				manualIntervention: false,
+				attempts: 0,
+				leaseOwner: null,
+				leaseUntil: null,
+			})
+			.where(eq(operations.id, id));
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'operation.reconcile',
+			resourceType: row.resourceType,
+			resourceId: row.resourceId,
+			result: 'Pending',
+			metadata: { operationId: id, serverId: row.serverId },
+		});
+	});
+	ensureWorker();
+	return { id };
+}
+
+export async function cancelOperation(id: string, actor: string) {
+	await database().db.transaction(async (tx) => {
+		const [row] = await tx.select().from(operations).where(eq(operations.id, id)).for('update');
+		// Only undispatched work can be cancelled. A running Docker mutation cannot be undone by cancelling HTTP.
+		if (!row || row.status !== 'Pending' || row.leaseOwner)
+			throw new ControlError('validation_error');
+		await tx
+			.update(operations)
+			.set({ status: 'Cancelled', completedAt: new Date(), payload: null })
+			.where(eq(operations.id, id));
+		if (
+			['container_create', 'volume_create', 'network_create', 'image_pull'].includes(row.type)
+		)
+			await tx
+				.update(dockerResources)
+				.set({ deletedAt: new Date() })
+				.where(
+					and(eq(dockerResources.id, row.resourceId), isNull(dockerResources.dockerId)),
+				);
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'operation.cancel',
+			resourceType: row.resourceType,
+			resourceId: row.resourceId,
+			result: 'Cancelled',
+			metadata: { operationId: id, serverId: row.serverId },
+		});
+	});
+	return { id };
+}

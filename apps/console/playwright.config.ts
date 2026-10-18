@@ -10,5 +10,5 @@ export default defineConfig({
 		reuseExistingServer: false,
 		timeout: 120000,
 	},
-	timeout: 60000,
+	timeout: 120000,
 });

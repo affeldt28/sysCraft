@@ -157,7 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							</div>
 							<p>
 								{live
-									? 'Infrastructure is read-only.'
+									? 'Changes are limited to verified Ferrix-managed resources.'
 									: 'All operations are simulated.'}
 							</p>
 						</>
@@ -367,10 +367,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</div>
 				</header>
 				<div className="prototype-banner">
-					<span className="prototype-tag">{live ? 'LIVE · READ ONLY' : 'PROTOTYPE'}</span>
+					<span className="prototype-tag">
+						{live ? 'LIVE · MANAGED DOCKER' : 'PROTOTYPE'}
+					</span>
 					<span>
 						{live
-							? 'Real server and container monitoring. Other sections remain labeled prototypes.'
+							? 'Real monitoring and verified Docker operations. Other sections remain labeled prototypes.'
 							: 'Explore your infrastructure. Every resource action is simulated.'}
 					</span>
 					<NavLink href="/settings/advanced">

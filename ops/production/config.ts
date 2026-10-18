@@ -52,6 +52,7 @@ export async function prepareProduction(
 		FERRIX_AGENT_ID: 'ferrix-local',
 	};
 	const agentEnv = {
+		FERRIX_AGENT_STATE: source.FERRIX_AGENT_STATE ?? '/var/lib/ferrix/agent/operations.json',
 		FERRIX_AGENT_SOCKET: socket,
 		FERRIX_AGENT_TOKEN: agent,
 		FERRIX_AGENT_ID: 'ferrix-local',

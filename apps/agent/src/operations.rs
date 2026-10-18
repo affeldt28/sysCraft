@@ -1,0 +1,427 @@
+//! Narrow, signed operation capabilities. No caller-supplied Engine API configuration.
+use crate::error::ApiError;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use tokio::sync::Mutex;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub nano_cpus: i64,
+    pub memory_bytes: i64,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Port {
+    pub host: u16,
+    pub container: u16,
+    pub protocol: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    pub resource_id: String,
+    pub destination: String,
+    pub read_only: bool,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerConfig {
+    pub name: String,
+    pub image: String,
+    pub command: Vec<String>,
+    pub environment: BTreeMap<String, String>,
+    pub ports: Vec<Port>,
+    pub mounts: Vec<Mount>,
+    pub networks: Vec<String>,
+    pub restart_policy: String,
+    pub limits: Limits,
+    pub healthcheck: Vec<String>,
+    pub labels: BTreeMap<String, String>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    ContainerCreate {
+        config: Box<ContainerConfig>,
+    },
+    ContainerStart,
+    ContainerStop,
+    ContainerRestart,
+    ContainerDelete,
+    ContainerResources {
+        limits: Limits,
+    },
+    ImagePull {
+        reference: String,
+        credential_ref: Option<String>,
+    },
+    ImageDelete,
+    VolumeCreate {
+        name: String,
+    },
+    VolumeDelete,
+    NetworkCreate {
+        name: String,
+    },
+    NetworkDelete,
+    NetworkConnect {
+        container_resource_id: String,
+    },
+    NetworkDisconnect {
+        container_resource_id: String,
+    },
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operation {
+    pub id: String,
+    pub resource_id: String,
+    pub project_id: String,
+    pub server_identity: String,
+    pub docker_id: Option<String>,
+    pub request: Action,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Owned {
+    pub resource_id: String,
+    pub project_id: String,
+    pub server_identity: String,
+    pub kind: String,
+    pub docker_id: String,
+    pub digest: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Receipt {
+    pub id: String,
+    pub resource_id: String,
+    pub status: String,
+    pub progress: u8,
+    pub code: Option<String>,
+    pub docker_id: Option<String>,
+    pub digest: Option<String>,
+    pub manual_intervention: bool,
+    pub fingerprint: String,
+}
+#[derive(Default, Deserialize, Serialize)]
+pub struct Journal {
+    pub resources: BTreeMap<String, Owned>,
+    pub operations: BTreeMap<String, Receipt>,
+}
+#[derive(Clone)]
+pub struct Store {
+    _lock: Option<Arc<std::fs::File>>,
+    pub journal: Arc<Mutex<Journal>>,
+    pub path: Option<PathBuf>,
+    pub token: Arc<String>,
+    pub identity: String,
+}
+impl Store {
+    pub fn new(token: String, identity: String) -> Self {
+        Self {
+            journal: Arc::new(Mutex::new(Journal::default())),
+            path: None,
+            _lock: None,
+            token: Arc::new(token),
+            identity,
+        }
+    }
+    pub async fn open(token: String, identity: String, path: PathBuf) -> Result<Self, ApiError> {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = path.parent().ok_or(ApiError::Internal)?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        tokio::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        use std::os::unix::fs::OpenOptionsExt;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(path.with_extension("lock"))
+            .map_err(|_| ApiError::Internal)?;
+        lock.try_lock().map_err(|_| ApiError::Conflict)?;
+        let mut journal: Journal = match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ApiError::Internal)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
+            Err(_) => return Err(ApiError::Internal),
+        };
+        for receipt in journal.operations.values_mut() {
+            if receipt.status == "Running" {
+                receipt.status = "Interrupted".into();
+                receipt.manual_intervention = true;
+            }
+        }
+        let store = Self {
+            journal: Arc::new(Mutex::new(journal)),
+            path: Some(path),
+            _lock: Some(Arc::new(lock)),
+            token: Arc::new(token),
+            identity,
+        };
+        store.save(&*store.journal.lock().await).await?;
+        Ok(store)
+    }
+    pub async fn save(&self, journal: &Journal) -> Result<(), ApiError> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = self.path.clone().ok_or(ApiError::Forbidden)?;
+        let bytes = serde_json::to_vec(journal).map_err(|_| ApiError::Internal)?;
+        tokio::task::spawn_blocking(move || {
+            let temp = path.with_extension("tmp");
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&temp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            std::fs::rename(temp, &path)?;
+            std::fs::File::open(path.parent().unwrap())?.sync_all()
+        })
+        .await
+        .map_err(|_| ApiError::Internal)?
+        .map_err(|_| ApiError::Internal)
+    }
+    pub fn verify(&self, expires: &str, signature: &str, body: &[u8]) -> Result<(), ApiError> {
+        let expires_at: u64 = expires.parse().map_err(|_| ApiError::Forbidden)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| ApiError::Internal)?
+            .as_secs();
+        if expires_at < now || expires_at > now + 60 {
+            return Err(ApiError::Forbidden);
+        }
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_bytes())
+            .map_err(|_| ApiError::Internal)?;
+        mac.update(format!("{expires}\n{}\n", self.identity).as_bytes());
+        mac.update(body);
+        let bytes = decode_hex(signature).ok_or(ApiError::Forbidden)?;
+        mac.verify_slice(&bytes).map_err(|_| ApiError::Forbidden)
+    }
+}
+fn decode_hex(value: &str) -> Option<Vec<u8>> {
+    if value.len() != 64 {
+        return None;
+    }
+    (0..value.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(value.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+pub fn fingerprint(body: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(body))
+}
+pub fn name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+fn uuid(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok()
+}
+pub fn image(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && !value.starts_with('-')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"./:@_-".contains(&b))
+}
+impl Limits {
+    pub fn validate(&self) -> Result<(), ApiError> {
+        if !(10_000_000..=256_000_000_000).contains(&self.nano_cpus)
+            || !(6 * 1024 * 1024..=1024_i64.pow(4)).contains(&self.memory_bytes)
+        {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+}
+impl ContainerConfig {
+    pub fn validate(&self) -> Result<(), ApiError> {
+        self.limits.validate()?;
+        if !name(&self.name)
+            || !image(&self.image)
+            || self.command.len() > 64
+            || self
+                .command
+                .iter()
+                .any(|v| v.len() > 4096 || v.contains('\0'))
+            || self.environment.len() > 100
+            || self.environment.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 128
+                    || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    || v.len() > 8192
+                    || v.contains('\0')
+            })
+            || self.ports.len() > 32
+            || self.ports.iter().any(|p| {
+                p.host == 0 || p.container == 0 || !["tcp", "udp"].contains(&p.protocol.as_str())
+            })
+            || self.mounts.len() > 32
+            || self.mounts.iter().any(|m| {
+                !uuid(&m.resource_id)
+                    || !m.destination.starts_with('/')
+                    || m.destination.contains("..")
+                    || m.destination.contains("docker.sock")
+                    || m.destination.len() > 256
+                    || m.destination == "/"
+                    || m.destination.contains('\0')
+            })
+            || self.networks.len() > 8
+            || self.networks.iter().any(|n| !uuid(n))
+            || !["no", "always", "unless-stopped", "on-failure"]
+                .contains(&self.restart_policy.as_str())
+            || self.healthcheck.len() > 32
+            || self
+                .healthcheck
+                .iter()
+                .any(|v| v.len() > 1024 || v.contains('\0'))
+            || self.labels.len() > 20
+            || self
+                .labels
+                .iter()
+                .any(|(k, v)| k.starts_with("io.ferrix.") || k.len() > 128 || v.len() > 256)
+        {
+            return Err(ApiError::Validation);
+        }
+        let mut ports = std::collections::HashSet::new();
+        if self
+            .ports
+            .iter()
+            .any(|p| !ports.insert((p.host, &p.protocol)))
+        {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+}
+impl Operation {
+    pub fn validate(&self, identity: &str) -> Result<(), ApiError> {
+        if !uuid(&self.id)
+            || !uuid(&self.resource_id)
+            || !uuid(&self.project_id)
+            || self.server_identity != identity
+        {
+            return Err(ApiError::Forbidden);
+        }
+        match &self.request {
+            Action::ContainerCreate { config } => config.validate(),
+            Action::ContainerResources { limits } => limits.validate(),
+            Action::VolumeCreate { name: n } | Action::NetworkCreate { name: n } if !name(n) => {
+                Err(ApiError::Validation)
+            }
+            Action::ImagePull {
+                reference,
+                credential_ref,
+            } if !image(reference) || credential_ref.as_ref().is_some_and(|v| !name(v)) => {
+                Err(ApiError::Validation)
+            }
+            Action::NetworkConnect {
+                container_resource_id,
+            }
+            | Action::NetworkDisconnect {
+                container_resource_id,
+            } if !uuid(container_resource_id) => Err(ApiError::Validation),
+            _ => Ok(()),
+        }
+    }
+}
+pub fn labels_match(
+    labels: &BTreeMap<String, String>,
+    owned: &Owned,
+    identity: &str,
+    docker_id: &str,
+) -> bool {
+    owned.server_identity == identity
+        && owned.docker_id == docker_id
+        && labels.get("io.ferrix.managed").is_some_and(|v| v == "true")
+        && labels.get("io.ferrix.resource-id") == Some(&owned.resource_id)
+        && labels.get("io.ferrix.project-id") == Some(&owned.project_id)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prevents_unknown_docker_options() {
+        assert!(
+            serde_json::from_value::<ContainerConfig>(serde_json::json!({"privileged":true}))
+                .is_err()
+        );
+        assert!(!name("../../escape"));
+        assert!(!image("nginx;shutdown"));
+        assert!(
+            Limits {
+                nano_cpus: 1,
+                memory_bytes: 0
+            }
+            .validate()
+            .is_err()
+        );
+    }
+    #[test]
+    fn labels_alone_never_authorize() {
+        let owned = Owned {
+            resource_id: "r".into(),
+            project_id: "p".into(),
+            server_identity: "server".into(),
+            kind: "container".into(),
+            docker_id: "actual".into(),
+            digest: None,
+        };
+        let labels = BTreeMap::from([
+            ("io.ferrix.managed".into(), "true".into()),
+            ("io.ferrix.resource-id".into(), "r".into()),
+            ("io.ferrix.project-id".into(), "p".into()),
+        ]);
+        assert!(labels_match(&labels, &owned, "server", "actual"));
+        assert!(!labels_match(&labels, &owned, "other", "actual"));
+        assert!(!labels_match(&labels, &owned, "server", "spoofed"));
+    }
+    #[test]
+    fn rejects_unsigned_capabilities() {
+        let store = Store::new("a".repeat(64), "local".into());
+        assert!(store.verify("0", &"0".repeat(64), b"{}").is_err());
+    }
+    #[test]
+    fn capabilities_bind_the_exact_body_server_and_expiry() {
+        let token = "a".repeat(64);
+        let store = Store::new(token.clone(), "server".into());
+        let expires = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 45)
+            .to_string();
+        let mut mac = Hmac::<Sha256>::new_from_slice(token.as_bytes()).unwrap();
+        mac.update(format!("{expires}\nserver\n{{}}").as_bytes());
+        let signature = mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert!(store.verify(&expires, &signature, b"{}").is_ok());
+        assert!(
+            store
+                .verify(&expires, &signature, b"{\"action\":\"delete\"}")
+                .is_err()
+        );
+        assert!(
+            Store::new(token, "other".into())
+                .verify(&expires, &signature, b"{}")
+                .is_err()
+        );
+    }
+}

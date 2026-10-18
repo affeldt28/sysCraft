@@ -13,7 +13,7 @@ function run(command: string, args: string[], input?: string) {
 	return new Promise<void>((finished, reject) => {
 		// Capture tool errors rather than echoing SQL, connection strings or secrets.
 		const child = spawn(command, args, {
-			cwd: resolve(root, 'apps/web'),
+			cwd: resolve(root, 'apps/console'),
 			env,
 			stdio: ['pipe', 'ignore', 'ignore'],
 		});

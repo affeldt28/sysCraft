@@ -2,10 +2,12 @@ import '@tanstack/react-start/server-only';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { Readable } from 'node:stream';
 import { agentIdentitySchema } from '@ferrix/api-contract';
 import type { z } from 'zod';
 import { enrollments } from './enrollment';
 import { ControlError, errorCodes } from './errors';
+import { capability } from './operation-security';
 
 export async function requestAgent(
 	ref: string,
@@ -13,6 +15,7 @@ export async function requestAgent(
 	requestId: string,
 	env: Record<string, string | undefined> = process.env,
 	timeoutMs = 10000,
+	mutation?: { body: string },
 ): Promise<unknown> {
 	const config = enrollments(env)[ref];
 	if (!config) throw new ControlError('validation_error', requestId);
@@ -20,15 +23,30 @@ export async function requestAgent(
 	if (!token || !/^[a-f0-9]{64}$/.test(token))
 		throw new ControlError('agent_unavailable', requestId);
 	if (
-		!/^\/api\/v1\/(status|system\/(info|metrics|disks|services)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
-			path,
-		)
+		!(mutation
+			? path === '/api/v1/docker/operations'
+			: /^\/api\/v1\/(status|system\/(info|metrics|disks|services)|docker\/(?:images|volumes|networks)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
+					path,
+				))
 	)
 		throw new ControlError('validation_error', requestId);
 	const options: RequestOptions = {
-		method: 'GET',
+		method: mutation ? 'POST' : 'GET',
 		path,
-		headers: { authorization: `Bearer ${token}`, 'x-request-id': requestId },
+		headers: {
+			authorization: `Bearer ${token}`,
+			'x-request-id': requestId,
+			...(mutation
+				? (() => {
+						const cap = capability(token, config.identity, mutation.body);
+						return {
+							'content-type': 'application/json',
+							'x-ferrix-expires': cap.expires,
+							'x-ferrix-capability': cap.signature,
+						};
+					})()
+				: {}),
+		},
 		signal: AbortSignal.timeout(Math.min(10000, Math.max(1, timeoutMs))),
 	};
 	if (config.transport === 'unix') options.socketPath = config.socket;
@@ -86,7 +104,7 @@ export async function requestAgent(
 				),
 			),
 		);
-		request.end();
+		request.end(mutation?.body);
 	});
 }
 export async function agentQuery<T>(
@@ -106,4 +124,49 @@ export async function agentQuery<T>(
 	);
 	if (!result.success) throw new ControlError('agent_unavailable', requestId);
 	return result.data;
+}
+
+// Streaming uses the same enrolled private transport, never a browser-supplied URL.
+export async function agentLogStream(ref: string, id: string, tail: number, signal: AbortSignal) {
+	if (!/^[a-fA-F0-9]{12,64}$/.test(id) || !Number.isInteger(tail) || tail < 1 || tail > 500)
+		throw new ControlError('validation_error');
+	const requestId = crypto.randomUUID();
+	await agentQuery(ref, '/api/v1/status', agentIdentitySchema, requestId);
+	const config = enrollments(process.env)[ref]!;
+	const token = process.env[config.tokenEnv]!;
+	const options: RequestOptions = {
+		method: 'GET',
+		path: `/api/v1/docker/containers/${id}/logs/follow?tail=${tail}`,
+		headers: { authorization: `Bearer ${token}`, 'x-request-id': requestId },
+		signal,
+	};
+	const tls =
+		config.transport === 'mtls'
+			? {
+					ca: await readFile(config.caFile),
+					cert: await readFile(config.certFile),
+					key: await readFile(config.keyFile),
+					rejectUnauthorized: true,
+				}
+			: {};
+	if (config.transport === 'unix') options.socketPath = config.socket;
+	return new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
+		const onResponse = (response: import('node:http').IncomingMessage) => {
+			if (
+				response.statusCode !== 200 ||
+				!response.headers['content-type']?.startsWith('text/event-stream')
+			) {
+				response.destroy();
+				reject(new ControlError('agent_unavailable'));
+				return;
+			}
+			resolve(Readable.toWeb(response) as ReadableStream<Uint8Array>);
+		};
+		const outgoing =
+			config.transport === 'unix'
+				? httpRequest(options, onResponse)
+				: httpsRequest(new URL(config.origin), { ...options, ...tls }, onResponse);
+		outgoing.on('error', () => reject(new ControlError('agent_unavailable')));
+		outgoing.end();
+	});
 }

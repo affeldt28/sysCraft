@@ -1,7 +1,7 @@
 import type { SystemMetrics } from '@ferrix/api-contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode } from 'react';
 import {
 	Area,
 	AreaChart,
@@ -23,7 +23,6 @@ import {
 	Tabs,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
-import { SearchableSelect } from '@/components/ui/searchable-select';
 import { authClient } from '@/lib/auth-client';
 import {
 	getInfrastructure,
@@ -34,6 +33,15 @@ import {
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { containerProvider, keys, unwrap } from '@/lib/providers';
+import { DockerLogs } from './docker-logs';
+import {
+	DeployContainer,
+	DockerInventory,
+	LifecycleControls,
+	ManagedContainerList,
+	OperationPanel,
+	useOwnership,
+} from './docker-management';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
@@ -79,7 +87,7 @@ function State({
 				? 'Refreshing…'
 				: `Updated ${new Date(query.dataUpdatedAt).toLocaleTimeString()}`}{' '}
 			· Refreshes every 30 seconds ·{' '}
-			{Date.now() - query.dataUpdatedAt > 60000 ? 'Stale data' : 'Read-only monitoring'}
+			{Date.now() - query.dataUpdatedAt > 60000 ? 'Stale data' : 'Live infrastructure'}
 		</p>
 	);
 }
@@ -131,13 +139,15 @@ export function LivePages({ children }: { children: ReactNode }) {
 		) : (
 			<LiveServers />
 		);
+	if (parts[0] === 'containers' && ['images', 'volumes', 'networks'].includes(parts[1] ?? ''))
+		return <DockerInventory kind={parts[1] as 'images' | 'volumes' | 'networks'} />;
 	if (parts[0] === 'containers')
 		return parts[1] === 'new' ? (
-			<DisabledOperation />
+			<DeployContainer />
 		) : parts[1] ? (
 			<LiveContainerPage encoded={parts[1]} tab={parts[2] ?? 'overview'} />
 		) : (
-			<LiveContainers />
+			<ManagedContainerList />
 		);
 	if (parts[0] === 'activity') return <LiveAudit />;
 	if (parts[0] === 'settings') return <LiveSettings />;
@@ -149,14 +159,6 @@ export function LivePages({ children }: { children: ReactNode }) {
 			</p>
 			{children}
 		</>
-	);
-}
-function DisabledOperation() {
-	return (
-		<Empty
-			title="Read-only infrastructure"
-			description="Container creation and lifecycle operations are disabled in live mode."
-		/>
 	);
 }
 function LiveDashboard() {
@@ -193,7 +195,7 @@ function LiveDashboard() {
 						<Metric
 							label="Docker engines"
 							value={`${rows.filter((row) => row.docker.state === 'available').length} available`}
-							detail="No infrastructure changes enabled"
+							detail="Managed operations enabled"
 						/>
 					</div>
 					{rows.length === 0 && (
@@ -494,144 +496,96 @@ function LiveServer({ id, tab }: { id: string; tab: string }) {
 		</>
 	);
 }
-function LiveContainers() {
-	const query = useOverview();
-	const [status, setStatus] = useState('all');
-	const rows =
-		query.data?.servers.flatMap((row) =>
-			row.docker.containers.map((container) => ({
-				...container,
-				key: container.id,
-				id: `${row.server.id}~${container.id}`,
-				server: row.server.name,
-			})),
-		) ?? [];
-	return (
-		<>
-			<PageHeader
-				title="Containers"
-				description="Discovered Docker containers. Lifecycle changes are disabled."
-			/>
-			<State query={query} />
-			{query.data?.servers
-				.filter((row) => row.docker.state !== 'available')
-				.map((row) => (
-					<p key={row.server.id} role="alert">
-						{row.server.name}: Docker unavailable
-					</p>
-				))}
-			{query.data && (
-				<DataTable
-					rows={rows.filter((row) => status === 'all' || row.state === status)}
-					filter={
-						<SearchableSelect
-							aria-label="Container status"
-							value={status}
-							onChange={(event) => setStatus(event.target.value)}
-						>
-							{['all', ...new Set(rows.map((row) => row.state))].map((value) => (
-								<option key={value} value={value}>
-									{value === 'all' ? 'All statuses' : value}
-								</option>
-							))}
-						</SearchableSelect>
-					}
-					columns={[
-						{
-							key: 'name',
-							label: 'Container',
-							value: (row) => row.name,
-							render: (row) => (
-								<NavLink href={`/containers/${row.id}`}>{row.name}</NavLink>
-							),
-						},
-						{ key: 'image', label: 'Image', value: (row) => row.image },
-						{ key: 'state', label: 'Status', value: (row) => row.state },
-						{ key: 'server', label: 'Server', value: (row) => row.server },
-						{
-							key: 'health',
-							label: 'Health',
-							value: (row) => row.health ?? 'Not reported',
-						},
-					]}
-				/>
-			)}
-		</>
-	);
-}
 function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 	const [serverId = '', id = ''] = encoded.split('~');
 	const provider = containerProvider('live', serverId);
+	const ownership = useOwnership(serverId);
+	const resourceId = ownership.data?.find(
+		(row) => row.kind === 'container' && row.dockerId === id,
+	)?.id;
 	const query = useQuery({
 		queryKey: keys.container(serverId, id),
 		queryFn: () => provider.get(id),
 		refetchInterval: 30000,
 	});
-	const logs = useMutation({ mutationFn: () => provider.getLogs(id, 100), gcTime: 0 });
-	useEffect(() => {
-		logs.reset();
-	}, [tab, encoded]);
 	const data = query.data;
 	return (
 		<>
 			<PageHeader
 				title={data?.detail.name?.replace(/^\//, '') ?? 'Container'}
-				description="Read-only Docker information. Environment values are redacted."
+				description="Docker information and managed lifecycle operations. Environment values are redacted."
 			/>
 			<Tabs
 				active={`/containers/${encoded}${tab === 'overview' ? '' : `/${tab}`}`}
-				items={['overview', 'logs', 'settings'].map((item) => ({
+				items={[
+					'overview',
+					'metrics',
+					'logs',
+					'settings',
+					'networks',
+					'volumes',
+					'environment',
+					'activity',
+				].map((item) => ({
 					label: item[0]?.toUpperCase() + item.slice(1),
 					href: `/containers/${encoded}${item === 'overview' ? '' : `/${item}`}`,
 				}))}
 			/>
 			<State query={query} />
+			{data && (
+				<LifecycleControls
+					serverId={serverId}
+					dockerId={id}
+					labels={data.detail.labels}
+					running={data.detail.state.running === true}
+				/>
+			)}
+			{resourceId && <OperationPanel serverId={serverId} resourceId={resourceId} />}
 			{tab === 'logs' ? (
-				<Card title="Container logs">
-					<p className="text-sm text-muted-foreground mb-4">
-						Logs may contain credentials or other secrets. They are retrieved on demand
-						and are not stored by Ferrix. Up to 100 recent lines, limited to 64 KiB.
-					</p>
-					<Button onClick={() => logs.mutate()} disabled={logs.isPending}>
-						{logs.isPending ? 'Loading logs…' : 'Load recent logs'}
-					</Button>
-					{logs.error && <p role="alert">{logs.error.message}</p>}
-					{logs.data && (
-						<>
-							<pre className="terminal whitespace-pre-wrap break-all mt-4">
-								{logs.data.entries
-									.map((entry) => `[${entry.stream}] ${entry.message}`)
-									.join('')}
-							</pre>
-							{logs.data.truncated && <p>Output truncated at the retrieval limit.</p>}
-						</>
-					)}
-				</Card>
-			) : (
+				<DockerLogs serverId={serverId} id={id} />
+			) : tab === 'activity' ? null : (
 				data && (
 					<>
-						<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
-							<Metric
-								label="CPU"
-								value={pct(data.stats?.cpu_percent)}
-								detail="Docker CPU (may exceed 100% across cores)"
-							/>
-							<Metric
-								label="Memory"
-								value={bytes(data.stats?.memory_used_bytes)}
-								detail={`Limit: ${bytes(data.stats?.memory_limit_bytes)}`}
-							/>
-							<Metric
-								label="Network received"
-								value={bytes(data.stats?.network_rx_bytes)}
-								detail={`Sent: ${bytes(data.stats?.network_tx_bytes)}`}
-							/>
-							<Metric
-								label="Block I/O read"
-								value={bytes(data.stats?.block_read_bytes)}
-								detail={`Written: ${bytes(data.stats?.block_write_bytes)}`}
-							/>
-						</div>
+						{['overview', 'metrics'].includes(tab) && (
+							<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+								<Metric
+									label="CPU"
+									value={pct(data.stats?.cpu_percent)}
+									detail="Docker CPU (may exceed 100% across cores)"
+								/>
+								<Metric
+									label="Memory"
+									value={bytes(data.stats?.memory_used_bytes)}
+									detail={`Limit: ${bytes(data.stats?.memory_limit_bytes)}`}
+								/>
+								<Metric
+									label="Network received"
+									value={bytes(data.stats?.network_rx_bytes)}
+									detail={`Sent: ${bytes(data.stats?.network_tx_bytes)}`}
+								/>
+								<Metric
+									label="Block I/O read"
+									value={bytes(data.stats?.block_read_bytes)}
+									detail={`Written: ${bytes(data.stats?.block_write_bytes)}`}
+								/>
+								<Metric
+									label="Health"
+									value={data.detail.state.health ?? 'No healthcheck'}
+									detail={data.detail.state.status ?? 'Unknown state'}
+								/>
+								<Metric
+									label="Uptime"
+									value={
+										data.detail.state.running &&
+										data.detail.state.started_at &&
+										Number.isFinite(Date.parse(data.detail.state.started_at))
+											? `${Math.max(0, Math.floor((Date.now() - Date.parse(data.detail.state.started_at)) / 60000))} min`
+											: 'Not running'
+									}
+									detail="Since Docker last started this container"
+								/>
+							</div>
+						)}
 						{data.stats?.timestamp && (
 							<p className="text-xs text-muted-foreground mb-4">
 								Measured {new Date(data.stats.timestamp).toLocaleString()}
@@ -642,56 +596,76 @@ function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 								Docker statistics are unavailable for this container.
 							</p>
 						)}
-						<Card title="Container details">
-							<dl className="grid sm:grid-cols-2 gap-4 text-sm">
-								{Object.entries({
-									Image: data.detail.image,
-									Status: data.detail.state.status ?? 'Unavailable',
-									'Restart policy': data.detail.restart_policy ?? 'Unavailable',
-									'Memory limit':
-										data.detail.limits.memory_bytes === 0
-											? 'Unlimited'
-											: bytes(data.detail.limits.memory_bytes),
-									'CPU limit':
-										data.detail.limits.nano_cpus == null
-											? 'Unavailable'
-											: data.detail.limits.nano_cpus === 0
-												? 'Unlimited'
-												: `${data.detail.limits.nano_cpus / 1e9} cores`,
-								}).map(([label, value]) => (
-									<div key={label}>
-										<dt className="text-muted-foreground">{label}</dt>
-										<dd className="break-all">{value}</dd>
-									</div>
-								))}
-							</dl>
-							<h3 className="mt-5 mb-2">Environment variables</h3>
-							<p className="text-xs text-muted-foreground mb-2">
-								Values are redacted by the agent.
-							</p>
-							<ul className="text-xs font-mono">
-								{data.detail.environment?.map((value) => (
-									<li key={value}>{value}</li>
-								))}
-							</ul>
-							<h3 className="mt-5 mb-2">Networks</h3>
-							{data.detail.networks?.map((network) => (
-								<p key={network.name} className="text-sm">
-									{network.name} · {network.ip_address ?? 'Address unavailable'}
-								</p>
-							))}
-							<h3 className="mt-5 mb-2">Mounts</h3>
-							{data.detail.mounts?.length ? (
-								data.detail.mounts.map((mount) => (
-									<p key={mount.destination} className="text-sm">
-										{mount.destination} · {mount.type} ·{' '}
-										{mount.read_write ? 'Read/write' : 'Read only'}
-									</p>
-								))
-							) : (
-								<p className="text-sm text-muted-foreground">No mounts reported</p>
-							)}
-						</Card>
+						{tab !== 'metrics' && (
+							<Card title="Container details">
+								{['overview', 'settings'].includes(tab) && (
+									<dl className="grid sm:grid-cols-2 gap-4 text-sm">
+										{Object.entries({
+											Image: data.detail.image,
+											Status: data.detail.state.status ?? 'Unavailable',
+											'Restart policy':
+												data.detail.restart_policy ?? 'Unavailable',
+											'Memory limit':
+												data.detail.limits.memory_bytes === 0
+													? 'Unlimited'
+													: bytes(data.detail.limits.memory_bytes),
+											'CPU limit':
+												data.detail.limits.nano_cpus == null
+													? 'Unavailable'
+													: data.detail.limits.nano_cpus === 0
+														? 'Unlimited'
+														: `${data.detail.limits.nano_cpus / 1e9} cores`,
+										}).map(([label, value]) => (
+											<div key={label}>
+												<dt className="text-muted-foreground">{label}</dt>
+												<dd className="break-all">{value}</dd>
+											</div>
+										))}
+									</dl>
+								)}
+								{['overview', 'settings', 'environment'].includes(tab) && (
+									<>
+										<h3 className="mt-5 mb-2">Environment variables</h3>
+										<p className="text-xs text-muted-foreground mb-2">
+											Values are redacted by the agent.
+										</p>
+										<ul className="text-xs font-mono">
+											{data.detail.environment?.map((value) => (
+												<li key={value}>{value}</li>
+											))}
+										</ul>
+									</>
+								)}
+								{['overview', 'settings', 'networks'].includes(tab) && (
+									<>
+										<h3 className="mt-5 mb-2">Networks</h3>
+										{data.detail.networks?.map((network) => (
+											<p key={network.name} className="text-sm">
+												{network.name} ·{' '}
+												{network.ip_address ?? 'Address unavailable'}
+											</p>
+										))}
+									</>
+								)}
+								{['overview', 'settings', 'volumes'].includes(tab) && (
+									<>
+										<h3 className="mt-5 mb-2">Mounts</h3>
+										{data.detail.mounts?.length ? (
+											data.detail.mounts.map((mount) => (
+												<p key={mount.destination} className="text-sm">
+													{mount.destination} · {mount.type} ·{' '}
+													{mount.read_write ? 'Read/write' : 'Read only'}
+												</p>
+											))
+										) : (
+											<p className="text-sm text-muted-foreground">
+												No mounts reported
+											</p>
+										)}
+									</>
+								)}
+							</Card>
+						)}
 					</>
 				)
 			)}
@@ -724,6 +698,7 @@ function LiveAudit() {
 		<>
 			<PageHeader title="Audit activity" description="Actual application audit events." />
 			<State query={query} />
+			<OperationPanel />
 			{query.data && <AuditTable events={query.data.events} />}
 		</>
 	);

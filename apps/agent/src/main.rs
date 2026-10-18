@@ -1,4 +1,4 @@
-use ferrix_agent::{config::Config, routes::router_with_identity};
+use ferrix_agent::{config::Config, routes::router_with_store};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -26,13 +26,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {
         return Err("agent socket directory must have mode 0700".into());
     }
-    // Never remove a pre-existing socket: it may belong to a running agent.
+    let state_path = std::env::var("FERRIX_AGENT_STATE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| parent.join("state/operations.json"));
+    let store = ferrix_agent::operations::Store::open(
+        config.token.clone(),
+        config.identity.clone(),
+        state_path,
+    )
+    .await?;
+    // The persistent journal lock is held before inspecting/removing a stale socket.
+    // A live listener, non-socket file, or differently owned socket is never removed.
+    if config.socket.exists() {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let metadata = std::fs::symlink_metadata(&config.socket)?;
+        if !metadata.file_type().is_socket() || metadata.uid() != std::fs::metadata(parent)?.uid() {
+            return Err("refusing to replace agent socket".into());
+        }
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            tokio::net::UnixStream::connect(&config.socket),
+        )
+        .await
+        {
+            Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+                std::fs::remove_file(&config.socket)?
+            }
+            _ => return Err("agent socket is already active or cannot be verified".into()),
+        }
+    }
     let listener = tokio::net::UnixListener::bind(&config.socket)?;
     std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
     tracing::info!("agent listening on private Unix socket");
     axum::serve(
         listener,
-        router_with_identity(config.token, config.identity),
+        router_with_store(config.token, config.identity, store),
     )
     .with_graceful_shutdown(shutdown())
     .await?;

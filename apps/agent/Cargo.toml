@@ -19,6 +19,8 @@ sysinfo = "0.38"
 bollard = "0.21"
 futures-util = "0.3"
 serde_json = "1"
+hmac = "0.12"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

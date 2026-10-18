@@ -13,6 +13,12 @@ it('applies the PostgreSQL migration and persists configuration with referential
 				'utf8',
 			),
 		);
+		await pg.exec(
+			await readFile(
+				new URL('../../../../drizzle/0001_reflective_dazzler.sql', import.meta.url),
+				'utf8',
+			),
+		);
 		const db = drizzle(pg);
 		await db
 			.insert(servers)

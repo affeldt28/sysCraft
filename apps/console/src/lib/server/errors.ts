@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export const errorCodes = [
+	'conflict',
 	'unauthorized',
 	'forbidden',
 	'validation_error',
@@ -28,6 +29,7 @@ export function failure(error: unknown, requestId: string) {
 	return { error: { code, message: code.replaceAll('_', ' '), requestId } };
 }
 export const statuses: Record<ErrorCode, number> = {
+	conflict: 409,
 	unauthorized: 401,
 	forbidden: 403,
 	validation_error: 400,

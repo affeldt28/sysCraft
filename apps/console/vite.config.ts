@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
 	}
 	return {
 		envDir: '../..',
+		cacheDir: env.FERRIX_E2E_CACHE_DIR ?? 'node_modules/.vite',
 		server: {
 			fs: {
 				deny: [

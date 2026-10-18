@@ -1,3 +1,5 @@
+> Phase 4 extends this foundation with managed Docker mutations. See [Docker management](docker-management.md) for the current operation APIs, ownership and recovery behavior.
+
 # Phase 3 — persistent, read-only infrastructure monitoring
 
 Ferrix has two explicit data modes. `FERRIX_MODE=demo` preserves the click prototype
@@ -107,8 +109,8 @@ On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 - application settings: persistent general application preferences.
 
 `apps/console/drizzle/0000_odd_moon_knight.sql` is the initial Drizzle migration. Run
-`bun run --filter console db:generate` after schema changes, review the SQL, and run
-`bun run --filter console db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
+`bun run --filter web db:generate` after schema changes, review the SQL, and run
+`bun run --filter web db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
 Back up PostgreSQL before applying future migrations. No infrastructure is provisioned
 by these migrations.
 
@@ -269,7 +271,7 @@ named `ferrix_e2e` on loopback, then run:
 ```sh
 export FERRIX_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/ferrix_e2e'
 export FERRIX_TEST_AGENT_PID_FILE=/tmp/ferrix-e2e-agent.pid
-bunx --cwd apps/web playwright install chromium
+bunx --cwd apps/console playwright install chromium
 bun run --filter web test:e2e
 ```
 

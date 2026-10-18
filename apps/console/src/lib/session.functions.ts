@@ -5,6 +5,7 @@ export const getAccess = createServerFn({ method: 'GET' }).handler(async () => {
 	if (mode === 'demo') return { mode, user: null, needsSetup: false };
 	const { database, initializeDatabase, managedDevelopment } = await import('./server/db');
 	await initializeDatabase();
+	(await import('./server/operations')).ensureWorker();
 	const { user } = await import('./server/db/schema');
 	const needsSetup =
 		managedDevelopment() &&

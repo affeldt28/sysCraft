@@ -120,3 +120,55 @@ export const settings = pgTable('application_settings', {
 	value: jsonb('value').$type<Record<string, unknown>>().notNull(),
 	updatedAt: time('updated_at').notNull().defaultNow(),
 });
+
+// Discovery and ownership are separate: external resources are never adopted.
+export const dockerResources = pgTable('docker_resources', {
+	id: text('id').primaryKey(),
+	serverId: text('server_id')
+		.notNull()
+		.references(() => servers.id),
+	serverIdentity: text('server_identity').notNull(),
+	projectId: text('project_id').notNull(),
+	kind: text('kind').notNull(),
+	dockerId: text('docker_id'),
+	name: text('name').notNull(),
+	digest: text('digest'),
+	deletedAt: time('deleted_at'),
+	createdAt: time('created_at').notNull().defaultNow(),
+});
+export const operations = pgTable(
+	'infrastructure_operations',
+	{
+		id: text('id').primaryKey(),
+		type: text('type').notNull(),
+		resourceType: text('resource_type').notNull(),
+		resourceId: text('resource_id')
+			.notNull()
+			.references(() => dockerResources.id),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		requestedBy: text('requested_by')
+			.notNull()
+			.references(() => user.id),
+		status: text('status').notNull().default('Pending'),
+		progress: integer('progress').notNull().default(0),
+		errorCode: text('error_code'),
+		safeMessage: text('safe_message'),
+		manualIntervention: boolean('manual_intervention').notNull().default(false),
+		idempotencyKey: text('idempotency_key').notNull().unique(),
+		fingerprint: text('fingerprint').notNull(),
+		// Encrypted until completion; excluded from public DTOs.
+		payload: text('payload'),
+		attempts: integer('attempts').notNull().default(0),
+		leaseOwner: text('lease_owner'),
+		leaseUntil: time('lease_until'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+	},
+	(table) => [
+		index('operations_queue').on(table.status, table.leaseUntil),
+		index('operations_resource').on(table.resourceId),
+	],
+);

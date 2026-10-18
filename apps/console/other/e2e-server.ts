@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { dockerFixture } from './docker-fixture';
+import { mutationFixture } from './docker-mutation-fixture';
 
 const connection = process.env.FERRIX_TEST_DATABASE_URL;
 if (
@@ -18,6 +18,9 @@ const env = {
 	...process.env,
 	NODE_ENV: 'development',
 	FERRIX_MODE: 'live',
+	FERRIX_DEV_MANAGED: '0',
+	FERRIX_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
+	FERRIX_AGENT_STATE: join(directory, 'state/operations.json'),
 	FERRIX_AGENTS: '',
 	DATABASE_URL: connection,
 	BETTER_AUTH_URL: 'http://127.0.0.1:3011',
@@ -57,7 +60,7 @@ await run('cargo', [
 	'ferrix-agent',
 	'--locked',
 ]);
-const fixture = dockerFixture();
+const fixture = mutationFixture().server;
 await new Promise<void>((resolve, reject) => {
 	fixture.once('error', reject);
 	fixture.listen(env.FERRIX_DOCKER_SOCKET, resolve);
@@ -65,7 +68,7 @@ await new Promise<void>((resolve, reject) => {
 const agent = spawn(`${root}/target/debug/ferrix-agent`, [], { env, stdio: 'ignore' });
 if (process.env.FERRIX_TEST_AGENT_PID_FILE)
 	await writeFile(process.env.FERRIX_TEST_AGENT_PID_FILE, String(agent.pid), { mode: 0o600 });
-const web = spawn('bun', ['run', 'dev', '--port', '3011', '--strictPort'], {
+const web = spawn('bun', ['run', 'dev:app', '--port', '3011', '--strictPort'], {
 	env,
 	stdio: 'inherit',
 });

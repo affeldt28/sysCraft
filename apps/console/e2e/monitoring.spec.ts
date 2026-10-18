@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
-test('protects routes and monitors an enrolled agent without lifecycle controls', async ({
+test('protects external resources and deploys managed containers through persistent operations', async ({
 	page,
 }) => {
 	await page.goto('/');
@@ -29,8 +29,76 @@ test('protects routes and monitors an enrolled agent without lifecycle controls'
 		0,
 	);
 	await page.getByRole('link', { name: 'Logs', exact: true }).click();
-	await page.getByRole('button', { name: 'Load recent logs', exact: true }).click();
+	await page.getByRole('button', { name: 'Follow logs', exact: true }).click();
 	await expect(page.getByText(/Isolated integration fixture is ready/)).toBeVisible();
+
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	for (const [kind, name] of [
+		['images', 'test/app:1'],
+		['volumes', 'e2e-data'],
+		['networks', 'e2e-network'],
+	] as const) {
+		await page.goto(`/containers/${kind}`);
+		await page
+			.getByLabel(kind === 'images' ? 'Image reference' : 'Resource name', { exact: true })
+			.fill(name);
+		const dispatch = page.waitForRequest((request) => request.method() === 'POST');
+		await page
+			.getByRole('button', { name: kind === 'images' ? 'Pull image' : 'Create', exact: true })
+			.click();
+		const submitted = await dispatch;
+		if (kind === 'images') {
+			const denied = await page.request.post(submitted.url(), {
+				headers: {
+					...submitted.headers(),
+					origin: 'https://untrusted.example',
+					'sec-fetch-site': 'cross-site',
+				},
+				data: submitted.postDataBuffer() ?? undefined,
+			});
+			expect(denied.status()).toBe(403);
+		}
+		await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(
+			kind === 'images' ? 1 : kind === 'volumes' ? 2 : 3,
+			{ timeout: 30000 },
+		);
+	}
+	await page.goto('/containers/new');
+	await page.getByRole('combobox', { name: 'Target server' }).click();
+	await page.getByRole('option', { name: /E2E host/ }).click();
+	await page.getByLabel('Container name').fill('e2e-managed');
+	await page.getByLabel('Image reference').fill('test/app:1');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page
+		.getByLabel('Environment variables', { exact: true })
+		.fill('TEST_SECRET=private-deployment-value');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'e2e-data', exact: true }).check();
+	await page.getByRole('checkbox', { name: 'e2e-network', exact: true }).check();
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await expect(page.getByText('Deploy e2e-managed on E2E host')).toBeVisible();
+	await page.getByRole('button', { name: 'Deploy container', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toBeVisible({
+		timeout: 30000,
+	});
+	await page.getByRole('link', { name: 'View container', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Ferrix-managed container', exact: true }),
+	).toBeVisible();
+	await page.getByRole('button', { name: 'stop', exact: true }).click();
+	await page.getByRole('button', { name: 'Confirm operation', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(2, {
+		timeout: 30000,
+	});
+	await page.reload();
+	await page.getByRole('button', { name: 'delete', exact: true }).click();
+	await page.getByRole('button', { name: 'Confirm operation', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(3, {
+		timeout: 30000,
+	});
+	await page.goto('/containers/volumes');
+	await expect(page.getByRole('button', { name: 'e2e-data', exact: true })).toBeVisible();
 	if (process.env.FERRIX_TEST_AGENT_PID_FILE) {
 		const pid = Number(await readFile(process.env.FERRIX_TEST_AGENT_PID_FILE, 'utf8'));
 		process.kill(pid, 'SIGTERM');
