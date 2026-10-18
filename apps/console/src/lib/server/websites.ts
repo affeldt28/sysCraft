@@ -336,7 +336,11 @@ async function enqueueWebsite(
 				),
 			);
 		if (busy) {
-			if (command !== 'deploy' || ['Pending', 'Running'].includes(busy.status))
+			if (
+				!['deploy', 'configure'].includes(command) ||
+				busy.type !== `website_${command}` ||
+				['Pending', 'Running'].includes(busy.status)
+			)
 				throw new ControlError('conflict');
 			await tx
 				.update(operations)
@@ -366,7 +370,10 @@ async function enqueueWebsite(
 			.insert(operations)
 			.values({
 				id: operationId,
-				type: `website_${command}`,
+				type:
+					command === 'wordpress'
+						? `website_wordpress_${options?.wordpressCommand}`
+						: `website_${command}`,
 				resourceType: 'website',
 				resourceId: id,
 				serverId: row.serverId,
@@ -400,7 +407,19 @@ async function enqueueWebsite(
 			resourceType: 'website',
 			resourceId: id,
 			result: 'Pending',
-			metadata: { operationId, serverId: row.serverId },
+			metadata: {
+				operationId,
+				serverId: row.serverId,
+				...(command === 'wordpress'
+					? { wordpressCommand: options?.wordpressCommand, slug: options?.slug }
+					: {}),
+				...(command === 'configure'
+					? { acknowledgeNoBackup: options?.acknowledgeNoBackup }
+					: {}),
+				...(command === 'delete'
+					? { purgeData: options?.purgeData, purgeDatabase: options?.purgeDatabase }
+					: {}),
+			},
 		});
 		return operation!;
 	});
@@ -409,6 +428,20 @@ async function enqueueWebsite(
 }
 export async function commandWebsite(value: WebsiteCommand, actor: string) {
 	const input = websiteCommandSchema.parse(value);
+	if (input.command === 'retry') {
+		const [last] = await database()
+			.db.select()
+			.from(operations)
+			.where(eq(operations.resourceId, input.id))
+			.orderBy(desc(operations.createdAt))
+			.limit(1);
+		if (
+			!last ||
+			last.type !== 'website_deploy' ||
+			!['Failed', 'Interrupted', 'Cancelled'].includes(last.status)
+		)
+			throw new ControlError('validation_error');
+	}
 	return enqueueWebsite(
 		input.id,
 		input.command === 'retry' ? 'deploy' : input.command,
@@ -420,6 +453,7 @@ export async function commandWebsite(value: WebsiteCommand, actor: string) {
 export async function refreshWebsite(id: string, requestId: string) {
 	const row = await website(id),
 		host = await server(row.serverId);
+	let observationError: string | null = null;
 	try {
 		const observation = await (await import('./agent')).agentQuery(
 			host.endpointRef,
@@ -432,7 +466,19 @@ export async function refreshWebsite(id: string, requestId: string) {
 			.set({ observation, observedState: observation.status, updatedAt: new Date() })
 			.where(eq(websites.id, id));
 	} catch (error) {
-		if (!(error instanceof ControlError) || error.code !== 'not_found') throw error;
+		if (!(error instanceof ControlError)) throw error;
+		if (error.code !== 'not_found') {
+			if (
+				!['agent_unavailable', 'docker_unavailable', 'request_timeout'].includes(error.code)
+			)
+				throw error;
+			observationError = error.code;
+		}
 	}
-	return websiteDetails(id);
+	const details = await websiteDetails(id);
+	return {
+		...details,
+		observationError,
+		...(observationError ? { observedState: 'unavailable' } : {}),
+	};
 }

@@ -1,50 +1,15 @@
 import { operationInputSchema } from '@ferrix/api-contract';
-import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
+import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
 const id = z.uuid();
 const containerInput = z
 	.object({ serverId: id, id: z.string().regex(/^[a-fA-F0-9]{12,64}$/) })
 	.strict();
-export const run = createServerOnlyFn(async function run<T>(
-	operation: string,
-	fn: (actor: string, requestId: string) => Promise<T>,
-) {
-	const { requireAdmin } = await import('./server/authorization');
-	const { failure, statuses } = await import('./server/errors');
-	const { setResponseHeader, setResponseStatus } = await import('@tanstack/react-start/server');
-	const requestId = crypto.randomUUID();
-	const started = Date.now();
-	setResponseHeader('cache-control', 'no-store');
-	setResponseHeader('x-request-id', requestId);
-	try {
-		const { getRequest } = await import('@tanstack/react-start/server');
-		const request = getRequest();
-		if (
-			request.method === 'POST' &&
-			!(await import('./server/request-policy')).sameOriginMutation(
-				request.headers,
-				process.env.BETTER_AUTH_URL ?? '',
-			)
-		) {
-			const { ControlError } = await import('./server/errors');
-			throw new ControlError('forbidden');
-		}
-		const user = await requireAdmin();
-		const data = await fn(user.id, requestId);
-		process.stdout.write(
-			`${JSON.stringify({ requestId, operation, durationMs: Date.now() - started, result: 'success' })}\n`,
-		);
-		return { data, error: null };
-	} catch (error) {
-		const result = failure(error, requestId);
-		setResponseStatus(statuses[result.error.code]);
-		process.stdout.write(
-			`${JSON.stringify({ requestId, operation, durationMs: Date.now() - started, result: result.error.code })}\n`,
-		);
-		return { data: null, ...result };
-	}
-});
+async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
+	return (await import('./server/action')).run(operation, fn);
+}
+
 export const getInfrastructure = createServerFn({ method: 'GET' }).handler(() =>
 	run('infrastructure.overview', async (_, requestId) =>
 		(await import('./server/infrastructure')).overview(requestId),

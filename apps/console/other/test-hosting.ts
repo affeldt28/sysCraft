@@ -60,7 +60,7 @@ const start = () =>
 		},
 		stdio: 'ignore',
 	});
-const agent = start();
+let agent = start();
 async function ready() {
 	for (let i = 0; i < 100; i++) {
 		try {
@@ -219,6 +219,10 @@ try {
 	});
 	assert.equal(configured.volume_id, observed.volume_id);
 	assert.notEqual(configured.container_id, observed.container_id);
+	spec.runtime = {
+		...spec.runtime,
+		php: { ...spec.runtime.php, memory_mib: 192, upload_mib: 96 },
+	};
 	const ini = await dockerCommand([
 		'exec',
 		String(configured.container_id),
@@ -270,14 +274,14 @@ try {
 	assert.notEqual(otherObserved.database_name, observed.database_name);
 	const denied = await dockerCommand([
 		'exec',
-		`ferrix-${site.replaceAll('-', '')}-cli`,
+		`ferrix-${other.replaceAll('-', '')}-cli`,
 		'wp',
 		'--path=/var/www/html',
 		'--skip-plugins',
 		'--skip-themes',
 		'db',
 		'query',
-		`SELECT COUNT(*) FROM \`${String(otherObserved.database_name)}\`.wp_options;`,
+		`SELECT COUNT(*) FROM \`${String(observed.database_name)}\`.wp_options;`,
 	]);
 	assert.notEqual(denied.code, 0);
 	assert.match(denied.output, /denied/i);

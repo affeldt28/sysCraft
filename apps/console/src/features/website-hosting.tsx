@@ -218,13 +218,20 @@ export function HostedWebsites() {
 						value={statusFilter}
 						onChange={(e) => setStatusFilter(e.target.value)}
 					>
-						{['all', 'running', 'stopped', 'provisioning', 'missing', 'deleted'].map(
-							(v) => (
-								<option value={v} key={v}>
-									{v === 'all' ? 'All statuses' : v}
-								</option>
-							),
-						)}
+						{[
+							'all',
+							'running',
+							'stopped',
+							'provisioning',
+							'missing',
+							'deleted',
+							'unhealthy',
+							'unavailable',
+						].map((v) => (
+							<option value={v} key={v}>
+								{v === 'all' ? 'All statuses' : v}
+							</option>
+						))}
 					</SearchableSelect>
 				}
 				actions={(row) => [
@@ -607,7 +614,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				active={`/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`}
 				items={['overview', 'domains', 'wordpress', 'settings', 'logs', 'activity'].map(
 					(v) => ({
-						label: v[0]!.toUpperCase() + v.slice(1),
+						label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
 						href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
 					}),
 				)}
@@ -617,18 +624,28 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					Observation unavailable: {query.error.message}. Cached values may be stale.
 				</p>
 			)}
-			{command.error && <p role="alert">{command.error.message}</p>}
-			{['Failed', 'Interrupted', 'Cancelled'].includes(site.provisioningStatus) && (
-				<Card title="Deployment needs attention">
-					<p>
-						Review the completed steps and error below. Retry verifies existing managed
-						resources and preserves persistent data.
-					</p>
-					<Button disabled={busy} onClick={() => command.mutate({ command: 'retry' })}>
-						Retry deployment
-					</Button>
-				</Card>
+			{site.observationError && (
+				<p role="alert">
+					Live observation is unavailable. The configuration and resource information
+					below may be stale.
+				</p>
 			)}
+			{command.error && <p role="alert">{command.error.message}</p>}
+			{!site.lastDeploymentAt &&
+				['Failed', 'Interrupted', 'Cancelled'].includes(site.provisioningStatus) && (
+					<Card title="Deployment needs attention">
+						<p>
+							Review the completed steps and error below. Retry verifies existing
+							managed resources and preserves persistent data.
+						</p>
+						<Button
+							disabled={busy}
+							onClick={() => command.mutate({ command: 'retry' })}
+						>
+							Retry deployment
+						</Button>
+					</Card>
+				)}
 			{tab === 'overview' && (
 				<div className="mb-5">
 					<WebsiteUsage
@@ -866,7 +883,10 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						<Button
 							className="mt-4"
 							disabled={
-								busy || !ack || !runtimeDraft || site.observedState === 'deleted'
+								busy ||
+								!ack ||
+								(!runtimeDraft && site.provisioningStatus === 'Succeeded') ||
+								site.observedState === 'deleted'
 							}
 							onClick={() =>
 								command.mutate({

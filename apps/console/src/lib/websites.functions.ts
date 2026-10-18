@@ -1,7 +1,11 @@
 import { websiteCommandSchema, websiteCreateSchema } from '@ferrix/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { run } from './infrastructure.functions';
+
+async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
+	return (await import('./server/action')).run(operation, fn);
+}
+
 export const getWebsites = createServerFn({ method: 'GET' }).handler(() =>
 	run('websites.list', async () => (await import('./server/websites')).listWebsites()),
 );

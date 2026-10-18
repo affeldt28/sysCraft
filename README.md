@@ -1,9 +1,14 @@
 # Ferrix
 
-A lightweight, open-source server and web hosting control panel. Phase 4 adds
-managed Docker deployment, lifecycle operations, images, volumes, bridge networks,
-live logs and persistent operation tracking. The original prototype remains
-available in explicit demo mode.
+A lightweight, open-source server and web hosting control panel. Phase 5 adds
+WordPress provisioning, shared MariaDB and HTTP routing, persistent website data,
+runtime configuration, WP-CLI management and real website lifecycle operations.
+The original prototype remains available in explicit demo mode.
+
+See the [WordPress hosting guide](docs/hosting.md) for runtime design, development
+HTTP access, storage retention, encrypted credentials and isolated hosting tests.
+Real website deployment requires Docker Engine on the selected server. Starting
+the console itself still needs no external database or Docker service.
 
 See the [Docker management guide](docs/docker-management.md) for operations, ownership,
 recovery, security limits and isolated integration tests.

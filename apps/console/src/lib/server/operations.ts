@@ -17,6 +17,7 @@ import {
 	servers,
 	user,
 	websiteComponents,
+	websiteDomains,
 	websites,
 } from './db/schema';
 import { enrollments } from './enrollment';
@@ -353,6 +354,10 @@ export async function tick() {
 					})
 					.where(eq(operations.id, row.id));
 				if (row.resourceType === 'website') {
+					if (row.type === 'website_delete' && receipt.status === 'Succeeded')
+						await tx
+							.delete(websiteDomains)
+							.where(eq(websiteDomains.websiteId, row.resourceId));
 					const observation = websiteObservationSchema.safeParse(receipt.result);
 					if (observation.success) {
 						for (const [role, kind, dockerId] of [

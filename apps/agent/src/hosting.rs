@@ -479,6 +479,7 @@ fn environment(spec: &WebsiteSpec, site: &str) -> BTreeMap<String, String> {
             format!("{}:3306", label_name(&spec.server_id, "database")),
         ),
         ("WORDPRESS_DB_NAME".into(), db),
+        ("WP_CLI_CACHE_DIR".into(), "/tmp/wp-cli-cache".into()),
         ("WORDPRESS_DB_USER".into(), user),
         (
             "WORDPRESS_DB_PASSWORD".into(),
@@ -564,6 +565,21 @@ async fn wp(
     argv.extend(args);
     exec(docker, &helper.docker_id, argv, vec![], stdin).await
 }
+fn safe_text(value: &str, spec: &WebsiteSpec, limit: usize) -> String {
+    let mut text = value.to_owned();
+    for secret in std::iter::once(&spec.database_root_password)
+        .chain([
+            &spec.secrets.database_password,
+            &spec.secrets.admin_password,
+        ])
+        .chain(spec.secrets.salts.values())
+    {
+        if !secret.is_empty() {
+            text = text.replace(secret, "[REDACTED]");
+        }
+    }
+    text.chars().take(limit).collect()
+}
 async fn inventory(
     docker: &Docker,
     store: &Store,
@@ -579,7 +595,7 @@ async fn inventory(
         None,
     )
     .await?;
-    let mut out = json!({"version":version.trim().chars().take(32).collect::<String>()});
+    let mut out = json!({"version":safe_text(version.trim(),spec,32)});
     for kind in ["plugin", "theme"] {
         let raw = wp(
             docker,
@@ -634,11 +650,16 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     {
         let mut j = store.journal.lock().await;
         if j.websites.iter().any(|(id, record)| {
-            id != &op.resource_id && record.hostnames.iter().any(|h| spec.hostnames.contains(h))
+            id != &op.resource_id
+                && !record.deleted
+                && record.hostnames.iter().any(|h| spec.hostnames.contains(h))
         }) {
             return Err(ApiError::Conflict);
         }
         if let Some(record) = j.websites.get(&op.resource_id) {
+            if record.runtime != spec.runtime && spec.command != "configure" {
+                return Err(ApiError::Conflict);
+            }
             if record.server_id != spec.server_id || record.hostnames != spec.hostnames {
                 return Err(ApiError::Forbidden);
             }
@@ -907,7 +928,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                 store,
                 op,
                 spec,
-                vec!["core".into(), "version".into()],
+                vec!["config".into(), "path".into()],
                 None,
             )
             .await
@@ -1001,7 +1022,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                 let versions = rows
                     .iter()
                     .filter_map(|row| row["version"].as_str())
-                    .map(|v| v.chars().take(32).collect::<String>())
+                    .map(|v| safe_text(v, spec, 32))
                     .take(50)
                     .collect::<Vec<_>>();
                 let mut j = store.journal.lock().await;
@@ -1027,56 +1048,95 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }
     } else if spec.command == "configure" {
         // Explicit recreation with a stable files volume. Downtime is acknowledged by the caller.
-        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        let app = store
+            .journal
+            .lock()
+            .await
+            .resources
+            .get(&component(&op.resource_id, "wordpress"))
+            .cloned();
+        if app.is_none() {
+            let j = store.journal.lock().await;
+            let site = j.websites.get(&op.resource_id).ok_or(ApiError::Forbidden)?;
+            if site.runtime != spec.runtime
+                || !site
+                    .steps
+                    .iter()
+                    .any(|s| s == "runtime_recreation_prepared")
+            {
+                return Err(ApiError::Forbidden);
+            }
+        }
+
         let files = own(store, &component(&op.resource_id, "files"), "volume").await?;
         let network = own(store, &component(&op.resource_id, "network"), "network").await?;
         verify(&docker, &files, store).await?;
         verify(&docker, &network, store).await?;
-        let actual = verify(&docker, &app, store).await?;
-        let mounts = actual["Mounts"].as_array().ok_or(ApiError::Forbidden)?;
-        if !mounts
-            .iter()
-            .any(|m| m["Name"] == files.docker_id && m["Destination"] == "/var/www/html")
-        {
-            return Err(ApiError::Forbidden);
+        if let Some(app) = &app {
+            let actual = verify(&docker, app, store).await?;
+            let mounts = actual["Mounts"].as_array().ok_or(ApiError::Forbidden)?;
+            if !mounts
+                .iter()
+                .any(|m| m["Name"] == files.docker_id && m["Destination"] == "/var/www/html")
+            {
+                return Err(ApiError::Forbidden);
+            }
         }
         // Pull before stopping the working runtime; download failures do not cause downtime.
         let image = format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version);
-        crate::mutations::pull(&docker, &image, &None).await?;
-        execute_internal(
-            store,
-            &child(
-                op,
-                &op.resource_id,
-                "wordpress",
-                Action::ContainerStop,
-                Some(app.docker_id.clone()),
-            ),
-            false,
-        )
-        .await?;
-        execute_internal(
-            store,
-            &child(
-                op,
-                &op.resource_id,
-                "wordpress",
-                Action::ContainerDelete,
-                Some(app.docker_id.clone()),
-            ),
-            false,
-        )
-        .await?;
-        {
-            let mut j = store.journal.lock().await;
-            j.resources.remove(&app.resource_id);
-            j.websites
-                .get_mut(&op.resource_id)
-                .ok_or(ApiError::Internal)?
-                .runtime = spec.runtime.clone();
-            store.save(&j).await?;
+        match docker.inspect_image(&image).await {
+            Ok(_) => {}
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 404, ..
+            }) => {
+                crate::mutations::pull(&docker, &image, &None).await?;
+            }
+            Err(e) => return Err(docker_error(e)),
         }
-        step(store, op, "runtime_recreation").await?;
+        if let Some(app) = app {
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "wordpress",
+                    Action::ContainerStop,
+                    Some(app.docker_id.clone()),
+                ),
+                false,
+            )
+            .await?;
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "wordpress",
+                    Action::ContainerDelete,
+                    Some(app.docker_id.clone()),
+                ),
+                false,
+            )
+            .await?;
+            {
+                let mut j = store.journal.lock().await;
+                j.resources.remove(&app.resource_id);
+                let site = j
+                    .websites
+                    .get_mut(&op.resource_id)
+                    .ok_or(ApiError::Internal)?;
+                site.runtime = spec.runtime.clone();
+                if !site
+                    .steps
+                    .iter()
+                    .any(|s| s == "runtime_recreation_prepared")
+                {
+                    site.steps.push("runtime_recreation_prepared".into());
+                }
+                store.save(&j).await?;
+            }
+        }
+        step(store, op, "runtime_recreation_prepared").await?;
         let app = resource(
             store,
             op,
@@ -1144,37 +1204,41 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             store.save(&j).await?;
         }
     } else {
-        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
-        verify(&docker, &app, store).await?;
-        let action = match spec.command.as_str() {
-            "start" => Action::ContainerStart,
-            "stop" | "delete" => Action::ContainerStop,
-            "restart" => Action::ContainerRestart,
-            _ => return Err(ApiError::Validation),
-        };
-        execute_internal(
-            store,
-            &child(
-                op,
-                &op.resource_id,
-                "wordpress",
-                action,
-                Some(app.docker_id.clone()),
-            ),
-            false,
-        )
-        .await?;
-        if spec.command == "delete" {
-            let proxy = own(store, &component(&spec.server_id, "proxy"), "container").await?;
-            verify(&docker, &proxy, store).await?;
-            upload(
-                &docker,
-                &proxy.docker_id,
-                "/etc/traefik/dynamic",
-                &format!("site-{}.yaml", op.resource_id),
-                b"{}",
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await;
+        if app.is_ok() || spec.command != "delete" {
+            let app = app?;
+            verify(&docker, &app, store).await?;
+            let action = match spec.command.as_str() {
+                "start" => Action::ContainerStart,
+                "stop" | "delete" => Action::ContainerStop,
+                "restart" => Action::ContainerRestart,
+                _ => return Err(ApiError::Validation),
+            };
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "wordpress",
+                    action,
+                    Some(app.docker_id.clone()),
+                ),
+                false,
             )
             .await?;
+        }
+        if spec.command == "delete" {
+            if let Ok(proxy) = own(store, &component(&spec.server_id, "proxy"), "container").await {
+                verify(&docker, &proxy, store).await?;
+                upload(
+                    &docker,
+                    &proxy.docker_id,
+                    "/etc/traefik/dynamic",
+                    &format!("site-{}.yaml", op.resource_id),
+                    b"{}",
+                )
+                .await?;
+            }
             // CLI helper must release the files mount before a requested volume purge.
             for role in ["cli", "wordpress"] {
                 if let Ok(c) = own(store, &component(&op.resource_id, role), "container").await {
@@ -1314,73 +1378,72 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     };
     let mut healthy = None;
     let mut drift = vec![];
-    if !site.deleted {
-        if let Some(app) = app {
-            match connect() {
-                Ok(docker) => match verify(&docker, app, store).await {
-                    Ok(actual) => {
-                        status = if actual["State"]["Running"] == true {
-                            "running"
-                        } else {
-                            "stopped"
+    if !site.deleted
+        && let Some(app) = app
+    {
+        match connect() {
+            Ok(docker) => match verify(&docker, app, store).await {
+                Ok(actual) => {
+                    status = if actual["State"]["Running"] == true {
+                        "running"
+                    } else {
+                        "stopped"
+                    };
+                    if let Some(state) = actual["State"]["Health"]["Status"]
+                        .as_str()
+                        .filter(|_| actual["State"]["Running"] == true)
+                    {
+                        healthy = match state {
+                            "healthy" => Some(true),
+                            "unhealthy" => Some(false),
+                            _ => None,
                         };
-                        if let Some(state) = actual["State"]["Health"]["Status"]
-                            .as_str()
-                            .filter(|_| actual["State"]["Running"] == true)
-                        {
-                            healthy = match state {
-                                "healthy" => Some(true),
-                                "unhealthy" => Some(false),
-                                _ => None,
-                            };
-                            if state == "unhealthy" {
-                                status = "unhealthy";
-                            }
+                        if state == "unhealthy" {
+                            status = "unhealthy";
                         }
-                        if actual["HostConfig"]["NanoCpus"].as_i64()
-                            != Some((site.runtime.cpu_cores * 1e9) as i64)
-                        {
-                            drift.push("cpu_limit");
-                        }
-                        if actual["HostConfig"]["RestartPolicy"]["Name"].as_str()
-                            != Some(&site.runtime.restart_policy)
-                        {
-                            drift.push("restart_policy");
-                        }
-                        let expected_php = format!("PHP_VERSION={}", site.runtime.php.version);
-                        if !actual["Config"]["Env"].as_array().is_some_and(|env| {
-                            env.iter()
-                                .any(|e| e.as_str().is_some_and(|v| v.starts_with(&expected_php)))
-                        }) {
-                            drift.push("php_version");
-                        }
-                        if !actual["Mounts"].as_array().is_some_and(|mounts| {
-                            mounts.iter().any(|m| {
-                                resources.get(&component(id, "files")).is_some_and(|files| {
-                                    m["Name"] == files.docker_id
-                                        && m["Destination"] == "/var/www/html"
-                                })
+                    }
+                    if actual["HostConfig"]["NanoCpus"].as_i64()
+                        != Some((site.runtime.cpu_cores * 1e9) as i64)
+                    {
+                        drift.push("cpu_limit");
+                    }
+                    if actual["HostConfig"]["RestartPolicy"]["Name"].as_str()
+                        != Some(&site.runtime.restart_policy)
+                    {
+                        drift.push("restart_policy");
+                    }
+                    let expected_php = format!("PHP_VERSION={}", site.runtime.php.version);
+                    if !actual["Config"]["Env"].as_array().is_some_and(|env| {
+                        env.iter()
+                            .any(|e| e.as_str().is_some_and(|v| v.starts_with(&expected_php)))
+                    }) {
+                        drift.push("php_version");
+                    }
+                    if !actual["Mounts"].as_array().is_some_and(|mounts| {
+                        mounts.iter().any(|m| {
+                            resources.get(&component(id, "files")).is_some_and(|files| {
+                                m["Name"] == files.docker_id && m["Destination"] == "/var/www/html"
                             })
-                        }) {
-                            drift.push("files_volume");
-                        }
-                        if status != site.desired {
-                            drift.push("runtime_state");
-                        }
-                        if actual["HostConfig"]["Memory"].as_i64()
-                            != Some(site.runtime.memory_mib as i64 * 1024 * 1024)
-                        {
-                            drift.push("memory_limit");
-                        }
+                        })
+                    }) {
+                        drift.push("files_volume");
                     }
-                    Err(ApiError::NotFound) => {
-                        status = "missing";
-                        drift.push("runtime_missing");
+                    if status != site.desired {
+                        drift.push("runtime_state");
                     }
-                    Err(e) => return Err(e),
-                },
-                Err(_) => status = "unavailable",
-            }
+                    if actual["HostConfig"]["Memory"].as_i64()
+                        != Some(site.runtime.memory_mib as i64 * 1024 * 1024)
+                    {
+                        drift.push("memory_limit");
+                    }
+                }
+                Err(ApiError::NotFound) => {
+                    status = "missing";
+                    drift.push("runtime_missing");
+                }
+                Err(e) => return Err(e),
+            },
+            Err(_) => status = "unavailable",
         }
     }
     let (database, user) = database_names(id);

@@ -10,7 +10,7 @@ directory="$(mktemp -d /tmp/ferrix-docker-test.XXXXXX)"
 container=""
 proxy=""
 cleanup() {
-  if [[ -n "$proxy" ]]; then kill "$proxy" 2>/dev/null || true; fi
+  if [[ -n "$proxy" ]]; then kill "$proxy" 2>/dev/null || true; wait "$proxy" 2>/dev/null || true; fi
   if [[ -n "$container" ]]; then docker rm -fv "$container" >/dev/null; fi
   rm -rf "$directory"
 }

@@ -8,14 +8,17 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	page,
 }) => {
 	test.setTimeout(600000);
+	page.setDefaultTimeout(15000);
 	await page.goto('/login');
 	await page.getByLabel('Email', { exact: true }).fill('e2e@example.test');
 	await page.getByLabel('Password', { exact: true }).fill('isolated-e2e-password-123!');
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 	await page.goto('/servers/new');
-	await page.getByLabel('Display name', { exact: true }).fill('Hosting test host');
-	await page.getByLabel('Hostname', { exact: true }).fill('hosting-test.local');
+	await page
+		.getByRole('textbox', { name: 'Display name', exact: true })
+		.fill('Hosting test host');
+	await page.getByRole('textbox', { name: 'Hostname', exact: true }).fill('hosting-test.local');
 	await page.getByRole('button', { name: 'Register server', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Hosting test host', exact: true })).toBeVisible();
 	await page.goto('/websites/new');
@@ -48,7 +51,9 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	await expect(page.getByText(/Installed version: [0-9]/)).toBeVisible();
 	const hello = page.locator('div.border-b').filter({ hasText: 'hello' });
 	await hello.getByRole('button', { name: 'Activate', exact: true }).click();
-	await expect(hello).toContainText('active', { timeout: 30000 });
+	await expect(hello.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible({
+		timeout: 30000,
+	});
 	await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
 	await page.getByLabel('PHP memory (MiB)', { exact: true }).fill('192');
 	await page

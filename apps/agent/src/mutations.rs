@@ -707,15 +707,26 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
     if journal.operations.values().any(|r| r.status == "Running") {
         return Err(ApiError::Conflict);
     }
-    if journal
-        .operations
-        .values()
-        .any(|r| r.resource_id == op.resource_id && r.manual_intervention)
-        && !matches!(&op.request,Action::WebsiteOperation {spec} if spec.command == "deploy")
-    {
+    let recovery_kind = match &op.request {
+        Action::WebsiteOperation { spec }
+            if ["deploy", "configure"].contains(&spec.command.as_str()) =>
+        {
+            Some(format!("website_{}", spec.command))
+        }
+        _ => None,
+    };
+    if journal.operations.values().any(|r| {
+        r.resource_id == op.resource_id
+            && r.manual_intervention
+            && (recovery_kind.is_none() || r.operation_kind != recovery_kind)
+    }) {
         return Err(ApiError::Conflict);
     }
     let receipt = Receipt {
+        operation_kind: match &op.request {
+            Action::WebsiteOperation { spec } => Some(format!("website_{}", spec.command)),
+            _ => None,
+        },
         id: op.id.clone(),
         resource_id: op.resource_id.clone(),
         status: "Running".into(),
@@ -736,12 +747,22 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         let diagnostics = if matches!(&op.request, Action::WebsiteOperation { .. })
             && !matches!(&result, Ok(Ok(())))
         {
-            Some(crate::hosting::diagnostics(&store, &op.resource_id).await)
+            let mut value = crate::hosting::diagnostics(&store, &op.resource_id).await;
+            if let Action::WebsiteOperation { spec } = &op.request
+                && spec.command != "deploy"
+            {
+                value["failed_step"] = json!(if spec.command == "wordpress" {
+                    spec.wordpress_command.as_deref().unwrap_or("wordpress")
+                } else {
+                    &spec.command
+                });
+            }
+            Some(value)
         } else {
             None
         };
         let mut journal = store.journal.lock().await;
-        if matches!(&op.request,Action::WebsiteOperation {spec} if spec.command=="deploy")
+        if matches!(&op.request,Action::WebsiteOperation {spec} if ["deploy","configure"].contains(&spec.command.as_str()))
             && matches!(&result, Ok(Ok(())))
         {
             for previous in journal

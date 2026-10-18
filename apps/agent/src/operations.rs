@@ -98,6 +98,8 @@ pub struct Owned {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Receipt {
+    #[serde(default)]
+    pub operation_kind: Option<String>,
     pub id: String,
     pub resource_id: String,
     pub status: String,
