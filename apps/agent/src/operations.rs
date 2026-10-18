@@ -44,6 +44,7 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    WebsiteOperation { spec: Box<crate::hosting::WebsiteSpec> },
     ContainerCreate {
         config: Box<ContainerConfig>,
     },
@@ -104,9 +105,13 @@ pub struct Receipt {
     pub digest: Option<String>,
     pub manual_intervention: bool,
     pub fingerprint: String,
+    #[serde(default)]
+    pub result: Option<serde_json::Value>,
 }
 #[derive(Default, Deserialize, Serialize)]
 pub struct Journal {
+    #[serde(default)]
+    pub websites: BTreeMap<String, crate::hosting::WebsiteRecord>,
     pub resources: BTreeMap<String, Owned>,
     pub operations: BTreeMap<String, Receipt>,
 }
@@ -317,6 +322,7 @@ impl Operation {
             return Err(ApiError::Forbidden);
         }
         match &self.request {
+            Action::WebsiteOperation { spec } => spec.validate(self),
             Action::ContainerCreate { config } => config.validate(),
             Action::ContainerResources { limits } => limits.validate(),
             Action::VolumeCreate { name: n } | Action::NetworkCreate { name: n } if !name(n) => {

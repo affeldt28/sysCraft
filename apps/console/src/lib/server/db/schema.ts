@@ -172,3 +172,57 @@ export const operations = pgTable(
 		index('operations_resource').on(table.resourceId),
 	],
 );
+
+export const websites = pgTable('websites', {
+	id: text('id')
+		.primaryKey()
+		.references(() => dockerResources.id),
+	name: text('name').notNull(),
+	type: text('type').notNull().default('wordpress'),
+	title: text('title').notNull(),
+	description: text('description').notNull().default(''),
+	primaryDomain: text('primary_domain').notNull(),
+	serverId: text('server_id')
+		.notNull()
+		.references(() => servers.id),
+	runtime: jsonb('runtime').$type<import('@ferrix/api-contract').WebsiteRuntime>().notNull(),
+	desiredState: text('desired_state').notNull().default('running'),
+	observedState: text('observed_state').notNull().default('provisioning'),
+	provisioningStatus: text('provisioning_status').notNull().default('Pending'),
+	createdBy: text('created_by')
+		.notNull()
+		.references(() => user.id),
+	createdAt: time('created_at').notNull().defaultNow(),
+	updatedAt: time('updated_at').notNull().defaultNow(),
+	lastDeploymentAt: time('last_deployment_at'),
+	observation: jsonb('observation').$type<Record<string, unknown>>().notNull().default({}),
+	encryptedSecrets: text('encrypted_secrets').notNull(),
+	creationKey: text('creation_key').notNull().unique(),
+	creationFingerprint: text('creation_fingerprint').notNull(),
+	deletedAt: time('deleted_at'),
+});
+export const websiteDomains = pgTable('website_domains', {
+	hostname: text('hostname').primaryKey(),
+	websiteId: text('website_id')
+		.notNull()
+		.references(() => websites.id),
+	primary: boolean('primary').notNull().default(false),
+});
+export const websiteComponents = pgTable('website_components', {
+	id: text('id').primaryKey(),
+	websiteId: text('website_id')
+		.notNull()
+		.references(() => websites.id),
+	role: text('role').notNull(),
+	kind: text('kind').notNull(),
+	dockerId: text('docker_id').notNull(),
+	resourceId: text('resource_id').notNull(),
+	retained: boolean('retained').notNull().default(false),
+});
+export const hostingInfrastructure = pgTable('hosting_infrastructure', {
+	serverId: text('server_id')
+		.primaryKey()
+		.references(() => servers.id),
+	encryptedSecrets: text('encrypted_secrets').notNull(),
+	createdAt: time('created_at').notNull().defaultNow(),
+});

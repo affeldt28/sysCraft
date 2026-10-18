@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferrix-core = { path = "../core" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync", "fs"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync", "fs", "io-util"] }
 axum = "0.8"
 serde.workspace = true
 tracing = "0.1"
@@ -19,6 +19,7 @@ sysinfo = "0.38"
 bollard = "0.21"
 futures-util = "0.3"
 serde_json = "1"
+tar = "0.4"
 hmac = "0.12"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
@@ -29,3 +30,4 @@ http-body-util = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+

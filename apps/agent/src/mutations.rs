@@ -8,17 +8,17 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-fn model<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiError> {
+pub(crate) fn model<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiError> {
     serde_json::from_value(value).map_err(|_| ApiError::Internal)
 }
-fn tags(op: &Operation) -> BTreeMap<String, String> {
+pub(crate) fn tags(op: &Operation) -> BTreeMap<String, String> {
     BTreeMap::from([
         ("io.ferrix.managed".into(), "true".into()),
         ("io.ferrix.resource-id".into(), op.resource_id.clone()),
         ("io.ferrix.project-id".into(), op.project_id.clone()),
     ])
 }
-async fn persist_owned(
+async pub(crate) fn persist_owned(
     store: &Store,
     op: &Operation,
     kind: &str,
@@ -45,7 +45,7 @@ async fn persist_owned(
     store.save(&journal).await?;
     Ok(owned)
 }
-async fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, ApiError> {
+async pub(crate) fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, ApiError> {
     let journal = store.journal.lock().await;
     let owned = journal.resources.get(id).ok_or(ApiError::Forbidden)?;
     if owned.kind != kind || owned.server_identity != store.identity {
@@ -53,7 +53,7 @@ async fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, ApiError> {
     }
     Ok(owned.clone())
 }
-async fn verify(docker: &Docker, owned: &Owned, store: &Store) -> Result<Value, ApiError> {
+async pub(crate) fn verify(docker: &Docker, owned: &Owned, store: &Store) -> Result<Value, ApiError> {
     let value = match owned.kind.as_str() {
         "container" => serde_json::to_value(
             docker
@@ -134,7 +134,7 @@ fn registry_matches(reference: &str, address: &str) -> bool {
     };
     !configured.is_empty() && !configured.contains('/') && registry.eq_ignore_ascii_case(configured)
 }
-async fn pull(
+async pub(crate) fn pull(
     docker: &Docker,
     reference: &str,
     credential_ref: &Option<String>,
@@ -228,6 +228,10 @@ pub fn container_body(
     value
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
+    if let Action::WebsiteOperation { spec } = &op.request { return crate::hosting::execute(store, op, spec).await; }
+    execute_internal(store, op, false).await
+}
+pub(crate) async fn execute_internal(store: &Store, op: &Operation, hosting: bool) -> Result<(), ApiError> {
     let socket =
         std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
@@ -295,7 +299,12 @@ pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
                         name: Some(config.name.clone()),
                         ..Default::default()
                     }),
-                    model(container_body(config, &image.0, labels, mounts, networks))?,
+                    model({ let mut body = container_body(config, &image.0, labels, mounts, networks);
+                        if hosting {
+                            body["HostConfig"]["CapAdd"] = json!(["CHOWN","DAC_OVERRIDE","FOWNER","SETUID","SETGID","NET_BIND_SERVICE"]);
+                            if let Some(mounts) = body["HostConfig"]["Mounts"].as_array_mut() { for mount in mounts { mount["VolumeOptions"]["NoCopy"] = json!(false); } }
+                        }
+                        body })?,
                 )
                 .await
                 .map_err(docker_error)?;
@@ -307,6 +316,7 @@ pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
                 image.1.or(Some(image.0)),
             )
             .await?;
+            if hosting { return Ok(()); }
             docker
                 .start_container(&result.id, None::<StartContainerOptions>)
                 .await
@@ -684,13 +694,14 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         digest: None,
         manual_intervention: false,
         fingerprint: hash,
+        result: None,
     };
     journal.operations.insert(op.id.clone(), receipt.clone());
     store.save(&journal).await?;
     drop(journal);
     tokio::spawn(async move {
         let result =
-            tokio::time::timeout(std::time::Duration::from_secs(180), execute(&store, &op)).await;
+            tokio::time::timeout(std::time::Duration::from_secs(540), execute(&store, &op)).await;
         let mut journal = store.journal.lock().await;
         if let Some(receipt) = journal.operations.get_mut(&op.id) {
             match result {
