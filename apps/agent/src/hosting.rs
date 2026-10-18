@@ -1,0 +1,1539 @@
+//! Controlled WordPress orchestration. Secrets are transient signed inputs, never journal fields.
+use crate::{
+    docker::{connect, docker_error},
+    error::ApiError,
+    mutations::{execute_internal, model, own, verify},
+    operations::*,
+};
+use bollard::{
+    Docker,
+    exec::{CreateExecOptions, StartExecResults},
+    query_parameters::*,
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use tokio::io::AsyncWriteExt;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Php {
+    pub version: String,
+    pub memory_mib: u32,
+    pub upload_mib: u32,
+    pub execution_seconds: u32,
+    pub opcache: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Runtime {
+    pub r#type: String,
+    pub version_policy: String,
+    pub php: Php,
+    pub cpu_cores: f64,
+    pub memory_mib: u32,
+    pub restart_policy: String,
+}
+impl Runtime {
+    fn validate(&self) -> Result<(), ApiError> {
+        let p = &self.php;
+        if self.r#type != "wordpress"
+            || self.version_policy != "stable"
+            || !["8.3", "8.4"].contains(&p.version.as_str())
+            || !(32..=2048).contains(&p.memory_mib)
+            || !(2..=512).contains(&p.upload_mib)
+            || p.upload_mib > p.memory_mib
+            || !(30..=300).contains(&p.execution_seconds)
+            || !(256..=16384).contains(&self.memory_mib)
+            || p.memory_mib > self.memory_mib - 64
+            || !self.cpu_cores.is_finite()
+            || !(0.1..=16.).contains(&self.cpu_cores)
+            || !["no", "always", "on-failure", "unless-stopped"]
+                .contains(&self.restart_policy.as_str())
+        {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Secrets {
+    pub database_password: String,
+    pub admin_password: String,
+    pub admin_username: String,
+    pub admin_email: String,
+    pub language: String,
+    pub salts: BTreeMap<String, String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebsiteSpec {
+    pub server_id: String,
+    pub title: String,
+    pub hostnames: Vec<String>,
+    pub runtime: Runtime,
+    pub secrets: Secrets,
+    pub database_root_password: String,
+    pub command: String,
+    pub wordpress_command: Option<String>,
+    pub slug: Option<String>,
+    pub purge_data: bool,
+    pub purge_database: bool,
+    pub acknowledge_no_backup: bool,
+}
+fn hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn hostname(value: &str) -> bool {
+    value.len() <= 253
+        && value.contains('.')
+        && value.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
+}
+impl WebsiteSpec {
+    pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
+        self.runtime.validate()?;
+        if uuid::Uuid::parse_str(&self.server_id).is_err()
+            || op.project_id != op.resource_id
+            || self.title.is_empty()
+            || self.title.len() > 160
+            || self.title.contains('\0')
+            || self.hostnames.is_empty()
+            || self.hostnames.len() > 2
+            || self.hostnames.iter().any(|v| !hostname(v))
+            || !hex(&self.database_root_password)
+            || !hex(&self.secrets.database_password)
+            || self.secrets.salts.len() != 8
+            || self.secrets.salts.iter().any(|(k, v)| {
+                ![
+                    "AUTH_KEY",
+                    "SECURE_AUTH_KEY",
+                    "LOGGED_IN_KEY",
+                    "NONCE_KEY",
+                    "AUTH_SALT",
+                    "SECURE_AUTH_SALT",
+                    "LOGGED_IN_SALT",
+                    "NONCE_SALT",
+                ]
+                .contains(&k.as_str())
+                    || !hex(v)
+            })
+            || self.secrets.admin_password.len() < 16
+            || self.secrets.admin_password.len() > 128
+            || self.secrets.admin_password.contains(['\0', '\n', '\r'])
+            || !name(&self.secrets.admin_username)
+            || self.secrets.admin_email.len() > 254
+            || !self.secrets.admin_email.contains('@')
+            || self.secrets.admin_email.contains(['\0', '\n'])
+            || !["en_US", "de_DE", "fr_FR", "es_ES", "it_IT", "nl_NL"]
+                .contains(&self.secrets.language.as_str())
+            || ![
+                "deploy",
+                "start",
+                "stop",
+                "restart",
+                "delete",
+                "configure",
+                "wordpress",
+            ]
+            .contains(&self.command.as_str())
+        {
+            return Err(ApiError::Validation);
+        }
+        if (self.purge_data || self.purge_database) && self.command != "delete" {
+            return Err(ApiError::Validation);
+        }
+        if self.command == "wordpress" {
+            let command = self
+                .wordpress_command
+                .as_deref()
+                .ok_or(ApiError::Validation)?;
+            if ![
+                "info",
+                "core_check",
+                "core_update",
+                "plugin_activate",
+                "plugin_deactivate",
+                "plugin_update",
+                "plugins_update",
+                "theme_activate",
+                "theme_update",
+                "themes_update",
+            ]
+            .contains(&command)
+            {
+                return Err(ApiError::Validation);
+            }
+            if [
+                "plugin_activate",
+                "plugin_deactivate",
+                "plugin_update",
+                "theme_activate",
+                "theme_update",
+            ]
+            .contains(&command)
+                && !self.slug.as_ref().is_some_and(|s| {
+                    !s.is_empty()
+                        && s.len() <= 100
+                        && !s.starts_with('-')
+                        && s.bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                })
+            {
+                return Err(ApiError::Validation);
+            }
+        }
+        if (self.purge_data
+            || self.purge_database
+            || self.command == "configure"
+            || self
+                .wordpress_command
+                .as_ref()
+                .is_some_and(|v| v.contains("update")))
+            && !self.acknowledge_no_backup
+        {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WebsiteRecord {
+    pub server_id: String,
+    pub hostnames: Vec<String>,
+    pub runtime: Runtime,
+    pub steps: Vec<String>,
+    pub desired: String,
+    pub wordpress: Option<Value>,
+    pub deleted: bool,
+    pub retained_data: bool,
+    pub retained_database: bool,
+}
+pub fn component(site: &str, role: &str) -> String {
+    let hash = Sha256::digest(format!("ferrix-hosting-v1/{site}/{role}"));
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&hash[..16]);
+    bytes[6] = (bytes[6] & 15) | 128;
+    bytes[8] = (bytes[8] & 63) | 128;
+    uuid::Uuid::from_bytes(bytes).to_string()
+}
+fn label_name(site: &str, role: &str) -> String {
+    format!("ferrix-{}-{role}", site.replace('-', ""))
+}
+fn database_names(site: &str) -> (String, String) {
+    let id = site.replace('-', "");
+    (format!("ferrix_wp_{id}"), format!("fw_{}", &id[..24]))
+}
+fn child(
+    op: &Operation,
+    owner: &str,
+    role: &str,
+    request: Action,
+    docker_id: Option<String>,
+) -> Operation {
+    Operation {
+        id: component(&op.id, role),
+        resource_id: component(owner, role),
+        project_id: owner.into(),
+        server_identity: op.server_identity.clone(),
+        docker_id,
+        request,
+    }
+}
+async fn step(store: &Store, op: &Operation, name: &str) -> Result<(), ApiError> {
+    let mut j = store.journal.lock().await;
+    let site = j
+        .websites
+        .get_mut(&op.resource_id)
+        .ok_or(ApiError::Internal)?;
+    if !site.steps.iter().any(|v| v == name) {
+        site.steps.push(name.into());
+    }
+    let steps = site.steps.clone();
+    if let Some(receipt) = j.operations.get_mut(&op.id) {
+        receipt.progress = (10 + steps.len() * 7).min(95) as u8;
+        receipt.result = Some(json!({"steps":steps}));
+    }
+    store.save(&j).await
+}
+async fn resource(
+    store: &Store,
+    op: &Operation,
+    owner: &str,
+    role: &str,
+    request: Action,
+) -> Result<Owned, ApiError> {
+    let id = component(owner, role);
+    let existing = store.journal.lock().await.resources.get(&id).cloned();
+    if let Some(owned) = existing {
+        let kind = match &request {
+            Action::ContainerCreate { .. } => "container",
+            Action::VolumeCreate { .. } => "volume",
+            Action::NetworkCreate { .. } => "network",
+            _ => return Err(ApiError::Forbidden),
+        };
+        if owned.project_id != owner || owned.kind != kind {
+            return Err(ApiError::Forbidden);
+        }
+        verify(&connect()?, &owned, store).await?;
+        return Ok(owned);
+    }
+    execute_internal(store, &child(op, owner, role, request, None), true).await?;
+    store
+        .journal
+        .lock()
+        .await
+        .resources
+        .get(&id)
+        .cloned()
+        .ok_or(ApiError::Internal)
+}
+fn config(
+    name: String,
+    image: String,
+    environment: BTreeMap<String, String>,
+    mounts: Vec<Mount>,
+    networks: Vec<String>,
+    memory: u32,
+    cpu: f64,
+) -> ContainerConfig {
+    ContainerConfig {
+        name,
+        image,
+        command: vec![],
+        environment,
+        ports: vec![],
+        mounts,
+        networks,
+        restart_policy: "unless-stopped".into(),
+        limits: Limits {
+            nano_cpus: (cpu * 1e9) as i64,
+            memory_bytes: memory as i64 * 1024 * 1024,
+        },
+        healthcheck: vec![],
+        labels: BTreeMap::new(),
+    }
+}
+async fn start(docker: &Docker, store: &Store, owned: &Owned) -> Result<(), ApiError> {
+    if verify(docker, owned, store).await?["State"]["Running"] != true {
+        docker
+            .start_container(&owned.docker_id, None::<StartContainerOptions>)
+            .await
+            .map_err(docker_error)?;
+    }
+    Ok(())
+}
+async fn upload(
+    docker: &Docker,
+    id: &str,
+    path: &str,
+    name: &str,
+    content: &[u8],
+) -> Result<(), ApiError> {
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(content.len() as u64);
+    h.set_mode(0o644);
+    h.set_uid(33);
+    h.set_gid(33);
+    h.set_cksum();
+    archive
+        .append_data(&mut h, name, content)
+        .map_err(|_| ApiError::Internal)?;
+    let bytes = archive.into_inner().map_err(|_| ApiError::Internal)?;
+    docker
+        .upload_to_container(
+            id,
+            Some(UploadToContainerOptions {
+                path: path.into(),
+                ..Default::default()
+            }),
+            bollard::body_full(bytes.into()),
+        )
+        .await
+        .map_err(docker_error)
+}
+// No shell or user-supplied executable. Callers below provide fixed argv and bounded stdin.
+async fn exec(
+    docker: &Docker,
+    id: &str,
+    argv: Vec<String>,
+    env: Vec<String>,
+    stdin: Option<String>,
+) -> Result<String, ApiError> {
+    let created = docker
+        .create_exec(
+            id,
+            CreateExecOptions {
+                user: if argv.first().is_some_and(|v| v == "php") {
+                    Some("33:33".into())
+                } else {
+                    None
+                },
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
+                attach_stdin: Some(stdin.is_some()),
+                cmd: Some(argv),
+                env: Some(env),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(docker_error)?;
+    let StartExecResults::Attached {
+        mut output,
+        mut input,
+    } = docker
+        .start_exec(&created.id, None)
+        .await
+        .map_err(docker_error)?
+    else {
+        return Err(ApiError::Internal);
+    };
+    if let Some(stdin) = stdin {
+        input
+            .write_all(stdin.as_bytes())
+            .await
+            .map_err(|_| ApiError::DockerUnavailable)?;
+    }
+    let mut bytes = Vec::new();
+    while let Some(frame) = output.next().await {
+        let frame = frame.map_err(docker_error)?;
+        if bytes.len() + frame.as_ref().len() > 262144 {
+            return Err(ApiError::Conflict);
+        }
+        bytes.extend_from_slice(frame.as_ref());
+    }
+    if docker
+        .inspect_exec(&created.id)
+        .await
+        .map_err(docker_error)?
+        .exit_code
+        != Some(0)
+    {
+        return Err(ApiError::Conflict);
+    }
+    String::from_utf8(bytes).map_err(|_| ApiError::Internal)
+}
+async fn sql(
+    docker: &Docker,
+    store: &Store,
+    db: &Owned,
+    password: &str,
+    statement: String,
+) -> Result<String, ApiError> {
+    verify(docker, db, store).await?;
+    exec(
+        docker,
+        &db.docker_id,
+        vec![
+            "mariadb".into(),
+            "--protocol=socket".into(),
+            "--user=root".into(),
+            "--batch".into(),
+            "--skip-column-names".into(),
+        ],
+        vec![format!("MYSQL_PWD={password}")],
+        Some(format!("{statement}\nquit\n")),
+    )
+    .await
+}
+async fn attach_shared(
+    docker: &Docker,
+    store: &Store,
+    network: &Owned,
+    container: &Owned,
+) -> Result<(), ApiError> {
+    let n = verify(docker, network, store).await?;
+    let c = verify(docker, container, store).await?;
+    let name = n["Name"].as_str().ok_or(ApiError::Internal)?;
+    if c["NetworkSettings"]["Networks"].get(name).is_none() {
+        docker
+            .connect_network(
+                &network.docker_id,
+                model(json!({"Container":container.docker_id}))?,
+            )
+            .await
+            .map_err(docker_error)?;
+    }
+    Ok(())
+}
+fn environment(spec: &WebsiteSpec, site: &str) -> BTreeMap<String, String> {
+    let (db, user) = database_names(site);
+    let mut env = BTreeMap::from([
+        (
+            "WORDPRESS_DB_HOST".into(),
+            format!("{}:3306", label_name(&spec.server_id, "database")),
+        ),
+        ("WORDPRESS_DB_NAME".into(), db),
+        ("WORDPRESS_DB_USER".into(), user),
+        (
+            "WORDPRESS_DB_PASSWORD".into(),
+            spec.secrets.database_password.clone(),
+        ),
+        (
+            "WORDPRESS_CONFIG_EXTRA".into(),
+            "define('DISALLOW_FILE_EDIT', true);".into(),
+        ),
+    ]);
+    for (k, v) in &spec.secrets.salts {
+        env.insert(format!("WORDPRESS_{k}"), v.clone());
+    }
+    env
+}
+fn php_ini(runtime: &Runtime) -> String {
+    let p = &runtime.php;
+    format!(
+        "memory_limit={}M\nupload_max_filesize={}M\npost_max_size={}M\nmax_execution_time={}\nopcache.enable={}\nlog_errors=On\nerror_log=/proc/self/fd/2\ndisplay_errors=Off\n",
+        p.memory_mib,
+        p.upload_mib,
+        p.upload_mib,
+        p.execution_seconds,
+        u8::from(p.opcache)
+    )
+}
+fn http_port() -> Result<u16, ApiError> {
+    std::env::var("FERRIX_HOSTING_HTTP_PORT")
+        .unwrap_or_else(|_| "8080".into())
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p > 0)
+        .ok_or(ApiError::Validation)
+}
+async fn wp(
+    docker: &Docker,
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+    args: Vec<String>,
+    stdin: Option<String>,
+) -> Result<String, ApiError> {
+    let files = own(store, &component(&op.resource_id, "files"), "volume").await?;
+    verify(docker, &files, store).await?;
+    let network = own(store, &component(&op.resource_id, "network"), "network").await?;
+    verify(docker, &network, store).await?;
+    let helper = resource(
+        store,
+        op,
+        &op.resource_id,
+        "cli",
+        Action::ContainerCreate {
+            config: Box::new({
+                let mut c = config(
+                    label_name(&op.resource_id, "cli"),
+                    format!("wordpress:cli-2.12.0-php{}", spec.runtime.php.version),
+                    environment(spec, &op.resource_id),
+                    vec![Mount {
+                        resource_id: files.resource_id,
+                        destination: "/var/www/html".into(),
+                        read_only: false,
+                    }],
+                    vec![network.resource_id],
+                    256,
+                    0.5,
+                );
+                c.command = vec!["sleep".into(), "infinity".into()];
+                c.restart_policy = "no".into();
+                c
+            }),
+        },
+    )
+    .await?;
+    // The trusted template pins UID/GID 33 to match the Apache files volume.
+    start(docker, store, &helper).await?;
+    let mut argv = vec![
+        "wp".into(),
+        "--path=/var/www/html".into(),
+        "--skip-plugins".into(),
+        "--skip-themes".into(),
+        "--no-color".into(),
+    ];
+    argv.extend(args);
+    exec(docker, &helper.docker_id, argv, vec![], stdin).await
+}
+async fn inventory(
+    docker: &Docker,
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+) -> Result<Value, ApiError> {
+    let version = wp(
+        docker,
+        store,
+        op,
+        spec,
+        vec!["core".into(), "version".into()],
+        None,
+    )
+    .await?;
+    let mut out = json!({"version":version.trim().chars().take(32).collect::<String>()});
+    for kind in ["plugin", "theme"] {
+        let raw = wp(
+            docker,
+            store,
+            op,
+            spec,
+            vec![
+                kind.into(),
+                "list".into(),
+                "--format=json".into(),
+                "--fields=name,status,version,update,update_version".into(),
+            ],
+            None,
+        )
+        .await?;
+        let rows: Vec<Value> = serde_json::from_str(&raw).map_err(|_| ApiError::Conflict)?;
+        out[format!("{kind}s")] = json!(
+            rows.into_iter()
+                .take(200)
+                .map(|row| {
+                    let mut clean = serde_json::Map::new();
+                    for key in ["name", "status", "version", "update", "update_version"] {
+                        clean.insert(
+                            key.into(),
+                            json!(
+                                row[key]
+                                    .as_str()
+                                    .unwrap_or_default()
+                                    .chars()
+                                    .take(100)
+                                    .collect::<String>()
+                            ),
+                        );
+                    }
+                    Value::Object(clean)
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    Ok(out)
+}
+
+pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
+    spec.validate(op)?;
+    let socket =
+        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+    if !std::path::Path::new(&socket).is_absolute() {
+        return Err(ApiError::DockerUnavailable);
+    }
+    let docker = Docker::connect_with_socket(&socket, 190, bollard::API_DEFAULT_VERSION)
+        .map_err(|_| ApiError::DockerUnavailable)?;
+    {
+        let mut j = store.journal.lock().await;
+        if j.websites.iter().any(|(id, record)| {
+            id != &op.resource_id && record.hostnames.iter().any(|h| spec.hostnames.contains(h))
+        }) {
+            return Err(ApiError::Conflict);
+        }
+        if let Some(record) = j.websites.get(&op.resource_id) {
+            if record.server_id != spec.server_id || record.hostnames != spec.hostnames {
+                return Err(ApiError::Forbidden);
+            }
+        } else if spec.command != "deploy" {
+            return Err(ApiError::NotFound);
+        } else {
+            j.websites.insert(
+                op.resource_id.clone(),
+                WebsiteRecord {
+                    server_id: spec.server_id.clone(),
+                    hostnames: spec.hostnames.clone(),
+                    runtime: spec.runtime.clone(),
+                    steps: vec![],
+                    desired: "running".into(),
+                    wordpress: None,
+                    deleted: false,
+                    retained_data: true,
+                    retained_database: true,
+                },
+            );
+        }
+        store.save(&j).await?;
+    }
+    if spec.command == "deploy" {
+        let shared = &spec.server_id;
+        let base = resource(
+            store,
+            op,
+            shared,
+            "network",
+            Action::NetworkCreate {
+                name: label_name(shared, "hosting"),
+            },
+        )
+        .await?;
+        let dbvol = resource(
+            store,
+            op,
+            shared,
+            "database-files",
+            Action::VolumeCreate {
+                name: label_name(shared, "database-files"),
+            },
+        )
+        .await?;
+        let db = resource(
+            store,
+            op,
+            shared,
+            "database",
+            Action::ContainerCreate {
+                config: Box::new(config(
+                    label_name(shared, "database"),
+                    "mariadb:11.8".into(),
+                    BTreeMap::from([(
+                        "MARIADB_ROOT_PASSWORD".into(),
+                        spec.database_root_password.clone(),
+                    )]),
+                    vec![Mount {
+                        resource_id: dbvol.resource_id,
+                        destination: "/var/lib/mysql".into(),
+                        read_only: false,
+                    }],
+                    vec![base.resource_id.clone()],
+                    512,
+                    1.,
+                )),
+            },
+        )
+        .await?;
+        start(&docker, store, &db).await?;
+        step(store, op, "shared_database").await?;
+        let proxyvol = resource(
+            store,
+            op,
+            shared,
+            "routes",
+            Action::VolumeCreate {
+                name: label_name(shared, "routes"),
+            },
+        )
+        .await?;
+        let proxy = resource(
+            store,
+            op,
+            shared,
+            "proxy",
+            Action::ContainerCreate {
+                config: Box::new({
+                    let mut c = config(
+                        label_name(shared, "proxy"),
+                        "traefik:v3.6".into(),
+                        BTreeMap::new(),
+                        vec![Mount {
+                            resource_id: proxyvol.resource_id,
+                            destination: "/etc/traefik/dynamic".into(),
+                            read_only: false,
+                        }],
+                        vec![base.resource_id],
+                        128,
+                        0.5,
+                    );
+                    c.ports = vec![Port {
+                        host: http_port()?,
+                        container: 8080,
+                        protocol: "tcp".into(),
+                    }];
+                    c.command = vec![
+                        "--entrypoints.web.address=:8080".into(),
+                        "--providers.file.directory=/etc/traefik/dynamic".into(),
+                        "--providers.file.watch=true".into(),
+                        "--api.dashboard=false".into(),
+                    ];
+                    c
+                }),
+            },
+        )
+        .await?;
+        start(&docker, store, &proxy).await?;
+        step(store, op, "shared_http_proxy").await?;
+        let network = resource(
+            store,
+            op,
+            &op.resource_id,
+            "network",
+            Action::NetworkCreate {
+                name: label_name(&op.resource_id, "network"),
+            },
+        )
+        .await?;
+        let files = resource(
+            store,
+            op,
+            &op.resource_id,
+            "files",
+            Action::VolumeCreate {
+                name: label_name(&op.resource_id, "files"),
+            },
+        )
+        .await?;
+        attach_shared(&docker, store, &network, &db).await?;
+        attach_shared(&docker, store, &network, &proxy).await?;
+        step(store, op, "private_storage_network").await?;
+        let (database, user) = database_names(&op.resource_id);
+        let metadata = "CREATE DATABASE IF NOT EXISTS ferrix_hosting; CREATE TABLE IF NOT EXISTS ferrix_hosting.websites (id CHAR(36) PRIMARY KEY, db_name VARCHAR(64) UNIQUE, user_name VARCHAR(32) UNIQUE);";
+        let mut ready = false;
+        for _ in 0..60 {
+            if sql(
+                &docker,
+                store,
+                &db,
+                &spec.database_root_password,
+                "SELECT 1;".into(),
+            )
+            .await
+            .is_ok()
+            {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        if !ready {
+            return Err(ApiError::DockerUnavailable);
+        }
+        sql(
+            &docker,
+            store,
+            &db,
+            &spec.database_root_password,
+            metadata.into(),
+        )
+        .await?;
+        let proof = sql(
+            &docker,
+            store,
+            &db,
+            &spec.database_root_password,
+            format!(
+                "SELECT CONCAT(db_name,':',user_name) FROM ferrix_hosting.websites WHERE id='{}';",
+                op.resource_id
+            ),
+        )
+        .await?;
+        if proof.trim().is_empty() {
+            let existing=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{database}'; SELECT COUNT(*) FROM mysql.user WHERE User='{user}';")).await?;
+            if existing.lines().any(|line| line.trim() != "0") {
+                return Err(ApiError::Forbidden);
+            }
+            sql(
+                &docker,
+                store,
+                &db,
+                &spec.database_root_password,
+                format!(
+                    "INSERT INTO ferrix_hosting.websites VALUES ('{}','{database}','{user}');",
+                    op.resource_id
+                ),
+            )
+            .await?;
+        } else if proof.trim() != format!("{database}:{user}") {
+            return Err(ApiError::Forbidden);
+        }
+        sql(&docker,store,&db,&spec.database_root_password,format!("CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS '{user}'@'%' IDENTIFIED BY '{}'; GRANT ALL PRIVILEGES ON `{database}`.* TO '{user}'@'%';",spec.secrets.database_password)).await?;
+        step(store, op, "website_database_user").await?;
+        let app = resource(
+            store,
+            op,
+            &op.resource_id,
+            "wordpress",
+            Action::ContainerCreate {
+                config: Box::new({
+                    let mut c = config(
+                        label_name(&op.resource_id, "wordpress"),
+                        format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version),
+                        environment(spec, &op.resource_id),
+                        vec![Mount {
+                            resource_id: files.resource_id,
+                            destination: "/var/www/html".into(),
+                            read_only: false,
+                        }],
+                        vec![network.resource_id],
+                        spec.runtime.memory_mib,
+                        spec.runtime.cpu_cores,
+                    );
+                    c.restart_policy = spec.runtime.restart_policy.clone();
+ c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],http_port()?)];
+                    c
+                }),
+            },
+        )
+        .await?;
+        upload(
+            &docker,
+            &app.docker_id,
+            "/usr/local/etc/php/conf.d",
+            "zz-ferrix.ini",
+            php_ini(&spec.runtime).as_bytes(),
+        )
+        .await?;
+        start(&docker, store, &app).await?;
+        step(store, op, "wordpress_runtime").await?;
+        let rule = spec
+            .hostnames
+            .iter()
+            .map(|h| format!("Host(`{h}`)"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        let key = format!("site-{}", op.resource_id);
+        let route = json!({"http":{"routers":{&key:{"rule":rule,"entryPoints":["web"],"service":key}},"services":{&key:{"loadBalancer":{"servers":[{"url":format!("http://{}:80",label_name(&op.resource_id,"wordpress"))}]}}}}});
+        verify(&docker, &proxy, store).await?;
+        upload(
+            &docker,
+            &proxy.docker_id,
+            "/etc/traefik/dynamic",
+            &format!("{key}.yaml"),
+            &serde_json::to_vec(&route).map_err(|_| ApiError::Internal)?,
+        )
+        .await?;
+        step(store, op, "hostname_route").await?;
+        // The image populates the persistent files during entrypoint initialization.
+        let mut ready = false;
+        for _ in 0..60 {
+            if wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec!["core".into(), "version".into()],
+                None,
+            )
+            .await
+            .is_ok()
+            {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        if !ready {
+            return Err(ApiError::Conflict);
+        }
+        if wp(
+            &docker,
+            store,
+            op,
+            spec,
+            vec!["core".into(), "is-installed".into()],
+            None,
+        )
+        .await
+        .is_err()
+        {
+            wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec![
+                    "core".into(),
+                    "install".into(),
+                    format!("--url=http://{}:{}", spec.hostnames[0], http_port()?),
+                    format!("--title={}", spec.title),
+                    format!("--admin_user={}", spec.secrets.admin_username),
+                    format!("--admin_email={}", spec.secrets.admin_email),
+                    "--skip-email".into(),
+                    "--prompt=admin_password".into(),
+                ],
+                Some(format!("{}\n", spec.secrets.admin_password)),
+            )
+            .await?;
+        }
+        if spec.secrets.language != "en_US" {
+            wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec![
+                    "language".into(),
+                    "core".into(),
+                    "install".into(),
+                    spec.secrets.language.clone(),
+                    "--activate".into(),
+                ],
+                None,
+            )
+            .await?;
+        }
+        step(store, op, "wordpress_installation").await?;
+    } else if spec.command == "wordpress" {
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        verify(&docker, &app, store).await?;
+        let c = spec
+            .wordpress_command
+            .as_deref()
+            .ok_or(ApiError::Validation)?;
+        let args = match c {
+            "info" => None,
+            "core_check" => Some(vec!["core", "check-update", "--format=json"]),
+            "core_update" => Some(vec!["core", "update", "--minor"]),
+            "plugins_update" => Some(vec!["plugin", "update", "--all"]),
+            "themes_update" => Some(vec!["theme", "update", "--all"]),
+            "plugin_activate" => Some(vec!["plugin", "activate"]),
+            "plugin_deactivate" => Some(vec!["plugin", "deactivate"]),
+            "plugin_update" => Some(vec!["plugin", "update"]),
+            "theme_activate" => Some(vec!["theme", "activate"]),
+            "theme_update" => Some(vec!["theme", "update"]),
+            _ => return Err(ApiError::Validation),
+        };
+        if let Some(args) = args {
+            let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
+            if let Some(slug) = &spec.slug {
+                args.push(slug.clone());
+            }
+            let output = wp(&docker, store, op, spec, args, None).await?;
+            if c == "core_check" {
+                let rows: Vec<Value> =
+                    serde_json::from_str(&output).map_err(|_| ApiError::Conflict)?;
+                let versions = rows
+                    .iter()
+                    .filter_map(|row| row["version"].as_str())
+                    .map(|v| v.chars().take(32).collect::<String>())
+                    .take(50)
+                    .collect::<Vec<_>>();
+                let mut j = store.journal.lock().await;
+                let site = j
+                    .websites
+                    .get_mut(&op.resource_id)
+                    .ok_or(ApiError::Internal)?;
+                let info = site.wordpress.get_or_insert_with(|| json!({}));
+                info["core_updates"] = json!(versions);
+                store.save(&j).await?;
+            }
+        }
+        if c == "core_update" {
+            wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec!["core".into(), "update-db".into()],
+                None,
+            )
+            .await?;
+        }
+    } else if spec.command == "configure" {
+        // Explicit recreation with a stable files volume. Downtime is acknowledged by the caller.
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        let files = own(store, &component(&op.resource_id, "files"), "volume").await?;
+        let network = own(store, &component(&op.resource_id, "network"), "network").await?;
+        verify(&docker, &files, store).await?;
+        verify(&docker, &network, store).await?;
+        let actual = verify(&docker, &app, store).await?;
+        let mounts = actual["Mounts"].as_array().ok_or(ApiError::Forbidden)?;
+        if !mounts
+            .iter()
+            .any(|m| m["Name"] == files.docker_id && m["Destination"] == "/var/www/html")
+        {
+            return Err(ApiError::Forbidden);
+        }
+        // Pull before stopping the working runtime; download failures do not cause downtime.
+        let image = format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version);
+        crate::mutations::pull(&docker, &image, &None).await?;
+        execute_internal(
+            store,
+            &child(
+                op,
+                &op.resource_id,
+                "wordpress",
+                Action::ContainerStop,
+                Some(app.docker_id.clone()),
+            ),
+            false,
+        )
+        .await?;
+        execute_internal(
+            store,
+            &child(
+                op,
+                &op.resource_id,
+                "wordpress",
+                Action::ContainerDelete,
+                Some(app.docker_id.clone()),
+            ),
+            false,
+        )
+        .await?;
+        {
+            let mut j = store.journal.lock().await;
+            j.resources.remove(&app.resource_id);
+            j.websites
+                .get_mut(&op.resource_id)
+                .ok_or(ApiError::Internal)?
+                .runtime = spec.runtime.clone();
+            store.save(&j).await?;
+        }
+        step(store, op, "runtime_recreation").await?;
+        let app = resource(
+            store,
+            op,
+            &op.resource_id,
+            "wordpress",
+            Action::ContainerCreate {
+                config: Box::new({
+                    let mut c = config(
+                        label_name(&op.resource_id, "wordpress"),
+                        image,
+                        environment(spec, &op.resource_id),
+                        vec![Mount {
+                            resource_id: files.resource_id,
+                            destination: "/var/www/html".into(),
+                            read_only: false,
+                        }],
+                        vec![network.resource_id],
+                        spec.runtime.memory_mib,
+                        spec.runtime.cpu_cores,
+                    );
+                    c.restart_policy = spec.runtime.restart_policy.clone();
+ c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],http_port()?)];
+                    c
+                }),
+            },
+        )
+        .await?;
+        upload(
+            &docker,
+            &app.docker_id,
+            "/usr/local/etc/php/conf.d",
+            "zz-ferrix.ini",
+            php_ini(&spec.runtime).as_bytes(),
+        )
+        .await?;
+        start(&docker, store, &app).await?;
+        // The helper retains environment and PHP image. Recreate it lazily on the next WP-CLI request.
+        if let Ok(cli) = own(store, &component(&op.resource_id, "cli"), "container").await {
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "cli",
+                    Action::ContainerStop,
+                    Some(cli.docker_id.clone()),
+                ),
+                false,
+            )
+            .await?;
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "cli",
+                    Action::ContainerDelete,
+                    Some(cli.docker_id.clone()),
+                ),
+                false,
+            )
+            .await?;
+            let mut j = store.journal.lock().await;
+            j.resources.remove(&cli.resource_id);
+            store.save(&j).await?;
+        }
+    } else {
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        verify(&docker, &app, store).await?;
+        let action = match spec.command.as_str() {
+            "start" => Action::ContainerStart,
+            "stop" | "delete" => Action::ContainerStop,
+            "restart" => Action::ContainerRestart,
+            _ => return Err(ApiError::Validation),
+        };
+        execute_internal(
+            store,
+            &child(
+                op,
+                &op.resource_id,
+                "wordpress",
+                action,
+                Some(app.docker_id.clone()),
+            ),
+            false,
+        )
+        .await?;
+        if spec.command == "delete" {
+            let proxy = own(store, &component(&spec.server_id, "proxy"), "container").await?;
+            verify(&docker, &proxy, store).await?;
+            upload(
+                &docker,
+                &proxy.docker_id,
+                "/etc/traefik/dynamic",
+                &format!("site-{}.yaml", op.resource_id),
+                b"{}",
+            )
+            .await?;
+            // CLI helper must release the files mount before a requested volume purge.
+            for role in ["cli", "wordpress"] {
+                if let Ok(c) = own(store, &component(&op.resource_id, role), "container").await {
+                    verify(&docker, &c, store).await?;
+                    execute_internal(
+                        store,
+                        &child(
+                            op,
+                            &op.resource_id,
+                            role,
+                            Action::ContainerStop,
+                            Some(c.docker_id.clone()),
+                        ),
+                        false,
+                    )
+                    .await?;
+                    execute_internal(
+                        store,
+                        &child(
+                            op,
+                            &op.resource_id,
+                            role,
+                            Action::ContainerDelete,
+                            Some(c.docker_id),
+                        ),
+                        false,
+                    )
+                    .await?;
+                }
+            }
+            if spec.purge_database {
+                let db = own(store, &component(&spec.server_id, "database"), "container").await?;
+                let (database, user) = database_names(&op.resource_id);
+                let proof=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT CONCAT(db_name,':',user_name) FROM ferrix_hosting.websites WHERE id='{}';",op.resource_id)).await?;
+                if proof.trim() != format!("{database}:{user}") {
+                    return Err(ApiError::Forbidden);
+                }
+                sql(&docker,store,&db,&spec.database_root_password,format!("DROP DATABASE `{database}`; DROP USER '{user}'@'%'; DELETE FROM ferrix_hosting.websites WHERE id='{}';",op.resource_id)).await?;
+            }
+            if spec.purge_data {
+                let files = own(store, &component(&op.resource_id, "files"), "volume").await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "files",
+                        Action::VolumeDelete,
+                        Some(files.docker_id),
+                    ),
+                    false,
+                )
+                .await?;
+            }
+        }
+    }
+    if ["deploy", "configure", "start", "restart"].contains(&spec.command.as_str()) {
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        verify(&docker, &app, store).await?;
+        let code = format!(
+            "$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{}:8080/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ 200/',$http_response_header[0])?0:1);",
+            spec.hostnames[0],
+            http_port()?,
+            label_name(&spec.server_id, "proxy")
+        );
+        let mut ready = false;
+        for _ in 0..30 {
+            if exec(
+                &docker,
+                &app.docker_id,
+                vec!["php".into(), "-r".into(), code.clone()],
+                vec![],
+                None,
+            )
+            .await
+            .is_ok()
+            {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        if !ready {
+            return Err(ApiError::Conflict);
+        }
+        step(store, op, "http_readiness").await?;
+    }
+    let wordpress = if ["deploy", "wordpress"].contains(&spec.command.as_str()) {
+        Some(inventory(&docker, store, op, spec).await?)
+    } else {
+        None
+    };
+    {
+        let mut j = store.journal.lock().await;
+        let site = j
+            .websites
+            .get_mut(&op.resource_id)
+            .ok_or(ApiError::Internal)?;
+        if let Some(wp) = wordpress {
+            let mut wp = wp;
+            if let Some(updates) = site.wordpress.as_ref().and_then(|v| v.get("core_updates")) {
+                wp["core_updates"] = updates.clone();
+            }
+            site.wordpress = Some(wp);
+        }
+        if spec.command == "stop" {
+            site.desired = "stopped".into();
+        }
+        if ["start", "restart", "deploy"].contains(&spec.command.as_str()) {
+            site.desired = "running".into();
+        }
+        if spec.command == "delete" {
+            site.deleted = true;
+            site.retained_data = !spec.purge_data;
+            site.retained_database = !spec.purge_database;
+        }
+        store.save(&j).await?;
+    }
+    let observed = observe(store, &op.resource_id).await?;
+    let mut j = store.journal.lock().await;
+    if let Some(r) = j.operations.get_mut(&op.id) {
+        r.result = Some(observed);
+    }
+    store.save(&j).await?;
+    Ok(())
+}
+pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
+    let j = store.journal.lock().await;
+    let site = j.websites.get(id).cloned().ok_or(ApiError::NotFound)?;
+    let resources = j.resources.clone();
+    drop(j);
+    let app = resources.get(&component(id, "wordpress"));
+    let mut status = if site.deleted {
+        "deleted"
+    } else {
+        "provisioning"
+    };
+    let mut healthy = None;
+    let mut drift = vec![];
+    if !site.deleted {
+        if let Some(app) = app {
+            match connect() {
+                Ok(docker) => match verify(&docker, app, store).await {
+                    Ok(actual) => {
+                        status = if actual["State"]["Running"] == true {
+                            "running"
+                        } else {
+                            "stopped"
+                        };
+                        if let Some(state) = actual["State"]["Health"]["Status"]
+                            .as_str()
+                            .filter(|_| actual["State"]["Running"] == true)
+                        {
+                            healthy = match state {
+                                "healthy" => Some(true),
+                                "unhealthy" => Some(false),
+                                _ => None,
+                            };
+                            if state == "unhealthy" {
+                                status = "unhealthy";
+                            }
+                        }
+                        if actual["HostConfig"]["NanoCpus"].as_i64()
+                            != Some((site.runtime.cpu_cores * 1e9) as i64)
+                        {
+                            drift.push("cpu_limit");
+                        }
+                        if actual["HostConfig"]["RestartPolicy"]["Name"].as_str()
+                            != Some(&site.runtime.restart_policy)
+                        {
+                            drift.push("restart_policy");
+                        }
+                        let expected_php = format!("PHP_VERSION={}", site.runtime.php.version);
+                        if !actual["Config"]["Env"].as_array().is_some_and(|env| {
+                            env.iter()
+                                .any(|e| e.as_str().is_some_and(|v| v.starts_with(&expected_php)))
+                        }) {
+                            drift.push("php_version");
+                        }
+                        if !actual["Mounts"].as_array().is_some_and(|mounts| {
+                            mounts.iter().any(|m| {
+                                resources.get(&component(id, "files")).is_some_and(|files| {
+                                    m["Name"] == files.docker_id
+                                        && m["Destination"] == "/var/www/html"
+                                })
+                            })
+                        }) {
+                            drift.push("files_volume");
+                        }
+                        if status != site.desired {
+                            drift.push("runtime_state");
+                        }
+                        if actual["HostConfig"]["Memory"].as_i64()
+                            != Some(site.runtime.memory_mib as i64 * 1024 * 1024)
+                        {
+                            drift.push("memory_limit");
+                        }
+                    }
+                    Err(ApiError::NotFound) => {
+                        status = "missing";
+                        drift.push("runtime_missing");
+                    }
+                    Err(e) => return Err(e),
+                },
+                Err(_) => status = "unavailable",
+            }
+        }
+    }
+    let (database, user) = database_names(id);
+    Ok(
+        json!({"status":status,"healthy":healthy,"container_id":app.filter(|_|!site.deleted).map(|a|a.docker_id.clone()),"volume_id":resources.get(&component(id,"files")).filter(|_|site.retained_data).map(|a|a.docker_id.clone()),"network_id":resources.get(&component(id,"network")).map(|a|a.docker_id.clone()),"database_name":database,"database_user":user,"http_port":http_port()?,"runtime":site.runtime,"steps":site.steps,"wordpress":site.wordpress,"drift":drift,"retained_data":site.retained_data,"retained_database":site.retained_database}),
+    )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_are_deterministic_and_isolated() {
+        let a = uuid::Uuid::new_v4().to_string();
+        let b = uuid::Uuid::new_v4().to_string();
+        assert_eq!(component(&a, "files"), component(&a, "files"));
+        assert_ne!(component(&a, "files"), component(&b, "files"));
+        assert_ne!(component(&a, "files"), component(&a, "database"));
+        let (db, user) = database_names(&a);
+        assert!(db.len() <= 64 && user.len() <= 32);
+        assert!(name(&db) && name(&user));
+    }
+    #[test]
+    fn hostname_rules_prevent_route_injection() {
+        for value in ["example.localhost", "a.example.com"] {
+            assert!(hostname(value));
+        }
+        for value in [
+            "x`) || Host(`admin",
+            "http://example.com",
+            "*.example.com",
+            "../etc",
+            "a..com",
+        ] {
+            assert!(!hostname(value));
+        }
+    }
+}
+
+pub async fn diagnostics(store: &Store, id: &str) -> Value {
+    let j = store.journal.lock().await;
+    let steps = j
+        .websites
+        .get(id)
+        .map(|s| s.steps.clone())
+        .unwrap_or_default();
+    let next = [
+        "shared_database",
+        "shared_http_proxy",
+        "private_storage_network",
+        "website_database_user",
+        "wordpress_runtime",
+        "hostname_route",
+        "wordpress_installation",
+    ]
+    .into_iter()
+    .find(|step| !steps.iter().any(|s| s == step))
+    .unwrap_or("verification");
+    let components = j
+        .resources
+        .values()
+        .filter(|r| r.project_id == id)
+        .map(|r| json!({"kind":r.kind,"resource_id":r.resource_id,"docker_id":r.docker_id}))
+        .collect::<Vec<_>>();
+    json!({"steps":steps,"failed_step":next,"components":components})
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+    fn spec() -> WebsiteSpec {
+        serde_json::from_value(json!({"server_id":uuid::Uuid::new_v4().to_string(),"title":"Test","hostnames":["test.localhost"],"runtime":{"type":"wordpress","version_policy":"stable","php":{"version":"8.4","memory_mib":128,"upload_mib":64,"execution_seconds":60,"opcache":true},"cpu_cores":1,"memory_mib":512,"restart_policy":"unless-stopped"},"secrets":{"database_password":"a".repeat(64),"admin_password":"unique-administrator-password","admin_username":"owner","admin_email":"owner@example.test","language":"en_US","salts":(["AUTH_KEY","SECURE_AUTH_KEY","LOGGED_IN_KEY","NONCE_KEY","AUTH_SALT","SECURE_AUTH_SALT","LOGGED_IN_SALT","NONCE_SALT"].into_iter().map(|key|(key,"b".repeat(64))).collect::<BTreeMap<_,_>>())},"database_root_password":"c".repeat(64),"command":"deploy","wordpress_command":null,"slug":null,"purge_data":false,"purge_database":false,"acknowledge_no_backup":false})).unwrap()
+    }
+    fn operation() -> Operation {
+        let id = uuid::Uuid::new_v4().to_string();
+        Operation {
+            id: uuid::Uuid::new_v4().to_string(),
+            resource_id: id.clone(),
+            project_id: id,
+            server_identity: "test".into(),
+            docker_id: None,
+            request: Action::ContainerStart,
+        }
+    }
+    #[test]
+    fn validates_both_resource_limits_and_php_memory() {
+        let op = operation();
+        let mut s = spec();
+        assert!(s.validate(&op).is_ok());
+        s.runtime.php.memory_mib = 512;
+        assert!(s.validate(&op).is_err());
+        s.runtime.php.memory_mib = 128;
+        s.runtime.php.version = "5.6".into();
+        assert!(s.validate(&op).is_err());
+        s.runtime.php.version = "8.4".into();
+        s.runtime.cpu_cores = f64::NAN;
+        assert!(s.validate(&op).is_err());
+    }
+    #[test]
+    fn rejects_sql_route_and_cli_injection() {
+        let op = operation();
+        let mut s = spec();
+        s.secrets.database_password = "x'; DROP DATABASE mysql; --".into();
+        assert!(s.validate(&op).is_err());
+        s = spec();
+        s.hostnames = vec!["test.localhost`) || Host(`admin.localhost".into()];
+        assert!(s.validate(&op).is_err());
+        s = spec();
+        s.command = "wordpress".into();
+        s.wordpress_command = Some("eval".into());
+        assert!(s.validate(&op).is_err());
+        s.wordpress_command = Some("plugin_activate".into());
+        s.slug = Some("../another-site".into());
+        assert!(s.validate(&op).is_err());
+    }
+    #[test]
+    fn destructive_operations_require_explicit_acknowledgement() {
+        let op = operation();
+        let mut s = spec();
+        s.command = "delete".into();
+        s.purge_data = true;
+        assert!(s.validate(&op).is_err());
+        s.acknowledge_no_backup = true;
+        assert!(s.validate(&op).is_ok());
+        s.command = "start".into();
+        assert!(s.validate(&op).is_err());
+    }
+    #[test]
+    fn generates_only_declarative_php_settings() {
+        let s = spec();
+        let ini = php_ini(&s.runtime);
+        assert!(ini.contains("memory_limit=128M"));
+        assert!(ini.contains("log_errors=On"));
+        assert!(ini.contains("display_errors=Off"));
+        assert!(!ini.contains(&s.secrets.database_password));
+    }
+    #[test]
+    fn journal_contains_no_credentials_and_remains_backward_compatible() {
+        let old: Journal = serde_json::from_value(json!({"resources":{},"operations":{}})).unwrap();
+        assert!(old.websites.is_empty());
+        let s = spec();
+        let record = WebsiteRecord {
+            server_id: s.server_id,
+            hostnames: s.hostnames,
+            runtime: s.runtime,
+            steps: vec![],
+            desired: "running".into(),
+            wordpress: None,
+            deleted: false,
+            retained_data: true,
+            retained_database: true,
+        };
+        let serialized = serde_json::to_string(&record).unwrap();
+        assert!(!serialized.contains("password"));
+        assert!(!serialized.contains(&"a".repeat(64)));
+    }
+}

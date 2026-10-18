@@ -1,0 +1,28 @@
+import { websiteCommandSchema, websiteCreateSchema } from '@ferrix/api-contract';
+import { createServerFn } from '@tanstack/react-start';
+import { z } from 'zod';
+import { run } from './infrastructure.functions';
+export const getWebsites = createServerFn({ method: 'GET' }).handler(() =>
+	run('websites.list', async () => (await import('./server/websites')).listWebsites()),
+);
+export const getWebsite = createServerFn({ method: 'GET' })
+	.validator(z.uuid())
+	.handler(({ data }) =>
+		run('website.read', async (_, requestId) =>
+			(await import('./server/websites')).refreshWebsite(data, requestId),
+		),
+	);
+export const addWebsite = createServerFn({ method: 'POST' })
+	.validator(websiteCreateSchema)
+	.handler(({ data }) =>
+		run('website.create', async (actor) =>
+			(await import('./server/websites')).createWebsite(data, actor),
+		),
+	);
+export const mutateWebsite = createServerFn({ method: 'POST' })
+	.validator(websiteCommandSchema)
+	.handler(({ data }) =>
+		run('website.command', async (actor) =>
+			(await import('./server/websites')).commandWebsite(data, actor),
+		),
+	);

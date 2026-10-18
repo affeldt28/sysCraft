@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+test.skip(
+	process.env.FERRIX_TEST_BROWSER_HOSTING !== '1',
+	'Requires the dedicated real-Docker hosting test environment',
+);
+test('provisions WordPress, manages a plugin, recreates the runtime and retains data on deletion', async ({
+	page,
+}) => {
+	test.setTimeout(600000);
+	await page.goto('/login');
+	await page.getByLabel('Email', { exact: true }).fill('e2e@example.test');
+	await page.getByLabel('Password', { exact: true }).fill('isolated-e2e-password-123!');
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+	await page.goto('/servers/new');
+	await page.getByLabel('Display name', { exact: true }).fill('Hosting test host');
+	await page.getByLabel('Hostname', { exact: true }).fill('hosting-test.local');
+	await page.getByRole('button', { name: 'Register server', exact: true }).click();
+	await expect(page.getByRole('link', { name: 'Hosting test host', exact: true })).toBeVisible();
+	await page.goto('/websites/new');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByLabel('Website name', { exact: true }).fill('Browser WordPress');
+	await page.getByLabel('Site title', { exact: true }).fill('Browser WordPress site');
+	await page.getByRole('combobox', { name: 'Server', exact: true }).click();
+	await page.getByRole('option', { name: 'Hosting test host', exact: true }).click();
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByLabel('Primary hostname', { exact: true }).fill('browser-wordpress.localhost');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByLabel('WordPress administrator', { exact: true }).fill('browser-owner');
+	await page.getByLabel('Administrator email', { exact: true }).fill('browser@example.test');
+	await page
+		.getByLabel('Administrator password', { exact: true })
+		.fill('browser-isolated-site-password-123!');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await expect(page.getByText('Browser WordPress', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Provision WordPress', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Browser WordPress', exact: true }),
+	).toBeVisible();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(1, {
+		timeout: 480000,
+	});
+	await expect(page.getByRole('link', { name: 'Open website', exact: true })).toBeVisible();
+	const siteUrl = page.url();
+	await page.getByRole('link', { name: 'WordPress', exact: true }).click();
+	await expect(page.getByText(/Installed version: [0-9]/)).toBeVisible();
+	const hello = page.locator('div.border-b').filter({ hasText: 'hello' });
+	await hello.getByRole('button', { name: 'Activate', exact: true }).click();
+	await expect(hello).toContainText('active', { timeout: 30000 });
+	await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
+	await page.getByLabel('PHP memory (MiB)', { exact: true }).fill('192');
+	await page
+		.getByLabel('I acknowledge downtime and the absence of an automatic recovery point.')
+		.check();
+	await page.getByRole('button', { name: 'Save and recreate runtime', exact: true }).click();
+	await page.goto(siteUrl);
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(3, {
+		timeout: 120000,
+	});
+	await page.getByRole('button', { name: 'Stop', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(4, {
+		timeout: 30000,
+	});
+	await page.getByRole('button', { name: 'Start', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(5, {
+		timeout: 30000,
+	});
+	await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
+	await page
+		.getByLabel('Type Browser WordPress to remove this website')
+		.fill('Browser WordPress');
+	await expect(page.getByLabel('Permanently delete website files')).not.toBeChecked();
+	await expect(page.getByLabel('Permanently delete website database and user')).not.toBeChecked();
+	await page.getByRole('button', { name: 'Remove website', exact: true }).click();
+	await page.goto(siteUrl);
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(6, {
+		timeout: 30000,
+	});
+	await expect(page.getByText('Status: deleted', { exact: false })).toBeVisible();
+});

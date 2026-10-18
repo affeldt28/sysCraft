@@ -1,10 +1,20 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { websiteCreateSchema, websiteRuntimeSchema } from '@ferrix/api-contract';
-import { expect, it } from 'vitest';
+import {
+	websiteCommandSchema,
+	websiteCreateSchema,
+	websiteRuntimeSchema,
+} from '@ferrix/api-contract';
+import { expect, it, vi } from 'vitest';
+
+vi.mock('./operations', async (original) => ({
+	...(await original<typeof import('./operations')>()),
+	ensureWorker: vi.fn(),
+}));
+
 import { closeDatabase, database, initializeDatabase } from './db';
-import { servers, user, websites } from './db/schema';
+import { operations, servers, user, websites } from './db/schema';
 import { createWebsite, wordpressRuntime } from './websites';
 
 it('validates controlled runtimes, domain names and PHP resource combinations', () => {
@@ -55,6 +65,10 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 		).toBe(false);
 		const created = await createWebsite(input, 'admin');
 		expect((await createWebsite(input, 'admin')).id).toBe(created.id);
+		const jobs = await database().db.select().from(operations);
+		expect(jobs).toHaveLength(1);
+		expect(jobs[0]?.resourceId).toBe(created.id);
+		expect(jobs[0]?.payload).not.toContain(input.adminPassword);
 		expect(JSON.stringify(created)).not.toContain(input.adminPassword);
 		expect((await database().db.select().from(websites))[0]?.encryptedSecrets).not.toContain(
 			input.adminPassword,
@@ -68,4 +82,37 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+it('rejects destructive, unsupported and cross-command arguments before dispatch', () => {
+	const base = {
+		id: crypto.randomUUID(),
+		idempotencyKey: crypto.randomUUID(),
+		command: 'delete',
+	};
+	expect(websiteCommandSchema.safeParse({ ...base, purgeData: true }).success).toBe(false);
+	expect(
+		websiteCommandSchema.safeParse({ ...base, purgeData: true, acknowledgeNoBackup: true })
+			.success,
+	).toBe(true);
+	expect(
+		websiteCommandSchema.safeParse({
+			...base,
+			command: 'start',
+			purgeDatabase: true,
+			acknowledgeNoBackup: true,
+		}).success,
+	).toBe(false);
+	expect(
+		websiteCommandSchema.safeParse({ ...base, command: 'wordpress', wordpressCommand: 'eval' })
+			.success,
+	).toBe(false);
+	expect(
+		websiteCommandSchema.safeParse({
+			...base,
+			command: 'wordpress',
+			wordpressCommand: 'plugin_activate',
+			slug: '../another-site',
+		}).success,
+	).toBe(false);
 });

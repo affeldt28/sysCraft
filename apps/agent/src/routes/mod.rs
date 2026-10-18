@@ -42,6 +42,8 @@ pub fn router_with_store(
     let readiness = state.monitor.clone();
     let protected = Router::new()
         .route("/api/v1/status", get(status))
+        .route("/api/v1/websites/{id}", get(website))
+        .route("/api/v1/websites", get(websites))
         .route("/api/v1/docker/operations", axum::routing::post(submit))
         .route("/api/v1/system/info", get(info))
         .route("/api/v1/system/metrics", get(metrics))
@@ -246,4 +248,33 @@ async fn follow(
         .map_err(|_| ApiError::Validation)?
         .unwrap_or(100);
     crate::docker::follow(id, tail).await
+}
+
+async fn website(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if uuid::Uuid::parse_str(&id).is_err() {
+        return Err(ApiError::Validation);
+    }
+    crate::hosting::observe(&state.operations, &id)
+        .await
+        .map(Json)
+}
+
+async fn websites(State(state): State<AppState>) -> Result<Json<serde_json::Value>, ApiError> {
+    let ids = state
+        .operations
+        .journal
+        .lock()
+        .await
+        .websites
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut items = vec![];
+    for id in ids {
+        items.push(serde_json::json!({"observation":crate::hosting::observe(&state.operations,&id).await?,"id":id}));
+    }
+    Ok(Json(serde_json::json!({"items":items})))
 }

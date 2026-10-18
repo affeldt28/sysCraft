@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
+test.skip(process.env.FERRIX_TEST_BROWSER_HOSTING === '1', 'Uses the Docker API simulator');
+
 test('protects external resources and deploys managed containers through persistent operations', async ({
 	page,
 }) => {

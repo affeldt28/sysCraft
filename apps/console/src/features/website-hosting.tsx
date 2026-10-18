@@ -1,0 +1,945 @@
+import {
+	type WebsiteCommand,
+	type WebsiteRuntime,
+	websiteObservationSchema,
+} from '@ferrix/api-contract';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
+import { unwrap } from '@/lib/providers';
+import { addWebsite, getWebsite, getWebsites, mutateWebsite } from '@/lib/websites.functions';
+import { DockerLogs } from './docker-logs';
+import { OperationPanel } from './docker-management';
+
+const defaults: WebsiteRuntime = {
+	type: 'wordpress',
+	version_policy: 'stable',
+	php: { version: '8.4', memory_mib: 128, upload_mib: 64, execution_seconds: 60, opcache: true },
+	cpu_cores: 1,
+	memory_mib: 512,
+	restart_policy: 'unless-stopped',
+};
+const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
+function Field({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<label className="block space-y-2 text-sm">
+			<span>{label}</span>
+			{children}
+		</label>
+	);
+}
+function RuntimeFields({
+	value,
+	onChange,
+}: {
+	value: WebsiteRuntime;
+	onChange: (value: WebsiteRuntime) => void;
+}) {
+	return (
+		<div className="grid sm:grid-cols-2 gap-4">
+			<Field label="PHP version">
+				<SearchableSelect
+					value={value.php.version}
+					onChange={(e) =>
+						onChange({
+							...value,
+							php: { ...value.php, version: e.target.value as '8.3' | '8.4' },
+						})
+					}
+				>
+					<option value="8.4">PHP 8.4</option>
+					<option value="8.3">PHP 8.3</option>
+				</SearchableSelect>
+			</Field>
+			{(
+				[
+					{ key: 'memory_mib', label: 'Container memory (MiB)', min: 256, max: 16384 },
+					{ key: 'cpu_cores', label: 'CPU cores', min: 0.1, max: 16 },
+				] as const
+			).map((f) => (
+				<Field key={f.key} label={f.label}>
+					<input
+						className={inputClass}
+						type="number"
+						step={f.key === 'cpu_cores' ? 0.1 : 1}
+						min={f.min}
+						max={f.max}
+						required
+						value={value[f.key]}
+						onChange={(e) => onChange({ ...value, [f.key]: Number(e.target.value) })}
+					/>
+				</Field>
+			))}
+			{(
+				[
+					{ key: 'memory_mib', label: 'PHP memory (MiB)', min: 32, max: 2048 },
+					{ key: 'upload_mib', label: 'Upload limit (MiB)', min: 2, max: 512 },
+					{
+						key: 'execution_seconds',
+						label: 'Execution timeout (seconds)',
+						min: 30,
+						max: 300,
+					},
+				] as const
+			).map((f) => (
+				<Field key={f.key} label={f.label}>
+					<input
+						className={inputClass}
+						type="number"
+						min={f.min}
+						max={f.max}
+						required
+						value={value.php[f.key]}
+						onChange={(e) =>
+							onChange({
+								...value,
+								php: { ...value.php, [f.key]: Number(e.target.value) },
+							})
+						}
+					/>
+				</Field>
+			))}
+			<Field label="Restart policy">
+				<SearchableSelect
+					value={value.restart_policy}
+					onChange={(e) =>
+						onChange({
+							...value,
+							restart_policy: e.target.value as WebsiteRuntime['restart_policy'],
+						})
+					}
+				>
+					{['unless-stopped', 'always', 'on-failure', 'no'].map((v) => (
+						<option key={v} value={v}>
+							{v}
+						</option>
+					))}
+				</SearchableSelect>
+			</Field>
+			<label className="text-sm">
+				<input
+					type="checkbox"
+					checked={value.php.opcache}
+					onChange={(e) =>
+						onChange({ ...value, php: { ...value.php, opcache: e.target.checked } })
+					}
+				/>{' '}
+				Enable OPcache
+			</label>
+		</div>
+	);
+}
+function WebsiteUsage({
+	serverId,
+	containerId,
+	metric,
+}: {
+	serverId: string;
+	containerId?: string | null;
+	metric?: 'cpu' | 'memory';
+}) {
+	const query = useQuery({
+		queryKey: ['website-usage', serverId, containerId],
+		enabled: !!containerId,
+		queryFn: async () =>
+			unwrap(await getLiveContainer({ data: { serverId, id: containerId! } })),
+		refetchInterval: 15000,
+	});
+	const stats = query.data?.stats;
+	if (query.error) return <span title={query.error.message}>Unavailable</span>;
+	const cpu = stats?.cpu_percent == null ? 'Unavailable' : `${stats.cpu_percent.toFixed(1)}%`;
+	const memory =
+		stats?.memory_used_bytes == null
+			? 'Unavailable'
+			: `${(stats.memory_used_bytes / 1024 / 1024).toFixed(1)} MiB`;
+	return metric === 'cpu' ? (
+		<span>{cpu}</span>
+	) : metric === 'memory' ? (
+		<span>{memory}</span>
+	) : (
+		<Card title="Resource usage">
+			<p>CPU: {cpu}</p>
+			<p>Memory: {memory}</p>
+			<p className="text-xs text-muted-foreground">
+				Measured from the website runtime. Refreshes every 15 seconds.
+			</p>
+		</Card>
+	);
+}
+export function HostedWebsites() {
+	const navigate = useNavigate(),
+		cache = useQueryClient();
+	const [statusFilter, setStatusFilter] = useState('all');
+	const action = useMutation({
+		mutationFn: async (value: { id: string; command: 'start' | 'stop' | 'restart' }) =>
+			unwrap(
+				await mutateWebsite({
+					data: {
+						...value,
+						idempotencyKey: crypto.randomUUID(),
+						purgeData: false,
+						purgeDatabase: false,
+						acknowledgeNoBackup: false,
+					},
+				}),
+			),
+		onSuccess: () => cache.invalidateQueries({ queryKey: ['websites'] }),
+	});
+	const query = useQuery({
+		queryKey: ['websites'],
+		queryFn: async () => unwrap(await getWebsites()),
+		refetchInterval: 5000,
+	});
+	return (
+		<>
+			<PageHeader
+				title="Websites"
+				description="WordPress hosting on your connected servers."
+				children={
+					<NavLink href="/websites/new" className="button-primary">
+						Create website
+					</NavLink>
+				}
+			/>
+			{query.isPending && <p role="status">Loading websites…</p>}
+			{query.error && <p role="alert">{query.error.message}</p>}
+			{action.error && <p role="alert">{action.error.message}</p>}
+			<DataTable
+				rows={(query.data ?? []).filter(
+					(r) => statusFilter === 'all' || r.observedState === statusFilter,
+				)}
+				filter={
+					<SearchableSelect
+						aria-label="Filter website status"
+						value={statusFilter}
+						onChange={(e) => setStatusFilter(e.target.value)}
+					>
+						{['all', 'running', 'stopped', 'provisioning', 'missing', 'deleted'].map(
+							(v) => (
+								<option value={v} key={v}>
+									{v === 'all' ? 'All statuses' : v}
+								</option>
+							),
+						)}
+					</SearchableSelect>
+				}
+				actions={(row) => [
+					...(['start', 'stop', 'restart'] as const).map((command) => ({
+						label: command,
+						disabled:
+							action.isPending ||
+							['Pending', 'Running'].includes(row.provisioningStatus) ||
+							row.observedState === 'deleted',
+						onClick: () => action.mutate({ id: row.id, command }),
+					})),
+					{
+						label: 'Delete website',
+						danger: true,
+						onClick: () =>
+							void navigate({
+								to: '/websites/$websiteId/settings',
+								params: { websiteId: row.id },
+							}),
+					},
+				]}
+				searchLabel="Search websites"
+				columns={[
+					{
+						key: 'name',
+						label: 'Website',
+						value: (r) => r.name,
+						render: (r) => <NavLink href={`/websites/${r.id}`}>{r.name}</NavLink>,
+					},
+					{ key: 'domain', label: 'Domain', value: (r) => r.primaryDomain },
+					{
+						key: 'runtime',
+						label: 'Runtime',
+						value: (r) => `WordPress / PHP ${r.runtime.php.version}`,
+					},
+					{ key: 'server', label: 'Server', value: (r) => r.serverId },
+					{
+						key: 'status',
+						label: 'Status',
+						value: (r) =>
+							r.provisioningStatus === 'Succeeded'
+								? r.observedState
+								: r.provisioningStatus,
+						render: (r) => (
+							<Badge
+								status={
+									r.provisioningStatus === 'Succeeded'
+										? r.observedState
+										: r.provisioningStatus
+								}
+							/>
+						),
+					},
+
+					{
+						key: 'cpu',
+						label: 'CPU',
+						value: () => '',
+						render: (r) => (
+							<WebsiteUsage
+								serverId={r.serverId}
+								containerId={r.observation?.container_id}
+								metric="cpu"
+							/>
+						),
+					},
+					{
+						key: 'memory',
+						label: 'Memory',
+						value: () => '',
+						render: (r) => (
+							<WebsiteUsage
+								serverId={r.serverId}
+								containerId={r.observation?.container_id}
+								metric="memory"
+							/>
+						),
+					},
+					{
+						key: 'created',
+						label: 'Created',
+						value: (r) => r.createdAt,
+						render: (r) => new Date(r.createdAt).toLocaleDateString(),
+					},
+				]}
+				empty="No websites yet. Create your first WordPress website."
+			/>
+		</>
+	);
+}
+export function CreateHostedWebsite() {
+	const navigate = useNavigate(),
+		cache = useQueryClient();
+	const [ready, setReady] = useState(false);
+	useEffect(() => setReady(true), []);
+	const hosts = useQuery({
+		queryKey: ['hosting-servers'],
+		queryFn: async () => unwrap(await getInfrastructure()),
+	});
+	const [stage, setStage] = useState(0),
+		[runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
+		[values, setValues] = useState({
+			name: '',
+			title: '',
+			description: '',
+			serverId: '',
+			hostname: '',
+			developmentHostname: '',
+			adminUsername: '',
+			adminEmail: '',
+			adminPassword: '',
+			language: 'en_US',
+		}),
+		[key] = useState(() => crypto.randomUUID());
+	const create = useMutation({
+		mutationFn: async () =>
+			unwrap(
+				await addWebsite({
+					data: {
+						...values,
+						language: values.language as 'en_US',
+						developmentHostname: values.developmentHostname || undefined,
+						runtime,
+						idempotencyKey: key,
+					},
+				}),
+			),
+		onSuccess: async (site) => {
+			setValues((v) => ({ ...v, adminPassword: '' }));
+			await cache.invalidateQueries({ queryKey: ['websites'] });
+			await navigate({ to: '/websites/$websiteId', params: { websiteId: site.id } });
+		},
+	});
+	const text = (name: keyof typeof values, label: string, type = 'text', required = true) => (
+		<Field label={label}>
+			<input
+				className={inputClass}
+				type={type}
+				required={required}
+				maxLength={name === 'adminPassword' ? 128 : undefined}
+				minLength={name === 'adminPassword' ? 16 : undefined}
+				autoComplete={name === 'adminPassword' ? 'new-password' : undefined}
+				value={values[name]}
+				onChange={(e) => setValues({ ...values, [name]: e.target.value })}
+			/>
+		</Field>
+	);
+	return (
+		<>
+			<PageHeader
+				title="Create WordPress website"
+				description="A website uses shared database and HTTP services, with its own files and database account."
+			/>
+			<Card>
+				<p className="text-sm mb-6">
+					Step {stage + 1} of 6 ·{' '}
+					{
+						[
+							'Website type',
+							'Website and server',
+							'Domains',
+							'WordPress administrator',
+							'Resources',
+							'Review and provision',
+						][stage]
+					}
+				</p>
+				<form
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (stage < 5) setStage(stage + 1);
+						else create.mutate();
+					}}
+				>
+					<fieldset disabled={!ready || create.isPending} className="space-y-4">
+						{stage === 0 && (
+							<div className="space-y-3">
+								<h2 className="font-semibold">WordPress</h2>
+								<p>
+									Available · Managed WordPress with persistent files and a
+									database on shared MariaDB.
+								</p>
+								<p className="text-muted-foreground">
+									PHP applications and static websites are planned. Docker
+									applications are available through Containers.
+								</p>
+							</div>
+						)}
+						{stage === 4 && <RuntimeFields value={runtime} onChange={setRuntime} />}
+						{stage === 1 && (
+							<>
+								{text('name', 'Website name')}
+								{text('title', 'Site title')}
+								{text('description', 'Description', 'text', false)}
+								<Field label="Server">
+									<SearchableSelect
+										value={values.serverId}
+										required
+										onChange={(e) =>
+											setValues({ ...values, serverId: e.target.value })
+										}
+									>
+										<option value="">Choose server</option>
+										{hosts.data?.servers.map(({ server }) => (
+											<option key={server.id} value={server.id}>
+												{server.name}
+											</option>
+										))}
+									</SearchableSelect>
+								</Field>
+								{hosts.error && <p role="alert">{hosts.error.message}</p>}
+								<p className="text-sm">
+									Runtime: WordPress with Apache. Static sites and generic PHP
+									hosting are not available yet.
+								</p>
+							</>
+						)}
+						{stage === 2 && (
+							<>
+								{text('hostname', 'Primary hostname')}
+								{text(
+									'developmentHostname',
+									'Additional development hostname',
+									'text',
+									false,
+								)}
+								<p className="text-sm text-muted-foreground">
+									For local development use a name such as mysite.localhost. HTTP
+									uses port 8080 by default; domain DNS must point to your server.
+									TLS is not configured automatically.
+								</p>
+							</>
+						)}
+						{stage === 3 && (
+							<>
+								{text('adminUsername', 'WordPress administrator')}
+								{text('adminEmail', 'Administrator email', 'email')}
+								{text('adminPassword', 'Administrator password', 'password')}
+								<Field label="Site language">
+									<SearchableSelect
+										value={values.language}
+										onChange={(e) =>
+											setValues({ ...values, language: e.target.value })
+										}
+									>
+										{[
+											['en_US', 'English'],
+											['de_DE', 'Deutsch'],
+											['fr_FR', 'Français'],
+											['es_ES', 'Español'],
+											['it_IT', 'Italiano'],
+											['nl_NL', 'Nederlands'],
+										].map(([code, label]) => (
+											<option key={code} value={code}>
+												{label}
+											</option>
+										))}
+									</SearchableSelect>
+								</Field>
+								<p className="text-sm">
+									The password is encrypted for provisioning and is never returned
+									by the website API.
+								</p>
+							</>
+						)}
+						{stage === 5 && (
+							<div className="space-y-3">
+								<p>
+									<strong>{values.name}</strong> · {values.hostname}
+								</p>
+								<p>
+									WordPress · PHP {runtime.php.version} · {runtime.memory_mib} MiB
+									· {runtime.cpu_cores} CPU cores
+								</p>
+								<p>
+									The agent will prepare shared services, reserve a restricted
+									database account, create persistent files, configure the
+									hostname route, and install WordPress.
+								</p>
+								<p>
+									HTTP development hosting only. No automatic backups or recovery
+									point are created.
+								</p>
+							</div>
+						)}
+						{create.error && <p role="alert">{create.error.message}</p>}
+						<div className="flex gap-3 pt-4">
+							{stage > 0 && (
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => setStage(stage - 1)}
+								>
+									Back
+								</Button>
+							)}
+							<Button type="submit">
+								{create.isPending
+									? 'Queuing website…'
+									: stage === 5
+										? 'Provision WordPress'
+										: 'Continue'}
+							</Button>
+						</div>
+					</fieldset>
+				</form>
+			</Card>
+		</>
+	);
+}
+export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
+	const query = useQuery({
+			queryKey: ['website', id],
+			queryFn: async () => unwrap(await getWebsite({ data: id })),
+			refetchInterval: 5000,
+		}),
+		cache = useQueryClient();
+	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
+	const [ack, setAck] = useState(false),
+		[purgeData, setPurgeData] = useState(false),
+		[purgeDatabase, setPurgeDatabase] = useState(false),
+		[confirmation, setConfirmation] = useState('');
+	const command = useMutation({
+		mutationFn: async (
+			value: Partial<WebsiteCommand> & { command: WebsiteCommand['command'] },
+		) =>
+			unwrap(
+				await mutateWebsite({
+					data: {
+						id,
+						idempotencyKey: crypto.randomUUID(),
+						purgeData: false,
+						purgeDatabase: false,
+						acknowledgeNoBackup: ack,
+						...value,
+					},
+				}),
+			),
+		onSuccess: () => cache.invalidateQueries({ queryKey: ['website', id] }),
+	});
+	const site = query.data,
+		parsed = websiteObservationSchema.safeParse(site?.observation),
+		observation = parsed.success ? parsed.data : null;
+	if (!site)
+		return (
+			<>
+				<PageHeader title="Website" />
+				{query.error ? (
+					<p role="alert">{query.error.message}</p>
+				) : (
+					<p role="status">Loading website…</p>
+				)}
+			</>
+		);
+	const busy = command.isPending || ['Pending', 'Running'].includes(site.provisioningStatus);
+	const wp = observation?.wordpress;
+	const list = (kind: 'plugins' | 'themes') =>
+		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
+	return (
+		<>
+			<PageHeader
+				title={site.name}
+				description={`${site.primaryDomain} · WordPress · ${site.observedState}`}
+				children={
+					<div className="flex gap-2">
+						{(['start', 'stop', 'restart'] as const).map((action) => (
+							<Button
+								key={action}
+								variant="outline"
+								disabled={busy || site.observedState === 'deleted'}
+								onClick={() => command.mutate({ command: action })}
+							>
+								{action[0]!.toUpperCase() + action.slice(1)}
+							</Button>
+						))}
+					</div>
+				}
+			/>
+			<Tabs
+				active={`/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`}
+				items={['overview', 'domains', 'wordpress', 'settings', 'logs', 'activity'].map(
+					(v) => ({
+						label: v[0]!.toUpperCase() + v.slice(1),
+						href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
+					}),
+				)}
+			/>
+			{query.error && (
+				<p role="alert">
+					Observation unavailable: {query.error.message}. Cached values may be stale.
+				</p>
+			)}
+			{command.error && <p role="alert">{command.error.message}</p>}
+			{['Failed', 'Interrupted', 'Cancelled'].includes(site.provisioningStatus) && (
+				<Card title="Deployment needs attention">
+					<p>
+						Review the completed steps and error below. Retry verifies existing managed
+						resources and preserves persistent data.
+					</p>
+					<Button disabled={busy} onClick={() => command.mutate({ command: 'retry' })}>
+						Retry deployment
+					</Button>
+				</Card>
+			)}
+			{tab === 'overview' && (
+				<div className="mb-5">
+					<WebsiteUsage
+						serverId={site.serverId}
+						containerId={observation?.container_id}
+					/>
+				</div>
+			)}
+			{tab === 'overview' && (
+				<div className="grid lg:grid-cols-2 gap-5">
+					<Card title="Runtime">
+						<p>
+							Status: {site.observedState} · Provisioning: {site.provisioningStatus}
+						</p>
+						<p>
+							PHP {site.runtime.php.version} · {site.runtime.memory_mib} MiB ·{' '}
+							{site.runtime.cpu_cores} CPU cores
+						</p>
+						<p>
+							Health:{' '}
+							{observation?.healthy == null
+								? 'Not measured'
+								: observation.healthy
+									? 'Healthy'
+									: 'Unhealthy'}
+						</p>
+						<p>
+							Last deployment:{' '}
+							{site.lastDeploymentAt
+								? new Date(site.lastDeploymentAt).toLocaleString()
+								: 'Not completed'}
+						</p>
+						{observation?.drift.length ? (
+							<p role="alert">Drift: {observation.drift.join(', ')}</p>
+						) : null}
+						{site.observedState === 'running' && (
+							<a
+								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}`}
+								target="_blank"
+								rel="noreferrer"
+								className="underline"
+							>
+								Open website
+							</a>
+						)}
+					</Card>
+					<Card title="Persistent resources">
+						<p>Files: {observation?.volume_id ?? 'Not provisioned'}</p>
+						<p>
+							Database: {observation?.database_name ?? 'Pending'} · Shared MariaDB
+							server
+						</p>
+						<p>Database user: {observation?.database_user ?? 'Pending'}</p>
+						<p>Private network: {observation?.network_id ?? 'Pending'}</p>
+						<p className="text-sm mt-3">
+							Deleting a website keeps its files and database unless you explicitly
+							choose to remove them.
+						</p>
+					</Card>
+				</div>
+			)}
+			{tab === 'domains' && (
+				<Card title="Hostname routes">
+					{site.domains.map((domain) => (
+						<p key={domain.hostname}>
+							{domain.hostname} {domain.primary ? '· Primary' : ''} · HTTP port{' '}
+							{observation?.http_port ?? 8080}
+						</p>
+					))}
+					<p className="text-sm mt-4">
+						Point DNS at the hosting server. Development .localhost names resolve
+						locally. HTTPS, redirects and DNS automation are planned for a later phase.
+					</p>
+				</Card>
+			)}
+			{tab === 'wordpress' && (
+				<div className="space-y-5">
+					<Card title="WordPress">
+						<p>Installed version: {String(wp?.version ?? 'Pending')}</p>
+						<p>
+							PHP {site.runtime.php.version} · {list('plugins').length} plugins ·{' '}
+							{list('themes').length} themes
+						</p>
+						<p>
+							Core updates:{' '}
+							{wp?.core_updates?.length
+								? wp.core_updates.join(', ')
+								: 'No available versions reported. Use Check core updates to refresh.'}
+						</p>
+						{site.observedState === 'running' && (
+							<a
+								className="underline"
+								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}/wp-admin/`}
+								target="_blank"
+								rel="noreferrer"
+							>
+								Open WordPress administration
+							</a>
+						)}
+
+						<div className="flex gap-3 mt-4">
+							{[
+								['info', 'Refresh WordPress'],
+								['core_check', 'Check core updates'],
+								['core_update', 'Update core (minor)'],
+							].map(([value, label]) => (
+								<Button
+									key={value}
+									disabled={
+										busy || !observation || (value === 'core_update' && !ack)
+									}
+									onClick={() =>
+										command.mutate({
+											command: 'wordpress',
+											wordpressCommand:
+												value as WebsiteCommand['wordpressCommand'],
+										})
+									}
+								>
+									{label}
+								</Button>
+							))}
+						</div>
+						<label className="block text-sm mt-4">
+							<input
+								type="checkbox"
+								checked={ack}
+								onChange={(e) => setAck(e.target.checked)}
+							/>{' '}
+							I understand updates have no automatic backup or rollback.
+						</label>
+					</Card>
+					{(['plugins', 'themes'] as const).map((kind) => (
+						<Card key={kind} title={kind === 'plugins' ? 'Plugins' : 'Themes'}>
+							{list(kind).length === 0 ? (
+								<p>No inventory available. Refresh WordPress after provisioning.</p>
+							) : (
+								list(kind).map((row) => (
+									<div
+										key={row.name}
+										className="flex flex-wrap justify-between gap-3 border-b py-3"
+									>
+										<span>
+											{row.name} · {row.version} · {row.status}{' '}
+											{row.update === 'available'
+												? `· Update ${row.update_version}`
+												: ''}
+										</span>
+										<div className="flex gap-2">
+											<Button
+												variant="outline"
+												disabled={busy}
+												onClick={() =>
+													command.mutate({
+														command: 'wordpress',
+														wordpressCommand:
+															kind === 'plugins'
+																? row.status === 'active'
+																	? 'plugin_deactivate'
+																	: 'plugin_activate'
+																: 'theme_activate',
+														slug: row.name,
+													})
+												}
+											>
+												{row.status === 'active' && kind === 'plugins'
+													? 'Deactivate'
+													: 'Activate'}
+											</Button>
+											<Button
+												variant="outline"
+												disabled={busy || !ack}
+												onClick={() =>
+													command.mutate({
+														command: 'wordpress',
+														wordpressCommand:
+															kind === 'plugins'
+																? 'plugin_update'
+																: 'theme_update',
+														slug: row.name,
+													})
+												}
+											>
+												Update
+											</Button>
+										</div>
+									</div>
+								))
+							)}
+							<Button
+								className="mt-4"
+								disabled={busy || !ack}
+								onClick={() =>
+									command.mutate({
+										command: 'wordpress',
+										wordpressCommand:
+											kind === 'plugins' ? 'plugins_update' : 'themes_update',
+									})
+								}
+							>
+								Update all {kind}
+							</Button>
+						</Card>
+					))}
+				</div>
+			)}
+			{tab === 'logs' &&
+				(observation?.container_id ? (
+					<DockerLogs serverId={site.serverId} id={observation.container_id} />
+				) : (
+					<Card>
+						<p>Container logs become available after runtime creation.</p>
+					</Card>
+				))}
+			{tab === 'settings' && (
+				<div className="mb-5">
+					<Card title="Runtime configuration">
+						<p className="text-sm mb-4">
+							Saving recreates the WordPress container and requires downtime. Files
+							and the database are retained. No automatic rollback or backup is
+							created.
+						</p>
+						<RuntimeFields
+							value={runtimeDraft ?? site.runtime}
+							onChange={setRuntimeDraft}
+						/>
+						<label className="block mt-4 text-sm">
+							<input
+								type="checkbox"
+								checked={ack}
+								onChange={(e) => setAck(e.target.checked)}
+							/>{' '}
+							I acknowledge downtime and the absence of an automatic recovery point.
+						</label>
+						<Button
+							className="mt-4"
+							disabled={
+								busy || !ack || !runtimeDraft || site.observedState === 'deleted'
+							}
+							onClick={() =>
+								command.mutate({
+									command: 'configure',
+									runtime: runtimeDraft ?? site.runtime,
+								})
+							}
+						>
+							Save and recreate runtime
+						</Button>
+					</Card>
+				</div>
+			)}
+			{tab === 'settings' && (
+				<Card title="Remove website">
+					<p>
+						The shared database server and router are preserved. Files and the website
+						database are retained by default.
+					</p>
+					<label className="block mt-4">
+						<input
+							type="checkbox"
+							checked={purgeData}
+							onChange={(e) => setPurgeData(e.target.checked)}
+						/>{' '}
+						Permanently delete website files
+					</label>
+					<label className="block">
+						<input
+							type="checkbox"
+							checked={purgeDatabase}
+							onChange={(e) => setPurgeDatabase(e.target.checked)}
+						/>{' '}
+						Permanently delete website database and user
+					</label>
+					{(purgeData || purgeDatabase) && (
+						<label className="block">
+							<input
+								type="checkbox"
+								checked={ack}
+								onChange={(e) => setAck(e.target.checked)}
+							/>{' '}
+							I understand this cannot be recovered automatically.
+						</label>
+					)}
+					<Field label={`Type ${site.name} to remove this website`}>
+						<input
+							className={inputClass}
+							value={confirmation}
+							onChange={(e) => setConfirmation(e.target.value)}
+						/>
+					</Field>
+					<Button
+						className="mt-4"
+						disabled={
+							busy ||
+							confirmation !== site.name ||
+							((purgeData || purgeDatabase) && !ack) ||
+							site.observedState === 'deleted'
+						}
+						onClick={() =>
+							command.mutate({ command: 'delete', purgeData, purgeDatabase })
+						}
+					>
+						Remove website
+					</Button>
+				</Card>
+			)}
+			{['overview', 'activity'].includes(tab) && (
+				<div className="mt-5">
+					<OperationPanel serverId={site.serverId} resourceId={id} />
+				</div>
+			)}
+		</>
+	);
+}

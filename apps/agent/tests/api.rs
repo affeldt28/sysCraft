@@ -109,3 +109,19 @@ async fn system_information_is_real_and_serializable() {
             .is_some_and(|value| (0.0..=100.0).contains(&value))
     );
 }
+
+#[tokio::test]
+async fn website_observation_requires_authentication_and_valid_ownership() {
+    let path = format!("/api/v1/websites/{}", uuid::Uuid::new_v4());
+    assert_eq!(request(&path, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        request(&path, Some(&"a".repeat(64))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request("/api/v1/websites/invalid", Some(&"a".repeat(64)))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+}

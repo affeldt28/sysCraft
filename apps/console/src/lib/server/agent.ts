@@ -25,7 +25,7 @@ export async function requestAgent(
 	if (
 		!(mutation
 			? path === '/api/v1/docker/operations'
-			: /^\/api\/v1\/(status|system\/(info|metrics|disks|services)|docker\/(?:images|volumes|networks)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
+			: /^\/api\/v1\/(websites(?:\/[a-f0-9-]{36})?|status|system\/(info|metrics|disks|services)|docker\/(?:images|volumes|networks)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
 					path,
 				))
 	)

@@ -1,13 +1,23 @@
 import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
-import { type WebsiteCreate, type WebsiteRuntime, websiteCreateSchema } from '@ferrix/api-contract';
-import { and, desc, eq } from 'drizzle-orm';
+import {
+	type WebsiteCommand,
+	type WebsiteCreate,
+	type WebsiteRuntime,
+	websiteCommandSchema,
+	websiteCreateSchema,
+	websiteObservationSchema,
+} from '@ferrix/api-contract';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { agentQuery } from './agent';
 import { database } from './db';
 import {
 	auditEvents,
 	dockerResources,
 	hostingInfrastructure,
 	operations,
+	servers,
 	websiteComponents,
 	websiteDomains,
 	websites,
@@ -58,14 +68,52 @@ export function publicWebsite(row: typeof websites.$inferSelect) {
 		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
 		lastDeploymentAt: row.lastDeploymentAt?.toISOString() ?? null,
-		observation: row.observation,
+		observation: websiteObservationSchema.safeParse(row.observation).data ?? null,
 	};
 }
 export async function listWebsites() {
-	return (await database().db.select().from(websites).orderBy(desc(websites.createdAt))).map(
-		publicWebsite,
+	const rows = await database()
+		.db.select({ site: websites, serverName: servers.name, endpointRef: servers.endpointRef })
+		.from(websites)
+		.innerJoin(servers, eq(servers.id, websites.serverId))
+		.orderBy(desc(websites.createdAt));
+	const states = new Map<string, z.infer<typeof websiteObservationSchema>>(),
+		unavailable = new Set<string>();
+	await Promise.allSettled(
+		[...new Set(rows.map((r) => r.endpointRef))].map(async (ref) => {
+			try {
+				const result = await agentQuery(
+					ref,
+					'/api/v1/websites',
+					z.object({
+						items: z
+							.array(
+								z.object({ id: z.uuid(), observation: websiteObservationSchema }),
+							)
+							.max(10000),
+					}),
+					crypto.randomUUID(),
+				);
+				for (const item of result.items) states.set(`${ref}:${item.id}`, item.observation);
+			} catch {
+				unavailable.add(ref);
+			}
+		}),
 	);
+	return rows.map(({ site, serverName, endpointRef }) => {
+		const observation = states.get(`${endpointRef}:${site.id}`);
+		return {
+			...publicWebsite(site),
+			serverName,
+			...(observation
+				? { observation, observedState: observation.status }
+				: unavailable.has(endpointRef)
+					? { observedState: 'unavailable' }
+					: {}),
+		};
+	});
 }
+
 export async function website(id: string) {
 	const [row] = await database().db.select().from(websites).where(eq(websites.id, id));
 	if (!row) throw new ControlError('not_found');
@@ -128,16 +176,14 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 				throw new ControlError('conflict');
 		}
 		const id = crypto.randomUUID();
-		await tx
-			.insert(dockerResources)
-			.values({
-				id,
-				serverId: host.id,
-				serverIdentity: identity,
-				projectId: id,
-				kind: 'website',
-				name: input.name,
-			});
+		await tx.insert(dockerResources).values({
+			id,
+			serverId: host.id,
+			serverIdentity: identity,
+			projectId: id,
+			kind: 'website',
+			name: input.name,
+		});
 		await tx
 			.insert(hostingInfrastructure)
 			.values({
@@ -180,27 +226,213 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 				}),
 			})
 			.returning();
-		await tx
-			.insert(websiteDomains)
-			.values(
-				hosts.map((hostname) => ({
-					hostname,
-					websiteId: id,
-					primary: hostname === input.hostname,
-				})),
-			);
-		await tx
-			.insert(auditEvents)
-			.values({
-				id: crypto.randomUUID(),
-				actor,
-				action: 'website.reserve',
-				resourceType: 'website',
-				resourceId: id,
-				result: 'Pending',
-				metadata: { serverId: host.id },
-			});
+		await tx.insert(websiteDomains).values(
+			hosts.map((hostname) => ({
+				hostname,
+				websiteId: id,
+				primary: hostname === input.hostname,
+			})),
+		);
+		const [infra] = await tx
+			.select()
+			.from(hostingInfrastructure)
+			.where(eq(hostingInfrastructure.serverId, host.id));
+		if (!infra) throw new ControlError('internal_error');
+		const operationId = crypto.randomUUID();
+		await tx.insert(operations).values({
+			id: operationId,
+			type: 'website_deploy',
+			resourceType: 'website',
+			resourceId: id,
+			serverId: host.id,
+			requestedBy: actor,
+			idempotencyKey: input.idempotencyKey,
+			fingerprint: fingerprint({ id, command: 'deploy' }),
+			payload: seal(websiteBody(row!, identity, hosts, infra, operationId, 'deploy')),
+		});
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'website.reserve',
+			resourceType: 'website',
+			resourceId: id,
+			result: 'Pending',
+			metadata: { serverId: host.id },
+		});
 		return row!;
 	});
+	ensureWorker();
 	return publicWebsite(created);
+}
+
+function websiteBody(
+	row: typeof websites.$inferSelect,
+	identity: string,
+	hostnames: string[],
+	infra: typeof hostingInfrastructure.$inferSelect,
+	operationId: string,
+	command: string,
+	options?: WebsiteCommand,
+) {
+	return {
+		id: operationId,
+		resource_id: row.id,
+		project_id: row.id,
+		server_identity: identity,
+		docker_id: null,
+		request: {
+			action: 'website_operation',
+			spec: {
+				server_id: row.serverId,
+				title: row.title,
+				hostnames,
+				runtime: options?.runtime ?? row.runtime,
+				secrets: decodeWebsiteSecrets(row.encryptedSecrets),
+				database_root_password: (
+					unseal(infra.encryptedSecrets) as { database_password: string }
+				).database_password,
+				command,
+				wordpress_command: options?.wordpressCommand ?? null,
+				slug: options?.slug ?? null,
+				purge_data: options?.purgeData ?? false,
+				purge_database: options?.purgeDatabase ?? false,
+				acknowledge_no_backup: options?.acknowledgeNoBackup ?? false,
+			},
+		},
+	};
+}
+
+async function enqueueWebsite(
+	id: string,
+	command: string,
+	key: string,
+	actor: string,
+	options?: WebsiteCommand,
+) {
+	const row = await website(id),
+		host = await server(row.serverId),
+		identity = enrollments(process.env)[host.endpointRef]?.identity;
+	if (!identity) throw new ControlError('agent_unavailable');
+	const input = { id, command, options },
+		hash = fingerprint(input);
+	const result = await database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		const [duplicate] = await tx
+			.select()
+			.from(operations)
+			.where(eq(operations.idempotencyKey, key));
+		if (duplicate) {
+			if (duplicate.fingerprint !== hash || duplicate.requestedBy !== actor)
+				throw new ControlError('validation_error');
+			return duplicate;
+		}
+		const [busy] = await tx
+			.select()
+			.from(operations)
+			.where(
+				and(
+					eq(operations.resourceId, id),
+					sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention} = true)`,
+				),
+			);
+		if (busy) {
+			if (command !== 'deploy' || ['Pending', 'Running'].includes(busy.status))
+				throw new ControlError('conflict');
+			await tx
+				.update(operations)
+				.set({ manualIntervention: false, payload: null })
+				.where(eq(operations.id, busy.id));
+		}
+		const [infra] = await tx
+			.select()
+			.from(hostingInfrastructure)
+			.where(eq(hostingInfrastructure.serverId, row.serverId));
+		if (!infra) throw new ControlError('internal_error');
+		const domains = await tx
+			.select()
+			.from(websiteDomains)
+			.where(eq(websiteDomains.websiteId, id));
+		const operationId = crypto.randomUUID();
+		const body = websiteBody(
+			row,
+			identity,
+			[row.primaryDomain, ...domains.filter((d) => !d.primary).map((d) => d.hostname)],
+			infra,
+			operationId,
+			command,
+			options,
+		);
+		const [operation] = await tx
+			.insert(operations)
+			.values({
+				id: operationId,
+				type: `website_${command}`,
+				resourceType: 'website',
+				resourceId: id,
+				serverId: row.serverId,
+				requestedBy: actor,
+				idempotencyKey: key,
+				fingerprint: hash,
+				payload: seal(body),
+			})
+			.returning();
+		await tx
+			.update(websites)
+			.set({
+				provisioningStatus: 'Pending',
+				updatedAt: new Date(),
+				...(command === 'configure' && options?.runtime
+					? { runtime: options.runtime }
+					: {}),
+				...(command === 'stop'
+					? { desiredState: 'stopped' }
+					: ['deploy', 'start', 'restart'].includes(command)
+						? { desiredState: 'running' }
+						: command === 'delete'
+							? { desiredState: 'deleted' }
+							: {}),
+			})
+			.where(eq(websites.id, id));
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: `website.${command}`,
+			resourceType: 'website',
+			resourceId: id,
+			result: 'Pending',
+			metadata: { operationId, serverId: row.serverId },
+		});
+		return operation!;
+	});
+	ensureWorker();
+	return publicOperation(result);
+}
+export async function commandWebsite(value: WebsiteCommand, actor: string) {
+	const input = websiteCommandSchema.parse(value);
+	return enqueueWebsite(
+		input.id,
+		input.command === 'retry' ? 'deploy' : input.command,
+		input.idempotencyKey,
+		actor,
+		input,
+	);
+}
+export async function refreshWebsite(id: string, requestId: string) {
+	const row = await website(id),
+		host = await server(row.serverId);
+	try {
+		const observation = await (await import('./agent')).agentQuery(
+			host.endpointRef,
+			`/api/v1/websites/${id}`,
+			websiteObservationSchema,
+			requestId,
+		);
+		await database()
+			.db.update(websites)
+			.set({ observation, observedState: observation.status, updatedAt: new Date() })
+			.where(eq(websites.id, id));
+	} catch (error) {
+		if (!(error instanceof ControlError) || error.code !== 'not_found') throw error;
+	}
+	return websiteDetails(id);
 }

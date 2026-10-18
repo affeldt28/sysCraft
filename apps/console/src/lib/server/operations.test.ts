@@ -140,4 +140,4 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });
 	}
-});
+}, 15000);

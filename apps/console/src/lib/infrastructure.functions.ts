@@ -1,12 +1,15 @@
 import { operationInputSchema } from '@ferrix/api-contract';
-import { createServerFn } from '@tanstack/react-start';
+import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
 const id = z.uuid();
 const containerInput = z
 	.object({ serverId: id, id: z.string().regex(/^[a-fA-F0-9]{12,64}$/) })
 	.strict();
-async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
+export const run = createServerOnlyFn(async function run<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
 	const { requireAdmin } = await import('./server/authorization');
 	const { failure, statuses } = await import('./server/errors');
 	const { setResponseHeader, setResponseStatus } = await import('@tanstack/react-start/server');
@@ -41,7 +44,7 @@ async function run<T>(operation: string, fn: (actor: string, requestId: string) 
 		);
 		return { data: null, ...result };
 	}
-}
+});
 export const getInfrastructure = createServerFn({ method: 'GET' }).handler(() =>
 	run('infrastructure.overview', async (_, requestId) =>
 		(await import('./server/infrastructure')).overview(requestId),

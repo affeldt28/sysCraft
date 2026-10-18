@@ -143,6 +143,7 @@ export const receiptSchema = z.object({
 	digest: z.string().nullable(),
 	manual_intervention: z.boolean(),
 	fingerprint: z.string(),
+	result: z.unknown().optional(),
 });
 export type DockerAction = z.infer<typeof actionSchema>;
 export type OperationInput = z.infer<typeof operationInputSchema>;

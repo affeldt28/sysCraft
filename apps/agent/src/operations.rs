@@ -44,7 +44,9 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    WebsiteOperation { spec: Box<crate::hosting::WebsiteSpec> },
+    WebsiteOperation {
+        spec: Box<crate::hosting::WebsiteSpec>,
+    },
     ContainerCreate {
         config: Box<ContainerConfig>,
     },

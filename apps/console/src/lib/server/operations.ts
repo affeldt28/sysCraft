@@ -1,19 +1,39 @@
 import '@tanstack/react-start/server-only';
+import { createHash } from 'node:crypto';
 import {
 	agentIdentitySchema,
 	type OperationInput,
 	operationInputSchema,
 	receiptSchema,
+	websiteObservationSchema,
 } from '@ferrix/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { agentQuery, requestAgent } from './agent';
 import { database, initializeDatabase } from './db';
-import { auditEvents, dockerResources, operations, servers, user } from './db/schema';
+import {
+	auditEvents,
+	dockerResources,
+	operations,
+	servers,
+	user,
+	websiteComponents,
+	websites,
+} from './db/schema';
 import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
 
+function componentId(id: string, role: string) {
+	const bytes = createHash('sha256')
+		.update(`ferrix-hosting-v1/${id}/${role}`)
+		.digest()
+		.subarray(0, 16);
+	bytes[6] = (bytes[6]! & 15) | 128;
+	bytes[8] = (bytes[8]! & 63) | 128;
+	const hex = bytes.toString('hex');
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 export const publicOperation = (row: typeof operations.$inferSelect) => ({
 	id: row.id,
 	type: row.type,
@@ -23,6 +43,14 @@ export const publicOperation = (row: typeof operations.$inferSelect) => ({
 	requestedBy: row.requestedBy,
 	status: row.status,
 	progress: row.progress,
+	failedStep:
+		typeof row.result?.failed_step === 'string' ? row.result.failed_step.slice(0, 100) : null,
+	steps: Array.isArray(row.result?.steps)
+		? row.result.steps
+				.filter((v): v is string => typeof v === 'string')
+				.map((v) => v.slice(0, 100))
+				.slice(0, 32)
+		: [],
 	errorCode: row.errorCode,
 	safeMessage: row.safeMessage,
 	manualIntervention: row.manualIntervention,
@@ -295,6 +323,17 @@ export async function tick() {
 					.update(operations)
 					.set({
 						status: receipt.status,
+						...(row.resourceType === 'website' &&
+						receipt.result &&
+						typeof receipt.result === 'object'
+							? {
+									result: {
+										steps: (receipt.result as { steps?: unknown }).steps,
+										failed_step: (receipt.result as { failed_step?: unknown })
+											.failed_step,
+									},
+								}
+							: {}),
 						progress: receipt.progress,
 						attempts: 0,
 						errorCode: receipt.code,
@@ -313,6 +352,69 @@ export async function tick() {
 							: {}),
 					})
 					.where(eq(operations.id, row.id));
+				if (row.resourceType === 'website') {
+					const observation = websiteObservationSchema.safeParse(receipt.result);
+					if (observation.success) {
+						for (const [role, kind, dockerId] of [
+							['runtime', 'container', observation.data.container_id],
+							['files', 'volume', observation.data.volume_id],
+							['network', 'network', observation.data.network_id],
+							['database', 'database', observation.data.database_name],
+						] as const) {
+							if (!dockerId) continue;
+							await tx
+								.insert(websiteComponents)
+								.values({
+									id: `${row.resourceId}:${role}`,
+									resourceId: componentId(
+										row.resourceId,
+										role === 'runtime' ? 'wordpress' : role,
+									),
+									websiteId: row.resourceId,
+									role,
+									kind,
+									dockerId,
+									retained:
+										role === 'files'
+											? observation.data.retained_data
+											: role === 'database'
+												? observation.data.retained_database
+												: false,
+								})
+								.onConflictDoUpdate({
+									target: websiteComponents.id,
+									set: {
+										dockerId,
+										retained:
+											role === 'files'
+												? observation.data.retained_data
+												: role === 'database'
+													? observation.data.retained_database
+													: false,
+									},
+								});
+						}
+					}
+
+					await tx
+						.update(websites)
+						.set({
+							provisioningStatus: receipt.status,
+							updatedAt: new Date(),
+							...(observation.success
+								? {
+										observation: observation.data,
+										observedState: observation.data.status,
+										runtime: observation.data.runtime,
+										...(receipt.status === 'Succeeded' &&
+										row.type === 'website_deploy'
+											? { lastDeploymentAt: new Date() }
+											: {}),
+									}
+								: {}),
+						})
+						.where(eq(websites.id, row.resourceId));
+				}
 				if (
 					receipt.status === 'Failed' &&
 					!receipt.manual_intervention &&
@@ -420,6 +522,11 @@ export async function cancelOperation(id: string, actor: string) {
 			.update(operations)
 			.set({ status: 'Cancelled', completedAt: new Date(), payload: null })
 			.where(eq(operations.id, id));
+		if (row.resourceType === 'website')
+			await tx
+				.update(websites)
+				.set({ provisioningStatus: 'Cancelled', updatedAt: new Date() })
+				.where(eq(websites.id, row.resourceId));
 		if (
 			['container_create', 'volume_create', 'network_create', 'image_pull'].includes(row.type)
 		)

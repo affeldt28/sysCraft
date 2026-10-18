@@ -155,6 +155,7 @@ export const operations = pgTable(
 		progress: integer('progress').notNull().default(0),
 		errorCode: text('error_code'),
 		safeMessage: text('safe_message'),
+		result: jsonb('result').$type<Record<string, unknown>>(),
 		manualIntervention: boolean('manual_intervention').notNull().default(false),
 		idempotencyKey: text('idempotency_key').notNull().unique(),
 		fingerprint: text('fingerprint').notNull(),

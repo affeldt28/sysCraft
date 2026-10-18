@@ -18,7 +18,7 @@ pub(crate) fn tags(op: &Operation) -> BTreeMap<String, String> {
         ("io.ferrix.project-id".into(), op.project_id.clone()),
     ])
 }
-async pub(crate) fn persist_owned(
+pub(crate) async fn persist_owned(
     store: &Store,
     op: &Operation,
     kind: &str,
@@ -45,7 +45,7 @@ async pub(crate) fn persist_owned(
     store.save(&journal).await?;
     Ok(owned)
 }
-async pub(crate) fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, ApiError> {
+pub(crate) async fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, ApiError> {
     let journal = store.journal.lock().await;
     let owned = journal.resources.get(id).ok_or(ApiError::Forbidden)?;
     if owned.kind != kind || owned.server_identity != store.identity {
@@ -53,7 +53,11 @@ async pub(crate) fn own(store: &Store, id: &str, kind: &str) -> Result<Owned, Ap
     }
     Ok(owned.clone())
 }
-async pub(crate) fn verify(docker: &Docker, owned: &Owned, store: &Store) -> Result<Value, ApiError> {
+pub(crate) async fn verify(
+    docker: &Docker,
+    owned: &Owned,
+    store: &Store,
+) -> Result<Value, ApiError> {
     let value = match owned.kind.as_str() {
         "container" => serde_json::to_value(
             docker
@@ -134,7 +138,7 @@ fn registry_matches(reference: &str, address: &str) -> bool {
     };
     !configured.is_empty() && !configured.contains('/') && registry.eq_ignore_ascii_case(configured)
 }
-async pub(crate) fn pull(
+pub(crate) async fn pull(
     docker: &Docker,
     reference: &str,
     credential_ref: &Option<String>,
@@ -228,10 +232,16 @@ pub fn container_body(
     value
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
-    if let Action::WebsiteOperation { spec } = &op.request { return crate::hosting::execute(store, op, spec).await; }
+    if let Action::WebsiteOperation { spec } = &op.request {
+        return crate::hosting::execute(store, op, spec).await;
+    }
     execute_internal(store, op, false).await
 }
-pub(crate) async fn execute_internal(store: &Store, op: &Operation, hosting: bool) -> Result<(), ApiError> {
+pub(crate) async fn execute_internal(
+    store: &Store,
+    op: &Operation,
+    hosting: bool,
+) -> Result<(), ApiError> {
     let socket =
         std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
@@ -299,12 +309,30 @@ pub(crate) async fn execute_internal(store: &Store, op: &Operation, hosting: boo
                         name: Some(config.name.clone()),
                         ..Default::default()
                     }),
-                    model({ let mut body = container_body(config, &image.0, labels, mounts, networks);
+                    model({
+                        let mut body = container_body(config, &image.0, labels, mounts, networks);
                         if hosting {
-                            body["HostConfig"]["CapAdd"] = json!(["CHOWN","DAC_OVERRIDE","FOWNER","SETUID","SETGID","NET_BIND_SERVICE"]);
-                            if let Some(mounts) = body["HostConfig"]["Mounts"].as_array_mut() { for mount in mounts { mount["VolumeOptions"]["NoCopy"] = json!(false); } }
+                            body["HostConfig"]["CapAdd"] = json!([
+                                "CHOWN",
+                                "DAC_OVERRIDE",
+                                "FOWNER",
+                                "SETUID",
+                                "SETGID",
+                                "NET_BIND_SERVICE"
+                            ]);
+                            if config.image.starts_with("wordpress:cli-") {
+                                body["User"] = json!("33:33");
+                                body["HostConfig"]["CapAdd"] = json!([]);
+                            }
+
+                            if let Some(mounts) = body["HostConfig"]["Mounts"].as_array_mut() {
+                                for mount in mounts {
+                                    mount["VolumeOptions"]["NoCopy"] = json!(false);
+                                }
+                            }
                         }
-                        body })?,
+                        body
+                    })?,
                 )
                 .await
                 .map_err(docker_error)?;
@@ -316,7 +344,9 @@ pub(crate) async fn execute_internal(store: &Store, op: &Operation, hosting: boo
                 image.1.or(Some(image.0)),
             )
             .await?;
-            if hosting { return Ok(()); }
+            if hosting {
+                return Ok(());
+            }
             docker
                 .start_container(&result.id, None::<StartContainerOptions>)
                 .await
@@ -681,6 +711,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         .operations
         .values()
         .any(|r| r.resource_id == op.resource_id && r.manual_intervention)
+        && !matches!(&op.request,Action::WebsiteOperation {spec} if spec.command == "deploy")
     {
         return Err(ApiError::Conflict);
     }
@@ -702,8 +733,29 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
     tokio::spawn(async move {
         let result =
             tokio::time::timeout(std::time::Duration::from_secs(540), execute(&store, &op)).await;
+        let diagnostics = if matches!(&op.request, Action::WebsiteOperation { .. })
+            && !matches!(&result, Ok(Ok(())))
+        {
+            Some(crate::hosting::diagnostics(&store, &op.resource_id).await)
+        } else {
+            None
+        };
         let mut journal = store.journal.lock().await;
+        if matches!(&op.request,Action::WebsiteOperation {spec} if spec.command=="deploy")
+            && matches!(&result, Ok(Ok(())))
+        {
+            for previous in journal
+                .operations
+                .values_mut()
+                .filter(|r| r.resource_id == op.resource_id && r.id != op.id)
+            {
+                previous.manual_intervention = false;
+            }
+        }
         if let Some(receipt) = journal.operations.get_mut(&op.id) {
+            if let Some(diagnostics) = diagnostics {
+                receipt.result = Some(diagnostics);
+            }
             match result {
                 Ok(Ok(())) => {
                     receipt.status = "Succeeded".into();
@@ -748,6 +800,9 @@ async fn reconcile(
     op: &Operation,
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
+    if matches!(op.request, Action::WebsiteOperation { .. }) {
+        return Ok(receipt);
+    }
     let docker = crate::docker::connect()?;
     let owned = store
         .journal

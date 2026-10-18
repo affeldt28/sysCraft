@@ -1,0 +1,52 @@
+# WordPress hosting
+
+Ferrix hosts WordPress through its existing signed Rust-agent operations. The console reserves a website and its hostnames, stores encrypted credentials, then queues a `website_operation` in `infrastructure_operations`. The agent records steps and component ownership in the existing durable journal. The console polls receipts and reads actual website state; submitting a job does not mean it succeeded.
+
+## Runtime and services
+
+The initial runtime uses the official WordPress 7.1.3 Apache image with PHP 8.3 or 8.4. Apache provides the PHP execution and HTTP layer in one container. This is simpler to operate initially than PHP-FPM plus a separate Nginx container, at the cost of coupling their lifecycle. Traefik only proxies HTTP; PHP-FPM is never published.
+
+Each selected server gets a managed MariaDB 11.8 container with persistent storage and a Traefik 3.6 HTTP router. Every website gets a private Docker bridge, persistent WordPress files volume, restricted database/user, application container, and unprivileged official WP-CLI helper. Shared services join the website's bridge; application containers do not share a common application network. Database ports are not published. WordPress updates require internet access; this is not an outbound network sandbox or a multi-tenant security boundary.
+
+Only controlled official image references are accepted. Images are resolved to local content IDs before container creation; the ownership journal records their digests. Existing externally created containers, databases or volumes are not adopted. A pre-existing matching name without a matching persisted ownership record stops provisioning.
+
+HTTP is development-only in this phase. The agent's `FERRIX_HOSTING_HTTP_PORT` defaults to **8080**. Use `http://mysite.localhost:8080` on a local Docker host, or point a real hostname at the selected server. The console machine's `.localhost` resolves to the console machine, so it cannot address a remote agent. DNS changes, certificates, HTTPS, redirects and public production exposure belong to Phase 6. Keep the development port behind a trusted network.
+
+## Persistent model and API
+
+Migration `0002` adds `websites`, `website_domains`, `website_components`, and `hosting_infrastructure`. Migration `0003` adds structured operation results. Website records hold desired state, observed state, runtime configuration, creator, timestamps and deployment state. Domains are globally reserved to avoid duplicate routes. Component records associate the logical website with managed container, volume, network and database identifiers.
+
+The existing authenticated `POST /api/v1/docker/operations` accepts a narrowly typed `website_operation` capability from the console. It is deliberately excluded from the public generic Docker action contract. `GET /api/v1/websites/{uuid}` reports observed state, health, drift, completed steps, retained data and structured WordPress inventory. Both use the existing private transport and enrollment identity checks. There is no arbitrary SQL, shell, Docker configuration or WP-CLI endpoint.
+
+## Lifecycle and recovery
+
+A deterministic identifier names each component. Provisioning verifies existing journal-backed components, reserves database provenance before DDL, creates the application account with privileges only on that website's database, configures declarative PHP settings, installs WordPress, and verifies HTTP through Traefik. Steps and safe failure diagnostics are persisted. Retrying a failed deployment checks existing resources instead of creating duplicates. Ambiguous creation without a durable component record requires operator inspection; matching labels alone do not authorize adoption.
+
+PHP configuration, CPU/memory limits, restart policy and PHP version changes explicitly recreate the application container using the same verified files volume. The new image is pulled before stopping the old container. Expect downtime. A failed replacement retains storage and database; no automatic rollback or recovery point is promised. Inspect failed operations and retry deployment after correcting the cause.
+
+Start/stop/restart target the application, not shared MariaDB or Traefik. Default deletion removes application/helper containers and the hostname route while retaining files, database and the private network. Purging files or the website database requires explicit confirmation and acknowledgement that no automatic recovery point exists. The shared database service, its storage and the router are never removed with a website. Retained resources intentionally remain visible for later operator recovery; full retention and database administration belongs to later phases.
+
+Reconciliation reports running/stopped/missing/unhealthy states and changes in resource limits, PHP version, restart policy or storage association. It does not silently repair external changes. Docker health and desired process state are separate from successful installation.
+
+## WordPress operations and secrets
+
+WP-CLI supports installation, version/inventory reads, core update checks and minor updates, database schema updates, plugin activation/deactivation/updates, and theme activation/updates. Plugin/theme slugs and every operation are allowlisted. The helper runs as UID/GID 33 to match the Apache files volume, drops all capabilities, has resource limits, and mounts only that site's files. The database administration command uses generated identifiers and fixed SQL; credentials go through the exec environment, not argv. The WordPress administrator password is supplied through stdin. Raw command output and credentials are not stored in operation messages.
+
+Database administration credentials, per-site database passwords, installation passwords and WordPress salts are encrypted with the existing AES-256-GCM mechanism derived from **BETTER_AUTH_SECRET**. Preserve that secret securely along with database backups. Losing or changing it without re-encrypting records makes stored credentials unreadable. Encryption at rest does not protect against a compromised privileged host; Docker administrators can inspect container environments. The agent journal contains identifiers, safe metadata, hashes and completed steps, never those credentials. Do not enable Docker/SQL request-body logging.
+
+WordPress dashboard file editing is disabled. PHP logs errors to stderr and suppresses browser error display. Updates alter persistent application data and require acknowledgement that this phase has no automated backup or rollback system.
+
+## Isolated tests
+
+`ops/testing/docker-integration.sh` requires `CI=true` and creates a dedicated nested Docker Engine. Only loopback test endpoints are published. A local Unix bridge makes it work on Linux and Docker Desktop. The harness refuses a daemon lacking the dedicated integration label or with pre-existing containers. Its trap removes only its own nested daemon and bridge. It never forwards requests to the host's Docker socket.
+
+The real-engine tests cover Docker operations followed by WordPress/MariaDB installation, routed HTTP, plugin management, stop/start, runtime recreation with stable storage, and default retention on deletion. Browser hosting tests additionally require `FERRIX_TEST_BROWSER_HOSTING=1` and an isolated loopback database named `ferrix_hosting_e2e` in `FERRIX_TEST_DATABASE_URL`. They run through the same disposable Docker harness. The monitoring browser suite continues to use its independent simulator and `ferrix_e2e` database. Simulated tests do not establish real WordPress compatibility.
+
+## References
+
+- [Official WordPress image](https://hub.docker.com/_/wordpress)
+- [Official WP-CLI image Dockerfile](https://github.com/docker-library/wordpress/blob/master/cli/php8.4/alpine/Dockerfile)
+- [WP-CLI installation command](https://developer.wordpress.org/cli/commands/core/install/)
+- [WP-CLI prompting and configuration](https://make.wordpress.org/cli/handbook/references/config/)
+- [Traefik file routing provider](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/file/)
+- [MariaDB database privileges](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)

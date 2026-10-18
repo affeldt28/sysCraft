@@ -74,7 +74,19 @@ export function OperationPanel({
 								{op.actorName ?? op.requestedBy} · Server{' '}
 								{op.serverName ?? op.serverId}
 							</p>
+							{op.failedStep && (
+								<p role="alert">
+									Failed step: {op.failedStep.replaceAll('_', ' ')}
+								</p>
+							)}
 							{op.safeMessage && <p role="alert">{op.safeMessage}</p>}
+							{op.steps?.length > 0 && (
+								<ul className="text-xs mt-2">
+									{op.steps.map((step) => (
+										<li key={step}>Completed: {step.replaceAll('_', ' ')}</li>
+									))}
+								</ul>
+							)}
 							{op.status === 'Pending' && (
 								<Button
 									variant="outline"

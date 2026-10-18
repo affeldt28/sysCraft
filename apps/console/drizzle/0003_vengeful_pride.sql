@@ -1,0 +1,1 @@
+ALTER TABLE "infrastructure_operations" ADD COLUMN "result" jsonb;

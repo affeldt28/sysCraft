@@ -42,6 +42,7 @@ import {
 	OperationPanel,
 	useOwnership,
 } from './docker-management';
+import { CreateHostedWebsite, HostedWebsite, HostedWebsites } from './website-hosting';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
@@ -148,6 +149,14 @@ export function LivePages({ children }: { children: ReactNode }) {
 			<LiveContainerPage encoded={parts[1]} tab={parts[2] ?? 'overview'} />
 		) : (
 			<ManagedContainerList />
+		);
+	if (parts[0] === 'websites')
+		return parts[1] === 'new' ? (
+			<CreateHostedWebsite />
+		) : parts[1] ? (
+			<HostedWebsite id={parts[1]} tab={parts[2] ?? 'overview'} />
+		) : (
+			<HostedWebsites />
 		);
 	if (parts[0] === 'activity') return <LiveAudit />;
 	if (parts[0] === 'settings') return <LiveSettings />;

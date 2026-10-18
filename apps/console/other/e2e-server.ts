@@ -9,7 +9,7 @@ const connection = process.env.FERRIX_TEST_DATABASE_URL;
 if (
 	!connection ||
 	!['127.0.0.1', 'localhost'].includes(new URL(connection).hostname) ||
-	new URL(connection).pathname !== '/ferrix_e2e'
+	!['/ferrix_e2e', '/ferrix_hosting_e2e'].includes(new URL(connection).pathname)
 )
 	throw new Error('Use a dedicated loopback ferrix_e2e database in FERRIX_TEST_DATABASE_URL');
 const directory = await mkdtemp(join(tmpdir(), 'ferrix-e2e-'));
@@ -28,7 +28,10 @@ const env = {
 	FERRIX_AGENT_TOKEN: randomBytes(32).toString('hex'),
 	FERRIX_AGENT_ID: 'e2e-agent',
 	FERRIX_AGENT_SOCKET: join(directory, 'agent.sock'),
-	FERRIX_DOCKER_SOCKET: join(directory, 'docker.sock'),
+	FERRIX_DOCKER_SOCKET:
+		process.env.FERRIX_TEST_BROWSER_HOSTING === '1'
+			? process.env.FERRIX_TEST_DOCKER_SOCKET!
+			: join(directory, 'docker.sock'),
 	FERRIX_ADMIN_EMAIL: 'e2e@example.test',
 	FERRIX_ADMIN_NAME: 'E2E administrator',
 };
@@ -60,11 +63,19 @@ await run('cargo', [
 	'ferrix-agent',
 	'--locked',
 ]);
+const hosting = process.env.FERRIX_TEST_BROWSER_HOSTING === '1';
+if (
+	hosting &&
+	(!env.FERRIX_DOCKER_SOCKET?.startsWith('/tmp/ferrix-docker-test.') ||
+		new URL(connection).pathname !== '/ferrix_hosting_e2e')
+)
+	throw Error('Hosting browser tests require their dedicated test database and Docker socket');
 const fixture = mutationFixture().server;
-await new Promise<void>((resolve, reject) => {
-	fixture.once('error', reject);
-	fixture.listen(env.FERRIX_DOCKER_SOCKET, resolve);
-});
+if (!hosting)
+	await new Promise<void>((resolve, reject) => {
+		fixture.once('error', reject);
+		fixture.listen(env.FERRIX_DOCKER_SOCKET, resolve);
+	});
 const agent = spawn(`${root}/target/debug/ferrix-agent`, [], { env, stdio: 'ignore' });
 if (process.env.FERRIX_TEST_AGENT_PID_FILE)
 	await writeFile(process.env.FERRIX_TEST_AGENT_PID_FILE, String(agent.pid), { mode: 0o600 });
