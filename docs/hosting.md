@@ -20,7 +20,7 @@ The existing authenticated `POST /api/v1/docker/operations` accepts a narrowly t
 
 ## Lifecycle and recovery
 
-A deterministic identifier names each component. Provisioning verifies existing journal-backed components, reserves database provenance before DDL, creates the application account with privileges only on that website's database, configures declarative PHP settings, installs WordPress, and verifies HTTP through Traefik. Steps and safe failure diagnostics are persisted. Retrying a failed deployment checks existing resources instead of creating duplicates. Ambiguous creation without a durable component record requires operator inspection; matching labels alone do not authorize adoption.
+A deterministic identifier names each component. Provisioning verifies existing journal-backed components, reserves database provenance before DDL, creates the application account with privileges only on that website's database, configures declarative PHP settings, installs WordPress privately, then publishes the hostname route and verifies HTTP through Traefik. The uninstalled WordPress setup screen is not routed publicly. Steps and safe failure diagnostics are persisted. Retrying a failed deployment checks existing resources instead of creating duplicates. Ambiguous creation without a durable component record requires operator inspection; matching labels alone do not authorize adoption.
 
 PHP configuration, CPU/memory limits, restart policy and PHP version changes explicitly recreate the application container using the same verified files volume. The new image is pulled before stopping the old container. Expect downtime. A failed replacement retains storage and database; no automatic rollback or recovery point is promised. Inspect failed operations and retry deployment after correcting the cause.
 
@@ -50,3 +50,46 @@ The real-engine tests cover Docker operations followed by WordPress/MariaDB inst
 - [WP-CLI prompting and configuration](https://make.wordpress.org/cli/handbook/references/config/)
 - [Traefik file routing provider](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/file/)
 - [MariaDB database privileges](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)
+
+## Console workflow
+
+The live Websites section provides search, status filtering, sorting, pagination,
+resource usage, server association and lifecycle actions. The creation wizard
+covers the supported type, server, hostname, WordPress administrator, language,
+PHP settings, resource limits and review; the details page displays the real
+persisted deployment operation. Overview, domains, WordPress, logs, activity and
+settings use real services. Unsupported website types remain unavailable.
+
+WordPress controls display installed core, plugins, themes and available updates.
+Settings explicitly acknowledge downtime and the absence of an automatic recovery
+point before recreating a runtime. A stopped website remains stopped after a
+configuration change. The delete form requires the website name and defaults to
+retaining data. Unavailable agent observations are labeled stale; a process being
+running does not imply that provisioning or application health has succeeded.
+
+Website jobs waiting behind another agent operation keep their original operation
+ID and encrypted payload. A busy agent does not consume the short transport retry
+budget; the existing overall operation deadline still bounds waiting and execution.
+
+## Phase 5 verification
+
+- Repository lint (Biome, rustfmt and Clippy), type checks and production build pass.
+- The normal test command passes 54 console tests and 27 Rust tests.
+- Real nested-Engine integration passes: WordPress/MariaDB installation, routed
+  HTTP, core update checks, plugin activation/deactivation/update, lifecycle,
+  declarative PHP configuration, stopped-state preservation and data retention.
+- A deployment interrupted by an agent restart resumes using the same managed
+  components. A second website receives different database credentials; a query
+  against the first website's database is denied.
+- The real browser workflow passes: creation wizard, deployment, plugin activation,
+  runtime configuration, stop/start and deletion with retained data.
+- The existing monitoring/Docker browser regression workflow also passes.
+- Linux-target compilation is checked separately from the macOS development build.
+
+## Remaining Phase 6 work
+
+Full domain editing and validation, public DNS integration, certificate issuance
+and renewal, HTTPS listeners and HTTP-to-HTTPS policy remain for Phase 6. This
+phase's HTTP development router must not be mistaken for a production certificate
+setup. Standalone database management and backups remain in their respective later
+phases; no automatic rollback, staging, migration or disaster recovery is included.

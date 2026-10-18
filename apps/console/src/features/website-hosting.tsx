@@ -681,7 +681,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						{observation?.drift.length ? (
 							<p role="alert">Drift: {observation.drift.join(', ')}</p>
 						) : null}
-						{site.observedState === 'running' && (
+						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
 								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}`}
 								target="_blank"
@@ -735,7 +735,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								? wp.core_updates.join(', ')
 								: 'No available versions reported. Use Check core updates to refresh.'}
 						</p>
-						{site.observedState === 'running' && (
+						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
 								className="underline"
 								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}/wp-admin/`}

@@ -123,6 +123,25 @@ export const websiteCommandSchema = z
 				code: 'custom',
 				message: 'Acknowledge that no automatic recovery point exists.',
 			});
+		if (value.runtime && value.command !== 'configure')
+			ctx.addIssue({
+				code: 'custom',
+				message: 'Runtime settings require a configuration operation',
+			});
+		if (
+			value.slug &&
+			![
+				'plugin_activate',
+				'plugin_deactivate',
+				'plugin_update',
+				'theme_activate',
+				'theme_update',
+			].includes(value.wordpressCommand ?? '')
+		)
+			ctx.addIssue({
+				code: 'custom',
+				message: 'This command does not accept a plugin or theme identifier',
+			});
 		if (value.command === 'configure' && !value.runtime)
 			ctx.addIssue({ code: 'custom', message: 'Runtime configuration is required' });
 	});

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
-const transport = vi.hoisted(() => ({ hold: true }));
+const transport = vi.hoisted(() => ({ hold: true, busy: false, sentIds: [] as string[] }));
 vi.mock('./agent', () => ({
 	agentQuery: async () => ({ identity: 'test-host' }),
 	requestAgent: async (
@@ -15,13 +15,15 @@ vi.mock('./agent', () => ({
 		mutation: { body: string },
 	) => {
 		const body = JSON.parse(mutation.body);
+		transport.sentIds.push(body.id);
+		if (transport.busy) throw new (await import('./errors')).ControlError('conflict');
 		return {
 			id: body.id,
 			resource_id: body.resource_id,
 			status: transport.hold ? 'Running' : 'Succeeded',
 			progress: transport.hold ? 25 : 100,
 			code: null,
-			docker_id: 'a'.repeat(64),
+			docker_id: body.request?.action === 'website_operation' ? null : 'a'.repeat(64),
 			digest: 'sha256:fixed',
 			manual_intervention: false,
 			fingerprint: 'fixture',
@@ -31,6 +33,7 @@ vi.mock('./agent', () => ({
 
 import { closeDatabase, database, initializeDatabase } from './db';
 import { dockerResources, operations, user } from './db/schema';
+import { seal } from './operation-security';
 import { cancelOperation, enqueue, history, tick } from './operations';
 
 it('persists encrypted requests, rejects idempotency reuse and conflicting work, and completes leased jobs', async () => {
@@ -130,6 +133,53 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 		} finally {
 			global.__ferrixWorkerBusy = false;
 		}
+
+		if (global.__ferrixWorker) {
+			clearInterval(global.__ferrixWorker);
+			delete global.__ferrixWorker;
+		}
+		const resourceId = crypto.randomUUID(),
+			operationId = crypto.randomUUID();
+		await db.insert(dockerResources).values({
+			id: resourceId,
+			serverId: host!.id,
+			serverIdentity: 'test-host',
+			projectId: resourceId,
+			kind: 'website',
+			name: 'Queued website',
+		});
+		await db.insert(operations).values({
+			id: operationId,
+			type: 'website_deploy',
+			resourceType: 'website',
+			resourceId,
+			serverId: host!.id,
+			requestedBy: 'admin',
+			idempotencyKey: crypto.randomUUID(),
+			fingerprint: 'fixture',
+			payload: seal({
+				id: operationId,
+				resource_id: resourceId,
+				request: { action: 'website_operation' },
+			}),
+		});
+		transport.busy = true;
+		transport.sentIds = [];
+		for (let attempt = 0; attempt < 7; attempt++) {
+			await db.update(operations).set({ leaseUntil: new Date(0) });
+			await tick();
+			const row = (await db.select().from(operations)).find((row) => row.id === operationId)!;
+			expect(row.status).toBe('Running');
+			expect(row.manualIntervention).toBe(false);
+			expect(row.payload).not.toBeNull();
+		}
+		transport.busy = false;
+		await db.update(operations).set({ leaseUntil: new Date(0) });
+		await tick();
+		expect(
+			(await db.select().from(operations)).find((row) => row.id === operationId)?.status,
+		).toBe('Succeeded');
+		expect([...new Set(transport.sentIds)]).toEqual([operationId]);
 	} finally {
 		if (global.__ferrixWorker) {
 			clearInterval(global.__ferrixWorker);

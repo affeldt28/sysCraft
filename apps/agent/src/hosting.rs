@@ -161,41 +161,11 @@ impl WebsiteSpec {
                 .wordpress_command
                 .as_deref()
                 .ok_or(ApiError::Validation)?;
-            if ![
-                "info",
-                "core_check",
-                "core_update",
-                "plugin_activate",
-                "plugin_deactivate",
-                "plugin_update",
-                "plugins_update",
-                "theme_activate",
-                "theme_update",
-                "themes_update",
-            ]
-            .contains(&command)
-            {
-                return Err(ApiError::Validation);
-            }
-            if [
-                "plugin_activate",
-                "plugin_deactivate",
-                "plugin_update",
-                "theme_activate",
-                "theme_update",
-            ]
-            .contains(&command)
-                && !self.slug.as_ref().is_some_and(|s| {
-                    !s.is_empty()
-                        && s.len() <= 100
-                        && !s.starts_with('-')
-                        && s.bytes()
-                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                })
-            {
-                return Err(ApiError::Validation);
-            }
+            wordpress_arguments(command, self.slug.as_deref())?;
+        } else if self.wordpress_command.is_some() || self.slug.is_some() {
+            return Err(ApiError::Validation);
         }
+
         if (self.purge_data
             || self.purge_database
             || self.command == "configure"
@@ -565,6 +535,46 @@ async fn wp(
     argv.extend(args);
     exec(docker, &helper.docker_id, argv, vec![], stdin).await
 }
+fn wordpress_arguments(command: &str, slug: Option<&str>) -> Result<Option<Vec<String>>, ApiError> {
+    let args = match command {
+        "info" => None,
+        "core_check" => Some(vec!["core", "check-update", "--format=json"]),
+        "core_update" => Some(vec!["core", "update", "--minor"]),
+        "plugins_update" => Some(vec!["plugin", "update", "--all"]),
+        "themes_update" => Some(vec!["theme", "update", "--all"]),
+        "plugin_activate" => Some(vec!["plugin", "activate"]),
+        "plugin_deactivate" => Some(vec!["plugin", "deactivate"]),
+        "plugin_update" => Some(vec!["plugin", "update"]),
+        "theme_activate" => Some(vec!["theme", "activate"]),
+        "theme_update" => Some(vec!["theme", "update"]),
+        _ => return Err(ApiError::Validation),
+    };
+    let targeted = [
+        "plugin_activate",
+        "plugin_deactivate",
+        "plugin_update",
+        "theme_activate",
+        "theme_update",
+    ]
+    .contains(&command);
+    if !targeted && slug.is_some() {
+        return Err(ApiError::Validation);
+    }
+    let mut args = args.map(|values| values.into_iter().map(String::from).collect::<Vec<_>>());
+    if targeted {
+        let slug = slug
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 100
+                    && !s.starts_with('-')
+                    && s.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            })
+            .ok_or(ApiError::Validation)?;
+        args.as_mut().ok_or(ApiError::Internal)?.push(slug.into());
+    }
+    Ok(args)
+}
 fn safe_text(value: &str, spec: &WebsiteSpec, limit: usize) -> String {
     let mut text = value.to_owned();
     for secret in std::iter::once(&spec.database_root_password)
@@ -680,6 +690,14 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     retained_database: true,
                 },
             );
+        }
+        if let Some(site) = j.websites.get_mut(&op.resource_id) {
+            match spec.command.as_str() {
+                "stop" => site.desired = "stopped".into(),
+                "deploy" | "start" | "restart" => site.desired = "running".into(),
+                "delete" => site.desired = "deleted".into(),
+                _ => {}
+            }
         }
         store.save(&j).await?;
     }
@@ -902,24 +920,6 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         .await?;
         start(&docker, store, &app).await?;
         step(store, op, "wordpress_runtime").await?;
-        let rule = spec
-            .hostnames
-            .iter()
-            .map(|h| format!("Host(`{h}`)"))
-            .collect::<Vec<_>>()
-            .join(" || ");
-        let key = format!("site-{}", op.resource_id);
-        let route = json!({"http":{"routers":{&key:{"rule":rule,"entryPoints":["web"],"service":key}},"services":{&key:{"loadBalancer":{"servers":[{"url":format!("http://{}:80",label_name(&op.resource_id,"wordpress"))}]}}}}});
-        verify(&docker, &proxy, store).await?;
-        upload(
-            &docker,
-            &proxy.docker_id,
-            "/etc/traefik/dynamic",
-            &format!("{key}.yaml"),
-            &serde_json::to_vec(&route).map_err(|_| ApiError::Internal)?,
-        )
-        .await?;
-        step(store, op, "hostname_route").await?;
         // The image populates the persistent files during entrypoint initialization.
         let mut ready = false;
         for _ in 0..60 {
@@ -990,6 +990,24 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .await?;
         }
         step(store, op, "wordpress_installation").await?;
+        let rule = spec
+            .hostnames
+            .iter()
+            .map(|h| format!("Host(`{h}`)"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        let key = format!("site-{}", op.resource_id);
+        let route = json!({"http":{"routers":{&key:{"rule":rule,"entryPoints":["web"],"service":key}},"services":{&key:{"loadBalancer":{"servers":[{"url":format!("http://{}:80",label_name(&op.resource_id,"wordpress"))}]}}}}});
+        verify(&docker, &proxy, store).await?;
+        upload(
+            &docker,
+            &proxy.docker_id,
+            "/etc/traefik/dynamic",
+            &format!("{key}.yaml"),
+            &serde_json::to_vec(&route).map_err(|_| ApiError::Internal)?,
+        )
+        .await?;
+        step(store, op, "hostname_route").await?;
     } else if spec.command == "wordpress" {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
         verify(&docker, &app, store).await?;
@@ -997,24 +1015,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .wordpress_command
             .as_deref()
             .ok_or(ApiError::Validation)?;
-        let args = match c {
-            "info" => None,
-            "core_check" => Some(vec!["core", "check-update", "--format=json"]),
-            "core_update" => Some(vec!["core", "update", "--minor"]),
-            "plugins_update" => Some(vec!["plugin", "update", "--all"]),
-            "themes_update" => Some(vec!["theme", "update", "--all"]),
-            "plugin_activate" => Some(vec!["plugin", "activate"]),
-            "plugin_deactivate" => Some(vec!["plugin", "deactivate"]),
-            "plugin_update" => Some(vec!["plugin", "update"]),
-            "theme_activate" => Some(vec!["theme", "activate"]),
-            "theme_update" => Some(vec!["theme", "update"]),
-            _ => return Err(ApiError::Validation),
-        };
-        if let Some(args) = args {
-            let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
-            if let Some(slug) = &spec.slug {
-                args.push(slug.clone());
-            }
+        if let Some(args) = wordpress_arguments(c, spec.slug.as_deref())? {
             let output = wp(&docker, store, op, spec, args, None).await?;
             if c == "core_check" {
                 let rows: Vec<Value> =
@@ -1172,7 +1173,16 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             php_ini(&spec.runtime).as_bytes(),
         )
         .await?;
-        start(&docker, store, &app).await?;
+        let should_run = store
+            .journal
+            .lock()
+            .await
+            .websites
+            .get(&op.resource_id)
+            .is_some_and(|site| site.desired != "stopped");
+        if should_run {
+            start(&docker, store, &app).await?;
+        }
         // The helper retains environment and PHP image. Recreate it lazily on the next WP-CLI request.
         if let Ok(cli) = own(store, &component(&op.resource_id, "cli"), "container").await {
             execute_internal(
@@ -1295,7 +1305,14 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }
         }
     }
-    if ["deploy", "configure", "start", "restart"].contains(&spec.command.as_str()) {
+    let should_run = store
+        .journal
+        .lock()
+        .await
+        .websites
+        .get(&op.resource_id)
+        .is_some_and(|site| site.desired != "stopped");
+    if should_run && ["deploy", "configure", "start", "restart"].contains(&spec.command.as_str()) {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
         verify(&docker, &app, store).await?;
         let code = format!(
@@ -1495,8 +1512,8 @@ pub async fn diagnostics(store: &Store, id: &str) -> Value {
         "private_storage_network",
         "website_database_user",
         "wordpress_runtime",
-        "hostname_route",
         "wordpress_installation",
+        "hostname_route",
     ]
     .into_iter()
     .find(|step| !steps.iter().any(|s| s == step))
@@ -1598,5 +1615,25 @@ mod validation_tests {
         let serialized = serde_json::to_string(&record).unwrap();
         assert!(!serialized.contains("password"));
         assert!(!serialized.contains(&"a".repeat(64)));
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    #[test]
+    fn restricts_wordpress_arguments_to_the_selected_operation() {
+        assert_eq!(
+            wordpress_arguments("core_update", None).unwrap(),
+            Some(vec!["core".into(), "update".into(), "--minor".into()])
+        );
+        assert!(wordpress_arguments("core_update", Some("nightly")).is_err());
+        assert!(wordpress_arguments("eval", None).is_err());
+        assert!(wordpress_arguments("plugin_activate", None).is_err());
+        assert!(wordpress_arguments("plugin_update", Some("../other-site")).is_err());
+        assert_eq!(
+            wordpress_arguments("plugin_activate", Some("hello")).unwrap(),
+            Some(vec!["plugin".into(), "activate".into(), "hello".into()])
+        );
     }
 }

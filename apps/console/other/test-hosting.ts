@@ -209,6 +209,13 @@ try {
 		acknowledge_no_backup: true,
 	});
 	await successful({ command: 'stop' });
+	spec.runtime = { ...spec.runtime, php: { ...spec.runtime.php, execution_seconds: 90 } };
+	const stoppedConfig = await successful({ command: 'configure', acknowledge_no_backup: true });
+	assert.equal(
+		stoppedConfig.status,
+		'stopped',
+		'Configuration must preserve the desired stopped state',
+	);
 	const restarted = await successful({ command: 'start' });
 	assert.equal(restarted.volume_id, observed.volume_id);
 	assert.equal(restarted.database_name, observed.database_name);

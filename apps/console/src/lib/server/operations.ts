@@ -465,14 +465,18 @@ export async function tick() {
 				);
 			const code = error instanceof ControlError ? error.code : 'internal_error';
 			// A lost response is ambiguous: redispatch only the identical operation ID to the agent journal.
-			const retry = transient && row.attempts < 5;
+			const retry =
+				transient &&
+				(row.attempts < 5 || (row.resourceType === 'website' && code === 'conflict'));
 			await database()
 				.db.update(operations)
 				.set({
 					status: retry ? 'Running' : 'Interrupted',
 					errorCode: code,
 					safeMessage: retry
-						? 'Connection unavailable; reconciling the same operation.'
+						? code === 'conflict' && row.resourceType === 'website'
+							? 'The agent is processing another job; waiting to dispatch this operation.'
+							: 'Connection unavailable; reconciling the same operation.'
 						: 'Operation interrupted. Inspect actual resources before starting another operation.',
 					manualIntervention: !retry,
 					leaseOwner: null,

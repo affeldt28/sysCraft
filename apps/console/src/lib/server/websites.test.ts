@@ -104,6 +104,15 @@ it('rejects destructive, unsupported and cross-command arguments before dispatch
 		}).success,
 	).toBe(false);
 	expect(
+		websiteCommandSchema.safeParse({
+			...base,
+			command: 'wordpress',
+			wordpressCommand: 'core_update',
+			slug: 'nightly',
+			acknowledgeNoBackup: true,
+		}).success,
+	).toBe(false);
+	expect(
 		websiteCommandSchema.safeParse({ ...base, command: 'wordpress', wordpressCommand: 'eval' })
 			.success,
 	).toBe(false);
