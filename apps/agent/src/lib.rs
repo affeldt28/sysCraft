@@ -11,3 +11,5 @@ pub mod operations;
 pub mod mutations;
 
 pub mod hosting;
+
+pub mod proxy;

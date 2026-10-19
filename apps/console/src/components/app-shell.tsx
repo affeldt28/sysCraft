@@ -37,6 +37,7 @@ const navigation = [
 	{ label: 'Websites', href: '/websites', icon: Globe },
 	{ label: 'Containers', href: '/containers', icon: Box },
 	{ label: 'Servers', href: '/servers', icon: Server },
+	{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
 	{ label: 'Databases', href: '/databases', icon: Database },
 	{ label: 'PHP versions', href: '/php', icon: Terminal },
 	{ label: 'Backups', href: '/backups', icon: Archive },

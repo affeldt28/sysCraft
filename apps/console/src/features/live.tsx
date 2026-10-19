@@ -158,6 +158,7 @@ export function LivePages({ children }: { children: ReactNode }) {
 		) : (
 			<HostedWebsites />
 		);
+	if (parts[0] === 'proxy') return children;
 	if (parts[0] === 'activity') return <LiveAudit />;
 	if (parts[0] === 'settings') return <LiveSettings />;
 	return (

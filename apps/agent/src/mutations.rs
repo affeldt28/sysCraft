@@ -235,6 +235,9 @@ pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
     if let Action::WebsiteOperation { spec } = &op.request {
         return crate::hosting::execute(store, op, spec).await;
     }
+    if let Action::ProxyOperation { spec } = &op.request {
+        return crate::proxy::execute(store, op, spec).await;
+    }
     execute_internal(store, op, false).await
 }
 pub(crate) async fn execute_internal(
@@ -821,7 +824,10 @@ async fn reconcile(
     op: &Operation,
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
-    if matches!(op.request, Action::WebsiteOperation { .. }) {
+    if matches!(
+        op.request,
+        Action::WebsiteOperation { .. } | Action::ProxyOperation { .. }
+    ) {
         return Ok(receipt);
     }
     let docker = crate::docker::connect()?;

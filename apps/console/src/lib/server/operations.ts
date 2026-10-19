@@ -25,7 +25,7 @@ import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
 
-function componentId(id: string, role: string) {
+export function componentId(id: string, role: string) {
 	const bytes = createHash('sha256')
 		.update(`ferrix-hosting-v1/${id}/${role}`)
 		.digest()

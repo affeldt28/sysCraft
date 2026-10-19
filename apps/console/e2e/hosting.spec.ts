@@ -47,6 +47,17 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	});
 	await expect(page.getByRole('link', { name: 'Open website', exact: true })).toBeVisible();
 	const siteUrl = page.url();
+	await page.goto('/proxy');
+	await expect(page.getByRole('heading', { name: 'Reverse proxies', exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Hosting test host', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Reverse proxy · Hosting test host', exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByText('Host(`browser-wordpress.localhost`)', { exact: true }),
+	).toBeVisible();
+	await expect(page.getByText(/Status: running · Version: 3\.7\./)).toBeVisible();
+	await page.goto(siteUrl);
 	await page.getByRole('link', { name: 'WordPress', exact: true }).click();
 	await expect(page.getByText(/Installed version: [0-9]/)).toBeVisible();
 	const hello = page.locator('div.border-b').filter({ hasText: 'hello' });

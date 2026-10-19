@@ -44,6 +44,9 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    ProxyOperation {
+        spec: Box<crate::proxy::ProxySpec>,
+    },
     WebsiteOperation {
         spec: Box<crate::hosting::WebsiteSpec>,
     },
@@ -327,6 +330,7 @@ impl Operation {
         }
         match &self.request {
             Action::WebsiteOperation { spec } => spec.validate(self),
+            Action::ProxyOperation { spec } => spec.validate(self),
             Action::ContainerCreate { config } => config.validate(),
             Action::ContainerResources { limits } => limits.validate(),
             Action::VolumeCreate { name: n } | Action::NetworkCreate { name: n } if !name(n) => {

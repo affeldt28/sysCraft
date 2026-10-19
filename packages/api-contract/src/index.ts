@@ -136,5 +136,5 @@ export type ContainerStats = z.infer<typeof containerStatsSchema>;
 export type ContainerLogs = z.infer<typeof containerLogsSchema>;
 
 export * from './operations';
-
+export * from './proxy';
 export * from './websites';

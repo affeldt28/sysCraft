@@ -42,6 +42,7 @@ pub fn router_with_store(
     let readiness = state.monitor.clone();
     let protected = Router::new()
         .route("/api/v1/status", get(status))
+        .route("/api/v1/proxy/{id}", get(proxy))
         .route("/api/v1/websites/{id}", get(website))
         .route("/api/v1/websites", get(websites))
         .route("/api/v1/docker/operations", axum::routing::post(submit))
@@ -277,4 +278,13 @@ async fn websites(State(state): State<AppState>) -> Result<Json<serde_json::Valu
         items.push(serde_json::json!({"observation":crate::hosting::observe(&state.operations,&id).await?,"id":id}));
     }
     Ok(Json(serde_json::json!({"items":items})))
+}
+
+async fn proxy(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::proxy::inspect(&state.operations, &id)
+        .await
+        .map(Json)
 }

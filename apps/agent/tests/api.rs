@@ -125,3 +125,18 @@ async fn website_observation_requires_authentication_and_valid_ownership() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn proxy_observation_is_private_and_does_not_adopt_external_resources() {
+    let path = format!("/api/v1/proxy/{}", uuid::Uuid::new_v4());
+    assert_eq!(request(&path, None).await.0, StatusCode::UNAUTHORIZED);
+    let (status, value) = request(&path, Some(&"a".repeat(64))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["installed"], false);
+    assert_eq!(
+        request("/api/v1/proxy/invalid", Some(&"a".repeat(64)))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+}

@@ -1,0 +1,630 @@
+//! Ferrix-owned Traefik. Management is reachable only inside its container namespace.
+use crate::{
+    docker::connect,
+    error::ApiError,
+    hosting::{child, component, config, exec, label_name, resource, start, upload},
+    mutations::{execute_internal, own, verify},
+    operations::*,
+};
+use bollard::Docker;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub const IMAGE: &str = "traefik:v3.7.15";
+const DIRECTORY: &str = "/etc/traefik/dynamic";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub http_port: u16,
+    pub https_port: u16,
+    pub access_logs: bool,
+}
+impl Settings {
+    pub fn validate(&self) -> Result<(), ApiError> {
+        if self.http_port == 0 || self.https_port == 0 || self.http_port == self.https_port {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+    pub fn arguments(&self) -> Vec<String> {
+        let mut args = vec![
+            "--entrypoints.web.address=:8080".into(),
+            "--entrypoints.websecure.address=:8443".into(),
+            "--entrypoints.traefik.address=127.0.0.1:9000".into(),
+            "--providers.file.directory=/etc/traefik/dynamic".into(),
+            "--providers.file.watch=true".into(),
+            "--api.insecure=true".into(),
+            "--api.dashboard=false".into(),
+            "--log.format=json".into(),
+        ];
+        if self.access_logs {
+            args.extend(["--accesslog=true".into(), "--accesslog.format=json".into()]);
+        }
+        args
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProxySpec {
+    pub server_id: String,
+    pub command: String,
+    pub settings: Option<Settings>,
+}
+impl ProxySpec {
+    pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
+        if uuid::Uuid::parse_str(&self.server_id).is_err()
+            || op.project_id != self.server_id
+            || op.resource_id != component(&self.server_id, "proxy")
+            || !["install", "start", "stop", "restart"].contains(&self.command.as_str())
+            || (self.command == "install") != self.settings.is_some()
+        {
+            return Err(ApiError::Validation);
+        }
+        if let Some(settings) = &self.settings {
+            settings.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Only canonical ASCII DNS names reach Traefik expressions. IDNA conversion belongs at admission.
+pub fn hostname(value: &str) -> bool {
+    value.len() <= 253
+        && value.contains('.')
+        && value.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Router {
+    rule: String,
+    entry_points: Vec<String>,
+    service: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Service {
+    load_balancer: LoadBalancer,
+}
+#[derive(Serialize)]
+struct LoadBalancer {
+    servers: Vec<Backend>,
+}
+#[derive(Serialize)]
+struct Backend {
+    url: String,
+}
+#[derive(Serialize)]
+struct Http {
+    routers: BTreeMap<String, Router>,
+    services: BTreeMap<String, Service>,
+}
+#[derive(Serialize)]
+pub struct Dynamic {
+    http: Http,
+}
+impl Dynamic {
+    pub fn website(id: &str, hosts: &[String]) -> Result<Self, ApiError> {
+        if uuid::Uuid::parse_str(id).is_err()
+            || hosts.is_empty()
+            || hosts.len() > 50
+            || hosts.iter().any(|h| !hostname(h))
+        {
+            return Err(ApiError::Validation);
+        }
+        let key = format!("site-{id}");
+        Ok(Self {
+            http: Http {
+                routers: BTreeMap::from([(
+                    key.clone(),
+                    Router {
+                        rule: hosts
+                            .iter()
+                            .map(|h| format!("Host(`{h}`)"))
+                            .collect::<Vec<_>>()
+                            .join(" || "),
+                        entry_points: vec!["web".into()],
+                        service: key.clone(),
+                    },
+                )]),
+                services: BTreeMap::from([(
+                    key,
+                    Service {
+                        load_balancer: LoadBalancer {
+                            servers: vec![Backend {
+                                url: format!("http://{}:80", label_name(id, "wordpress")),
+                            }],
+                        },
+                    },
+                )]),
+            },
+        })
+    }
+}
+
+pub async fn ensure(
+    store: &Store,
+    op: &Operation,
+    server: &str,
+    settings: &Settings,
+) -> Result<Owned, ApiError> {
+    settings.validate()?;
+    if !store
+        .journal
+        .lock()
+        .await
+        .resources
+        .contains_key(&component(server, "proxy"))
+    {
+        // Fail before creating anything when this host already has a listener. Engine admission
+        // also checks published bindings; its create/start remains authoritative for remote daemons.
+        let http =
+            tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, settings.http_port))
+                .await
+                .map_err(|_| ApiError::Conflict)?;
+        let https =
+            tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, settings.https_port))
+                .await
+                .map_err(|_| ApiError::Conflict)?;
+        drop((http, https));
+    }
+    let base = resource(
+        store,
+        op,
+        server,
+        "base",
+        Action::NetworkCreate {
+            name: label_name(server, "base"),
+        },
+    )
+    .await?;
+    let volume = resource(
+        store,
+        op,
+        server,
+        "routes",
+        Action::VolumeCreate {
+            name: label_name(server, "routes"),
+        },
+    )
+    .await?;
+    let certificates = resource(
+        store,
+        op,
+        server,
+        "certificates",
+        Action::VolumeCreate {
+            name: label_name(server, "certificates"),
+        },
+    )
+    .await?;
+    // Existing managed installations are verified and reused, never recreated implicitly.
+    let mut c = config(
+        label_name(server, "proxy"),
+        IMAGE.into(),
+        BTreeMap::new(),
+        vec![
+            Mount {
+                resource_id: volume.resource_id,
+                destination: DIRECTORY.into(),
+                read_only: false,
+            },
+            Mount {
+                resource_id: certificates.resource_id,
+                destination: "/var/lib/traefik".into(),
+                read_only: false,
+            },
+        ],
+        vec![base.resource_id],
+        128,
+        0.5,
+    );
+    c.command = settings.arguments();
+    c.ports = vec![
+        Port {
+            host: settings.http_port,
+            container: 8080,
+            protocol: "tcp".into(),
+        },
+        Port {
+            host: settings.https_port,
+            container: 8443,
+            protocol: "tcp".into(),
+        },
+    ];
+    let proxy = resource(
+        store,
+        op,
+        server,
+        "proxy",
+        Action::ContainerCreate {
+            config: Box::new(c),
+        },
+    )
+    .await?;
+    start(&connect()?, store, &proxy).await?;
+    Ok(proxy)
+}
+
+async fn api(docker: &Docker, proxy: &Owned, path: &str) -> Result<Value, ApiError> {
+    if !["/api/rawdata", "/api/version"].contains(&path) {
+        return Err(ApiError::Forbidden);
+    }
+    let output = exec(
+        docker,
+        &proxy.docker_id,
+        vec![
+            "wget".into(),
+            "-qO-".into(),
+            "-T".into(),
+            "3".into(),
+            format!("http://127.0.0.1:9000{path}"),
+        ],
+        vec![],
+        None,
+    )
+    .await?;
+    serde_json::from_str(&output).map_err(|_| ApiError::Conflict)
+}
+async fn file_command(
+    docker: &Docker,
+    proxy: &Owned,
+    command: &str,
+    names: &[&str],
+) -> Result<(), ApiError> {
+    if !["mv", "cp", "rm"].contains(&command)
+        || names.iter().any(|n| n.contains('/') || n.contains(".."))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let mut argv = vec![command.into(), "-f".into(), "--".into()];
+    argv.extend(names.iter().map(|n| format!("{DIRECTORY}/{n}")));
+    exec(docker, &proxy.docker_id, argv, vec![], None).await?;
+    Ok(())
+}
+fn effective(actual: &Value, expected: &Value) -> bool {
+    ["routers", "services"].iter().all(|kind| {
+        expected["http"][kind].as_object().is_none_or(|items| {
+            items.iter().all(|(key, value)| {
+                let actual = &actual[kind][format!("{key}@file")];
+                actual["status"] == "enabled"
+                    && if *kind == "routers" {
+                        actual["rule"] == value["rule"]
+                            && actual["service"] == value["service"]
+                            && actual["entryPoints"] == value["entryPoints"]
+                    } else {
+                        actual["loadBalancer"]["servers"] == value["loadBalancer"]["servers"]
+                    }
+            })
+        })
+    })
+}
+async fn wait_effective(docker: &Docker, proxy: &Owned, expected: &Value) -> Result<(), ApiError> {
+    for _ in 0..24 {
+        if api(docker, proxy, "/api/rawdata")
+            .await
+            .is_ok_and(|actual| effective(&actual, expected))
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Err(ApiError::Conflict)
+}
+/// The old live file survives until an atomic rename. Failure restores and verifies its contents.
+pub async fn apply_website(
+    store: &Store,
+    server: &str,
+    id: &str,
+    hosts: &[String],
+) -> Result<(), ApiError> {
+    let dynamic = Dynamic::website(id, hosts)?;
+    let expected = serde_json::to_value(dynamic).map_err(|_| ApiError::Internal)?;
+    let docker = connect()?;
+    let proxy = own(store, &component(server, "proxy"), "container").await?;
+    let observed = verify(&docker, &proxy, store).await?;
+    let managed_api = observed["Args"].as_array().is_some_and(|args| {
+        args.iter()
+            .any(|a| a == "--entrypoints.traefik.address=127.0.0.1:9000")
+    }) || observed["Config"]["Cmd"].as_array().is_some_and(|args| {
+        args.iter()
+            .any(|a| a == "--entrypoints.traefik.address=127.0.0.1:9000")
+    });
+    let bytes = serde_json::to_vec(&expected).map_err(|_| ApiError::Internal)?;
+    // Phase 5 installations retain their working static configuration until an explicit migration.
+    if !managed_api {
+        return upload(
+            &docker,
+            &proxy.docker_id,
+            DIRECTORY,
+            &format!("site-{id}.yaml"),
+            &bytes,
+        )
+        .await;
+    }
+    let current = api(&docker, &proxy, "/api/rawdata").await?;
+    if current["routers"].as_object().is_some_and(|routers| {
+        routers.iter().any(|(key, router)| {
+            key != &format!("site-{id}@file")
+                && hosts.iter().any(|host| {
+                    router["rule"]
+                        .as_str()
+                        .is_some_and(|rule| rule.contains(&format!("`{host}`")))
+                })
+        })
+    }) {
+        return Err(ApiError::Conflict);
+    }
+    let name = format!("site-{id}.yaml");
+    let pending = format!("site-{id}.pending");
+    let backup = format!("site-{id}.backup");
+    let existed = !current["routers"][format!("site-{id}@file")].is_null();
+    let previous = if existed {
+        let content = exec(
+            &docker,
+            &proxy.docker_id,
+            vec!["cat".into(), format!("{DIRECTORY}/{name}")],
+            vec![],
+            None,
+        )
+        .await?;
+        Some(serde_json::from_str::<Value>(&content).map_err(|_| ApiError::Conflict)?)
+    } else {
+        None
+    };
+
+    if existed {
+        file_command(&docker, &proxy, "cp", &[&name, &backup]).await?;
+    }
+    upload(&docker, &proxy.docker_id, DIRECTORY, &pending, &bytes).await?;
+    file_command(&docker, &proxy, "mv", &[&pending, &name]).await?;
+    if wait_effective(&docker, &proxy, &expected).await.is_err() {
+        if existed {
+            file_command(&docker, &proxy, "mv", &[&backup, &name]).await?;
+            wait_effective(
+                &docker,
+                &proxy,
+                previous.as_ref().ok_or(ApiError::Internal)?,
+            )
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        } else {
+            file_command(&docker, &proxy, "rm", &[&name]).await?;
+        }
+        return Err(ApiError::Conflict);
+    }
+    Ok(())
+}
+
+fn bound_http_port(actual: &Value) -> Result<u16, ApiError> {
+    actual["HostConfig"]["PortBindings"]["8080/tcp"][0]["HostPort"]
+        .as_str()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .ok_or(ApiError::Conflict)
+}
+pub async fn http_port(store: &Store, server: &str, fallback: u16) -> Result<u16, ApiError> {
+    let proxy = store
+        .journal
+        .lock()
+        .await
+        .resources
+        .get(&component(server, "proxy"))
+        .cloned();
+    match proxy {
+        Some(proxy) => {
+            if proxy.project_id != server {
+                return Err(ApiError::Forbidden);
+            }
+            bound_http_port(&verify(&connect()?, &proxy, store).await?)
+        }
+        None => Ok(fallback),
+    }
+}
+
+pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
+    if uuid::Uuid::parse_str(server).is_err() {
+        return Err(ApiError::Validation);
+    }
+    let id = component(server, "proxy");
+    let owned = store.journal.lock().await.resources.get(&id).cloned();
+    let Some(proxy) = owned else {
+        return Ok(json!({"installed":false,"status":"not_installed","resource_id":id}));
+    };
+    if proxy.project_id != server {
+        return Err(ApiError::Forbidden);
+    }
+    let docker = connect()?;
+    let observed = verify(&docker, &proxy, store).await?;
+    let running = observed["State"]["Running"] == true;
+    let version = if running {
+        api(&docker, &proxy, "/api/version").await.ok()
+    } else {
+        None
+    };
+    let raw = if running {
+        api(&docker, &proxy, "/api/rawdata").await.ok()
+    } else {
+        None
+    };
+    let routers: Vec<Value> = raw.as_ref().and_then(|v| v["routers"].as_object()).map(|items| items.iter()
+        .filter(|(key,_)| key.ends_with("@file")).map(|(name,v)| json!({"name":name,"rule":v["rule"],"status":v["status"],"service":v["service"],"entry_points":v["entryPoints"],"errors":v["error"]})).collect()).unwrap_or_default();
+    Ok(
+        json!({"installed":true,"resource_id":id,"docker_id":proxy.docker_id,"status":if running {"running"} else {"stopped"},
+        "image":observed["Config"]["Image"],"version":version.as_ref().map(|v| &v["Version"]),
+        "observation":if raw.is_some() {"available"}else{"unavailable"},"routers":routers,
+        "ports":observed["NetworkSettings"]["Ports"]}),
+    )
+}
+
+pub async fn execute(store: &Store, op: &Operation, spec: &ProxySpec) -> Result<(), ApiError> {
+    spec.validate(op)?;
+    if let Some(settings) = &spec.settings {
+        let existing = store
+            .journal
+            .lock()
+            .await
+            .resources
+            .get(&op.resource_id)
+            .cloned();
+        if let Some(existing) = existing {
+            let actual = verify(&connect()?, &existing, store).await?;
+            if actual["Config"]["Cmd"] != json!(settings.arguments()) {
+                return Err(ApiError::Conflict);
+            }
+        }
+        ensure(store, op, &spec.server_id, settings).await?;
+        let docker = connect()?;
+        let proxy = own(store, &op.resource_id, "container").await?;
+        let actual = verify(&docker, &proxy, store).await?;
+        if actual["Config"]["Cmd"] != json!(settings.arguments()) {
+            // Install cannot silently change existing static configuration.
+            return Err(ApiError::Conflict);
+        }
+        let mut ready = false;
+        for _ in 0..20 {
+            if api(&docker, &proxy, "/api/version").await.is_ok() {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        if !ready {
+            return Err(ApiError::Conflict);
+        }
+    } else {
+        let proxy = own(store, &op.resource_id, "container").await?;
+        if proxy.project_id != spec.server_id {
+            return Err(ApiError::Forbidden);
+        }
+        let request = match spec.command.as_str() {
+            "start" => Action::ContainerStart,
+            "stop" => Action::ContainerStop,
+            "restart" => Action::ContainerRestart,
+            _ => return Err(ApiError::Validation),
+        };
+        execute_internal(
+            store,
+            &child(op, &spec.server_id, "proxy", request, Some(proxy.docker_id)),
+            true,
+        )
+        .await?;
+    }
+    let result = inspect(store, &spec.server_id).await?;
+    if let Some(receipt) = store.journal.lock().await.operations.get_mut(&op.id) {
+        receipt.result = Some(result);
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn route_input_cannot_escape_host_rules_or_paths() {
+        let id = uuid::Uuid::new_v4().to_string();
+        for host in [
+            "a.localhost`)",
+            "https://a.example",
+            "a..example",
+            "-a.example",
+            "a.example/path",
+            "A.example",
+        ] {
+            assert!(Dynamic::website(&id, &[host.into()]).is_err());
+        }
+        assert!(Dynamic::website("../escape", &["a.example".into()]).is_err());
+        let value = serde_json::to_value(
+            Dynamic::website(&id, &["a.example".into(), "www.a.example".into()]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            value["http"]["routers"][format!("site-{id}")]["rule"],
+            "Host(`a.example`) || Host(`www.a.example`)"
+        );
+    }
+    #[test]
+    fn canonical_urls_use_actual_public_http_binding() {
+        assert_eq!(bound_http_port(&json!({"HostConfig":{"PortBindings":{"8080/tcp":[{"HostIp":"0.0.0.0","HostPort":"80"}]}}})).unwrap(), 80);
+        assert!(bound_http_port(&json!({})).is_err());
+        assert!(
+            bound_http_port(
+                &json!({"HostConfig":{"PortBindings":{"8080/tcp":[{"HostPort":"0"}]}}})
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn management_never_binds_publicly_and_no_socket_provider() {
+        let settings = Settings {
+            http_port: 80,
+            https_port: 443,
+            access_logs: true,
+        };
+        assert!(settings.validate().is_ok());
+        let args = settings.arguments();
+        assert!(
+            args.iter()
+                .any(|a| a == "--entrypoints.traefik.address=127.0.0.1:9000")
+        );
+        assert!(!args.iter().any(|a| a.contains("providers.docker")));
+        assert!(
+            Settings {
+                https_port: 80,
+                ..settings
+            }
+            .validate()
+            .is_err()
+        );
+    }
+    #[test]
+    fn proxy_capability_is_bound_to_server_and_deterministic_owned_resource() {
+        let server = uuid::Uuid::new_v4().to_string();
+        let mut op = Operation {
+            id: uuid::Uuid::new_v4().to_string(),
+            resource_id: component(&server, "proxy"),
+            project_id: server.clone(),
+            server_identity: "agent".into(),
+            docker_id: None,
+            request: Action::ContainerStart,
+        };
+        let spec = ProxySpec {
+            server_id: server,
+            command: "restart".into(),
+            settings: None,
+        };
+        assert!(spec.validate(&op).is_ok());
+        op.project_id = uuid::Uuid::new_v4().to_string();
+        assert!(spec.validate(&op).is_err());
+        op.project_id = spec.server_id.clone();
+        op.resource_id = uuid::Uuid::new_v4().to_string();
+        assert!(spec.validate(&op).is_err());
+    }
+    #[test]
+    fn written_configuration_is_not_proof_of_application() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let expected =
+            serde_json::to_value(Dynamic::website(&id, &["a.example".into()]).unwrap()).unwrap();
+        assert!(!effective(&json!({}), &expected));
+        let mut actual = json!({"routers":{},"services":{}});
+        for kind in ["routers", "services"] {
+            for (name, v) in expected["http"][kind].as_object().unwrap() {
+                let mut item = v.clone();
+                item["status"] = json!("enabled");
+                actual[kind][format!("{name}@file")] = item;
+            }
+        }
+        assert!(effective(&actual, &expected));
+        actual["routers"][format!("site-{id}@file")]["rule"] = json!("Host(`old.example`)");
+        assert!(!effective(&actual, &expected));
+    }
+}

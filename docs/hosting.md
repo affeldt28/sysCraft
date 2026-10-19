@@ -6,11 +6,11 @@ Ferrix hosts WordPress through its existing signed Rust-agent operations. The co
 
 The initial runtime uses the official WordPress 7.1.3 Apache image with PHP 8.3 or 8.4. Apache provides the PHP execution and HTTP layer in one container. This is simpler to operate initially than PHP-FPM plus a separate Nginx container, at the cost of coupling their lifecycle. Traefik only proxies HTTP; PHP-FPM is never published.
 
-Ferrix's own control-plane database remains PostgreSQL (PGlite in development). WordPress requires a MySQL-compatible database, so each selected server gets a managed MariaDB 11.8 container with persistent storage and a Traefik 3.6 HTTP router. Every website gets a private Docker bridge, persistent WordPress files volume, restricted database/user, application container, and unprivileged official WP-CLI helper. Shared services join the website's bridge; application containers do not share a common application network. Database ports are not published. WordPress updates require internet access; this is not an outbound network sandbox or a multi-tenant security boundary.
+Ferrix's own control-plane database remains PostgreSQL (PGlite in development). WordPress requires a MySQL-compatible database, so each selected server gets a managed MariaDB 11.8 container with persistent storage and a managed Traefik HTTP router (new installations now use pinned 3.7.15; existing installations are preserved). Every website gets a private Docker bridge, persistent WordPress files volume, restricted database/user, application container, and unprivileged official WP-CLI helper. Shared services join the website's bridge; application containers do not share a common application network. Database ports are not published. WordPress updates require internet access; this is not an outbound network sandbox or a multi-tenant security boundary.
 
 Only controlled official image references are accepted. Images are resolved to local content IDs before container creation; the ownership journal records their digests. Existing externally created containers, databases or volumes are not adopted. A pre-existing matching name without a matching persisted ownership record stops provisioning.
 
-HTTP is development-only in this phase. The agent's `FERRIX_HOSTING_HTTP_PORT` defaults to **8080**. Use `http://mysite.localhost:8080` on a local Docker host, or point a real hostname at the selected server. The console machine's `.localhost` resolves to the console machine, so it cannot address a remote agent. DNS changes, certificates, HTTPS, redirects and public production exposure belong to Phase 6. Keep the development port behind a trusted network.
+HTTP is development-only in this phase. The agent's `FERRIX_HOSTING_HTTP_PORT` defaults to **8080** for new hosting installations. If a proxy is already installed, WordPress URLs, health checks and the console use its actual published HTTP port. Use `http://mysite.localhost:8080` on a local Docker host, or point a real hostname at the selected server. The console machine's `.localhost` resolves to the console machine, so it cannot address a remote agent. DNS changes, certificates, HTTPS, redirects and public production exposure belong to Phase 6. Keep the development port behind a trusted network.
 
 ## Persistent model and API
 
@@ -89,7 +89,9 @@ budget; the existing overall operation deadline still bounds waiting and executi
 ## Remaining Phase 6 work
 
 Full domain editing and validation, public DNS integration, certificate issuance
-and renewal, HTTPS listeners and HTTP-to-HTTPS policy remain for Phase 6. This
+and renewal, HTTPS routing and HTTP-to-HTTPS policy remain for Phase 6. This
 phase's HTTP development router must not be mistaken for a production certificate
 setup. Standalone database management and backups remain in their respective later
-phases; no automatic rollback, staging, migration or disaster recovery is included.
+phases; no automatic application/data rollback, application staging, migration or disaster recovery is included.
+
+The [Phase 6 proxy foundation](proxy.md) adds explicit proxy installation, inspection, lifecycle controls, persistent certificate-volume preparation and verified dynamic configuration updates. Domain editing and automatic HTTPS remain pending.

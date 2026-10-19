@@ -57,6 +57,7 @@ const start = () =>
 			FERRIX_AGENT_ID: identity,
 			FERRIX_AGENT_STATE: join(directory, 'state/operations.json'),
 			FERRIX_DOCKER_SOCKET: socket,
+			FERRIX_HOSTING_HTTP_PORT: '8091',
 		},
 		stdio: 'ignore',
 	});
@@ -74,7 +75,7 @@ async function ready() {
 }
 function operation(
 	request: Record<string, unknown>,
-	resource_id = crypto.randomUUID(),
+	resource_id: string = crypto.randomUUID(),
 	docker_id: string | null = null,
 ) {
 	return {
@@ -177,9 +178,33 @@ async function successful(overrides: Partial<typeof spec> = {}) {
 }
 try {
 	await ready();
+	const absent = await http(agentSocket, `/api/v1/proxy/${project}`, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(absent.value.installed, false);
+	const installed = await run(
+		operation(
+			{
+				action: 'proxy_operation',
+				spec: {
+					server_id: project,
+					command: 'install',
+					settings: { http_port: 8080, https_port: 8443, access_logs: false },
+				},
+			},
+			String(absent.value.resource_id),
+		),
+	);
+	assert.equal(installed.status, 'Succeeded', JSON.stringify(installed));
+	assert.equal((installed.result as Record<string, unknown>).image, 'traefik:v3.7.15');
 	process.stdout.write('Deploying isolated WordPress…\n');
 	const observed = await successful();
 	assert.equal(observed.status, 'running');
+	assert.equal(
+		observed.http_port,
+		8080,
+		'Use the installed proxy port instead of the development fallback',
+	);
 	assert(observed.volume_id);
 	assert((observed.wordpress as { version: string }).version);
 	let response = await fetch(process.env.FERRIX_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080', {
@@ -195,6 +220,27 @@ try {
 	}
 	assert.equal(response.status, 200);
 	assert((await response.text()).includes('Ferrix integration'));
+	const proxyStatus = await http(agentSocket, `/api/v1/proxy/${project}`, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(proxyStatus.status, 200);
+	assert.equal(proxyStatus.value.observation, 'available', JSON.stringify(proxyStatus.value));
+	assert.equal((proxyStatus.value.routers as unknown[]).length, 1);
+	assert(proxyStatus.value.version);
+	const proxyId = String(proxyStatus.value.resource_id);
+	for (const command of ['stop', 'start', 'restart']) {
+		const result = await run(
+			operation(
+				{
+					action: 'proxy_operation',
+					spec: { server_id: project, command, settings: null },
+				},
+				proxyId,
+			),
+		);
+		assert.equal(result.status, 'Succeeded', JSON.stringify(result));
+	}
+
 	await successful({ command: 'wordpress', wordpress_command: 'core_check' });
 	await successful({ command: 'wordpress', wordpress_command: 'plugin_activate', slug: 'hello' });
 	await successful({

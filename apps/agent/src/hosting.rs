@@ -200,14 +200,14 @@ pub fn component(site: &str, role: &str) -> String {
     bytes[8] = (bytes[8] & 63) | 128;
     uuid::Uuid::from_bytes(bytes).to_string()
 }
-fn label_name(site: &str, role: &str) -> String {
+pub(crate) fn label_name(site: &str, role: &str) -> String {
     format!("ferrix-{}-{role}", site.replace('-', ""))
 }
 fn database_names(site: &str) -> (String, String) {
     let id = site.replace('-', "");
     (format!("ferrix_wp_{id}"), format!("fw_{}", &id[..24]))
 }
-fn child(
+pub(crate) fn child(
     op: &Operation,
     owner: &str,
     role: &str,
@@ -239,7 +239,7 @@ async fn step(store: &Store, op: &Operation, name: &str) -> Result<(), ApiError>
     }
     store.save(&j).await
 }
-async fn resource(
+pub(crate) async fn resource(
     store: &Store,
     op: &Operation,
     owner: &str,
@@ -271,7 +271,7 @@ async fn resource(
         .cloned()
         .ok_or(ApiError::Internal)
 }
-fn config(
+pub(crate) fn config(
     name: String,
     image: String,
     environment: BTreeMap<String, String>,
@@ -297,7 +297,7 @@ fn config(
         labels: BTreeMap::new(),
     }
 }
-async fn start(docker: &Docker, store: &Store, owned: &Owned) -> Result<(), ApiError> {
+pub(crate) async fn start(docker: &Docker, store: &Store, owned: &Owned) -> Result<(), ApiError> {
     if verify(docker, owned, store).await?["State"]["Running"] != true {
         docker
             .start_container(&owned.docker_id, None::<StartContainerOptions>)
@@ -306,7 +306,7 @@ async fn start(docker: &Docker, store: &Store, owned: &Owned) -> Result<(), ApiE
     }
     Ok(())
 }
-async fn upload(
+pub(crate) async fn upload(
     docker: &Docker,
     id: &str,
     path: &str,
@@ -337,7 +337,7 @@ async fn upload(
         .map_err(docker_error)
 }
 // No shell or user-supplied executable. Callers below provide fixed argv and bounded stdin.
-async fn exec(
+pub(crate) async fn exec(
     docker: &Docker,
     id: &str,
     argv: Vec<String>,
@@ -650,6 +650,7 @@ async fn inventory(
 
 pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
     spec.validate(op)?;
+    let routing_http_port = crate::proxy::http_port(store, &spec.server_id, http_port()?).await?;
     let socket =
         std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
@@ -750,53 +751,20 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         .await?;
         start(&docker, store, &db).await?;
         step(store, op, "shared_database").await?;
-        let proxyvol = resource(
+        let proxy = crate::proxy::ensure(
             store,
             op,
             shared,
-            "routes",
-            Action::VolumeCreate {
-                name: label_name(shared, "routes"),
+            &crate::proxy::Settings {
+                http_port: routing_http_port,
+                https_port: std::env::var("FERRIX_HOSTING_HTTPS_PORT")
+                    .unwrap_or_else(|_| "8443".into())
+                    .parse()
+                    .map_err(|_| ApiError::Validation)?,
+                access_logs: false,
             },
         )
         .await?;
-        let proxy = resource(
-            store,
-            op,
-            shared,
-            "proxy",
-            Action::ContainerCreate {
-                config: Box::new({
-                    let mut c = config(
-                        label_name(shared, "proxy"),
-                        "traefik:v3.6".into(),
-                        BTreeMap::new(),
-                        vec![Mount {
-                            resource_id: proxyvol.resource_id,
-                            destination: "/etc/traefik/dynamic".into(),
-                            read_only: false,
-                        }],
-                        vec![base.resource_id],
-                        128,
-                        0.5,
-                    );
-                    c.ports = vec![Port {
-                        host: http_port()?,
-                        container: 8080,
-                        protocol: "tcp".into(),
-                    }];
-                    c.command = vec![
-                        "--entrypoints.web.address=:8080".into(),
-                        "--providers.file.directory=/etc/traefik/dynamic".into(),
-                        "--providers.file.watch=true".into(),
-                        "--api.dashboard=false".into(),
-                    ];
-                    c
-                }),
-            },
-        )
-        .await?;
-        start(&docker, store, &proxy).await?;
         step(store, op, "shared_http_proxy").await?;
         let network = resource(
             store,
@@ -904,7 +872,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                         spec.runtime.cpu_cores,
                     );
                     c.restart_policy = spec.runtime.restart_policy.clone();
- c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],http_port()?)];
+ c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],routing_http_port)];
                     c
                 }),
             },
@@ -961,7 +929,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                 vec![
                     "core".into(),
                     "install".into(),
-                    format!("--url=http://{}:{}", spec.hostnames[0], http_port()?),
+                    format!("--url=http://{}:{}", spec.hostnames[0], routing_http_port),
                     format!("--title={}", spec.title),
                     format!("--admin_user={}", spec.secrets.admin_username),
                     format!("--admin_email={}", spec.secrets.admin_email),
@@ -990,23 +958,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .await?;
         }
         step(store, op, "wordpress_installation").await?;
-        let rule = spec
-            .hostnames
-            .iter()
-            .map(|h| format!("Host(`{h}`)"))
-            .collect::<Vec<_>>()
-            .join(" || ");
-        let key = format!("site-{}", op.resource_id);
-        let route = json!({"http":{"routers":{&key:{"rule":rule,"entryPoints":["web"],"service":key}},"services":{&key:{"loadBalancer":{"servers":[{"url":format!("http://{}:80",label_name(&op.resource_id,"wordpress"))}]}}}}});
-        verify(&docker, &proxy, store).await?;
-        upload(
-            &docker,
-            &proxy.docker_id,
-            "/etc/traefik/dynamic",
-            &format!("{key}.yaml"),
-            &serde_json::to_vec(&route).map_err(|_| ApiError::Internal)?,
-        )
-        .await?;
+        crate::proxy::apply_website(store, shared, &op.resource_id, &spec.hostnames).await?;
         step(store, op, "hostname_route").await?;
     } else if spec.command == "wordpress" {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
@@ -1159,7 +1111,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                         spec.runtime.cpu_cores,
                     );
                     c.restart_policy = spec.runtime.restart_policy.clone();
- c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],http_port()?)];
+ c.healthcheck=vec!["php".into(),"-r".into(),format!("$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>2,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ [23][0-9][0-9]/',$http_response_header[0])?0:1);",spec.hostnames[0],routing_http_port)];
                     c
                 }),
             },
@@ -1318,7 +1270,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         let code = format!(
             "$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{}:8080/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ 200/',$http_response_header[0])?0:1);",
             spec.hostnames[0],
-            http_port()?,
+            routing_http_port,
             label_name(&spec.server_id, "proxy")
         );
         let mut ready = false;
@@ -1465,7 +1417,7 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     }
     let (database, user) = database_names(id);
     Ok(
-        json!({"status":status,"healthy":healthy,"container_id":app.filter(|_|!site.deleted).map(|a|a.docker_id.clone()),"volume_id":resources.get(&component(id,"files")).filter(|_|site.retained_data).map(|a|a.docker_id.clone()),"network_id":resources.get(&component(id,"network")).map(|a|a.docker_id.clone()),"database_name":database,"database_user":user,"http_port":http_port()?,"runtime":site.runtime,"steps":site.steps,"wordpress":site.wordpress,"drift":drift,"retained_data":site.retained_data,"retained_database":site.retained_database}),
+        json!({"status":status,"healthy":healthy,"container_id":app.filter(|_|!site.deleted).map(|a|a.docker_id.clone()),"volume_id":resources.get(&component(id,"files")).filter(|_|site.retained_data).map(|a|a.docker_id.clone()),"network_id":resources.get(&component(id,"network")).map(|a|a.docker_id.clone()),"database_name":database,"database_user":user,"http_port":crate::proxy::http_port(store, &site.server_id, http_port()?).await?,"runtime":site.runtime,"steps":site.steps,"wordpress":site.wordpress,"drift":drift,"retained_data":site.retained_data,"retained_database":site.retained_database}),
     )
 }
 #[cfg(test)]
