@@ -14,13 +14,43 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	await page.getByLabel('Password', { exact: true }).fill('isolated-e2e-password-123!');
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-	await page.goto('/servers/new');
+	await page.goto('/servers');
+	await expect(
+		page
+			.getByRole('link', { name: 'Hosting test host', exact: true })
+			.or(page.getByRole('heading', { name: 'No results found', exact: true })),
+	).toBeVisible({ timeout: 15000 });
+	if ((await page.getByRole('link', { name: 'Hosting test host', exact: true }).count()) === 0) {
+		await page.goto('/servers/new');
+		await page
+			.getByRole('textbox', { name: 'Display name', exact: true })
+			.fill('Hosting test host');
+		await page
+			.getByRole('textbox', { name: 'Hostname', exact: true })
+			.fill('hosting-test.local');
+		await page.getByRole('button', { name: 'Register server', exact: true }).click();
+		await expect(
+			page.getByRole('link', { name: 'Hosting test host', exact: true }),
+		).toBeVisible();
+	}
+	await page.goto('/databases/instances/new');
 	await page
 		.getByRole('textbox', { name: 'Display name', exact: true })
-		.fill('Hosting test host');
-	await page.getByRole('textbox', { name: 'Hostname', exact: true }).fill('hosting-test.local');
-	await page.getByRole('button', { name: 'Register server', exact: true }).click();
-	await expect(page.getByRole('link', { name: 'Hosting test host', exact: true })).toBeVisible();
+		.fill('Shared hosting MariaDB');
+	await page.getByRole('combobox', { name: 'Target server', exact: true }).click();
+	await page.getByRole('option', { name: 'Hosting test host', exact: true }).click();
+	await page.getByRole('button', { name: 'Deploy instance', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Shared hosting MariaDB', exact: true }),
+	).toBeVisible();
+	await expect(
+		page
+			.getByText('Succeeded · 100%', { exact: true })
+			.or(page.getByText(/^(Failed|Interrupted) ·/)),
+	).toBeVisible({ timeout: 240000 });
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(1, {
+		timeout: 5000,
+	});
 	await page.goto('/websites/new');
 	await page.getByRole('button', { name: 'Continue', exact: true }).click();
 	await page.getByLabel('Website name', { exact: true }).fill('Browser WordPress');

@@ -232,6 +232,9 @@ pub fn container_body(
     value
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
+    if let Action::DatabaseOperation { spec } = &op.request {
+        return crate::databases::execute(store, op, spec).await;
+    }
     if let Action::WebsiteOperation { spec } = &op.request {
         return crate::hosting::execute(store, op, spec).await;
     }
@@ -718,15 +721,49 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         }
         _ => None,
     };
+    let database_recovery = match &op.request {
+        Action::DatabaseOperation { spec } if spec.recovery_of.is_some() => {
+            let previous = journal
+                .operations
+                .get(spec.recovery_of.as_ref().ok_or(ApiError::Validation)?)
+                .ok_or(ApiError::Forbidden)?;
+            let expected = format!(
+                "database_{}",
+                spec.mutation
+                    .as_ref()
+                    .map(|m| m.kind())
+                    .unwrap_or(&spec.command)
+            );
+            if previous.resource_id != op.resource_id
+                || !previous.manual_intervention
+                || previous.operation_kind.as_ref() != Some(&expected)
+            {
+                return Err(ApiError::Forbidden);
+            }
+            Some(previous.id.clone())
+        }
+        _ => None,
+    };
+    let database_inspection =
+        matches!(&op.request,Action::DatabaseOperation{spec} if spec.command=="inspect");
     if journal.operations.values().any(|r| {
         r.resource_id == op.resource_id
             && r.manual_intervention
+            && !database_inspection
+            && database_recovery.as_ref() != Some(&r.id)
             && (recovery_kind.is_none() || r.operation_kind != recovery_kind)
     }) {
         return Err(ApiError::Conflict);
     }
     let receipt = Receipt {
         operation_kind: match &op.request {
+            Action::DatabaseOperation { spec } => Some(format!(
+                "database_{}",
+                spec.mutation
+                    .as_ref()
+                    .map(|m| m.kind())
+                    .unwrap_or(&spec.command)
+            )),
             Action::WebsiteOperation { spec } => Some(format!("website_{}", spec.command)),
             _ => None,
         },
@@ -776,6 +813,16 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                 previous.manual_intervention = false;
             }
         }
+        if matches!(&result, Ok(Ok(())))
+            && let Action::DatabaseOperation { spec } = &op.request
+            && spec.recovery_of.is_some()
+            && let Some(previous) = spec
+                .recovery_of
+                .as_ref()
+                .and_then(|id| journal.operations.get_mut(id))
+        {
+            previous.manual_intervention = false;
+        }
         if let Some(receipt) = journal.operations.get_mut(&op.id) {
             if let Some(diagnostics) = diagnostics {
                 receipt.result = Some(diagnostics);
@@ -789,6 +836,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     receipt.status = "Failed".into();
                     receipt.code = Some(
                         match e {
+                            ApiError::Database(ref error) => error.code(),
                             ApiError::Forbidden => "forbidden",
                             ApiError::Validation => "validation_error",
                             ApiError::Conflict => "resource_conflict",
@@ -797,8 +845,10 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                         }
                         .into(),
                     );
-                    receipt.manual_intervention = receipt.docker_id.is_some()
-                        || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
+                    receipt.manual_intervention =
+                        matches!(&op.request, Action::DatabaseOperation { .. })
+                            || receipt.docker_id.is_some()
+                            || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
                 }
                 Err(_) => {
                     receipt.status = "Interrupted".into();
@@ -806,6 +856,11 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     receipt.manual_intervention = true;
                 }
             }
+        }
+        if matches!(&op.request,Action::DatabaseOperation{spec} if spec.recovery_of.is_some())
+            && let Some(receipt) = journal.operations.get_mut(&op.id)
+        {
+            receipt.manual_intervention = false;
         }
         if store.save(&journal).await.is_err() {
             if let Some(receipt) = journal.operations.get_mut(&op.id) {
@@ -826,7 +881,9 @@ async fn reconcile(
 ) -> Result<Receipt, ApiError> {
     if matches!(
         op.request,
-        Action::WebsiteOperation { .. } | Action::ProxyOperation { .. }
+        Action::WebsiteOperation { .. }
+            | Action::ProxyOperation { .. }
+            | Action::DatabaseOperation { .. }
     ) {
         return Ok(receipt);
     }

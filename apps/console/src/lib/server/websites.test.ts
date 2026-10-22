@@ -6,6 +6,7 @@ import {
 	websiteCreateSchema,
 	websiteRuntimeSchema,
 } from '@ferrix/api-contract';
+import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('./operations', async (original) => ({
@@ -13,8 +14,9 @@ vi.mock('./operations', async (original) => ({
 	ensureWorker: vi.fn(),
 }));
 
+import { createDatabaseInstance } from './databases';
 import { closeDatabase, database, initializeDatabase } from './db';
-import { operations, servers, user, websites } from './db/schema';
+import { databaseInstances, operations, servers, user, websites } from './db/schema';
 import { createWebsite, wordpressRuntime } from './websites';
 
 it('validates controlled runtimes, domain names and PHP resource combinations', () => {
@@ -40,12 +42,13 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 	process.env.FERRIX_DEV_MANAGED = '1';
 	process.env.FERRIX_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'b'.repeat(64);
+	process.env.FERRIX_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
 	delete process.env.FERRIX_AGENTS;
 	try {
 		await initializeDatabase();
 		await database()
 			.db.insert(user)
-			.values({ id: 'admin', name: 'Admin', email: 'admin@test.example' });
+			.values({ id: 'admin', name: 'Admin', email: 'admin@test.example', role: 'admin' });
 		const [host] = await database().db.select().from(servers);
 		const input = {
 			idempotencyKey: crypto.randomUUID(),
@@ -63,9 +66,36 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 		expect(
 			websiteCreateSchema.safeParse({ ...input, hostname: 'https://bad.test/' }).success,
 		).toBe(false);
+		await expect(createWebsite(input, 'admin')).rejects.toMatchObject({
+			code: 'database_instance_required',
+		});
+		const instanceJob = await createDatabaseInstance(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				serverId: host!.id,
+				name: 'Shared MariaDB',
+				engine: 'mariadb',
+				version: '11.8',
+				cpu_cores: 1,
+				memory_mib: 512,
+				max_connections: 50,
+			},
+			'admin',
+		);
+		await database()
+			.db.update(operations)
+			.set({ status: 'Succeeded', payload: null })
+			.where(eq(operations.id, instanceJob.id));
+		await database()
+			.db.update(databaseInstances)
+			.set({ observedState: 'ready' })
+			.where(eq(databaseInstances.id, instanceJob.resourceId));
 		const created = await createWebsite(input, 'admin');
 		expect((await createWebsite(input, 'admin')).id).toBe(created.id);
-		const jobs = await database().db.select().from(operations);
+		const jobs = await database()
+			.db.select()
+			.from(operations)
+			.where(eq(operations.type, 'website_deploy'));
 		expect(jobs).toHaveLength(1);
 		expect(jobs[0]?.resourceId).toBe(created.id);
 		expect(jobs[0]?.payload).not.toContain(input.adminPassword);

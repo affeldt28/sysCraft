@@ -11,11 +11,15 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
+import { managedWebsiteDatabase } from './database-websites';
 import { database } from './db';
 import {
 	auditEvents,
+	databaseAssociations,
+	databaseInstances,
 	dockerResources,
 	hostingInfrastructure,
+	managedDatabases,
 	operations,
 	servers,
 	websiteComponents,
@@ -121,8 +125,21 @@ export async function website(id: string) {
 }
 export async function websiteDetails(id: string) {
 	const row = await website(id);
+	const [connection] = await database()
+		.db.select({
+			id: managedDatabases.id,
+			name: managedDatabases.name,
+			instanceId: databaseInstances.id,
+			instanceName: databaseInstances.name,
+			status: managedDatabases.observedState,
+		})
+		.from(databaseAssociations)
+		.innerJoin(managedDatabases, eq(managedDatabases.id, databaseAssociations.databaseId))
+		.innerJoin(databaseInstances, eq(databaseInstances.id, databaseAssociations.instanceId))
+		.where(eq(databaseAssociations.websiteId, id));
 	return {
 		...publicWebsite(row),
+		database: connection ?? null,
 		domains: await database()
 			.db.select()
 			.from(websiteDomains)
@@ -248,7 +265,17 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 			requestedBy: actor,
 			idempotencyKey: input.idempotencyKey,
 			fingerprint: fingerprint({ id, command: 'deploy' }),
-			payload: seal(websiteBody(row!, identity, hosts, infra, operationId, 'deploy')),
+			payload: seal({
+				...websiteBody(row!, identity, hosts, infra, operationId, 'deploy'),
+				request: {
+					action: 'website_operation',
+					spec: {
+						...websiteBody(row!, identity, hosts, infra, operationId, 'deploy').request
+							.spec,
+						managed_database: await managedWebsiteDatabase(tx, row!, true),
+					},
+				},
+			}),
 		});
 		await tx.insert(auditEvents).values({
 			id: crypto.randomUUID(),
@@ -265,7 +292,7 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 	return publicWebsite(created);
 }
 
-function websiteBody(
+export function websiteBody(
 	row: typeof websites.$inferSelect,
 	identity: string,
 	hostnames: string[],
@@ -366,6 +393,22 @@ async function enqueueWebsite(
 			command,
 			options,
 		);
+		const managed = await managedWebsiteDatabase(tx, row);
+
+		if (managed) {
+			const [instanceBusy] = await tx
+				.select()
+				.from(operations)
+				.where(
+					and(
+						eq(operations.resourceId, managed.instance_id),
+						sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention})`,
+					),
+				);
+			if (instanceBusy) throw new ControlError('conflict');
+		}
+		if (managed && options?.purgeDatabase) throw new ControlError('validation_error');
+		Object.assign(body.request.spec, { managed_database: managed });
 		const [operation] = await tx
 			.insert(operations)
 			.values({

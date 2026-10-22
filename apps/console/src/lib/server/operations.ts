@@ -2,6 +2,7 @@ import '@tanstack/react-start/server-only';
 import { createHash } from 'node:crypto';
 import {
 	agentIdentitySchema,
+	databaseInstanceObservationSchema,
 	type OperationInput,
 	operationInputSchema,
 	receiptSchema,
@@ -12,6 +13,7 @@ import { agentQuery, requestAgent } from './agent';
 import { database, initializeDatabase } from './db';
 import {
 	auditEvents,
+	databaseInstances,
 	dockerResources,
 	operations,
 	servers,
@@ -34,6 +36,10 @@ export function componentId(id: string, role: string) {
 	bytes[8] = (bytes[8]! & 63) | 128;
 	const hex = bytes.toString('hex');
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+export function agentOperationBody(payload: string) {
+	const { controlTransition: _transition, ...body } = unseal(payload) as Record<string, unknown>;
+	return JSON.stringify(body);
 }
 export const publicOperation = (row: typeof operations.$inferSelect) => ({
 	id: row.id,
@@ -297,7 +303,7 @@ export async function tick() {
 			const host = await server(row.serverId);
 			await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, row.id);
 			if (!row.payload) throw new ControlError('internal_error');
-			const body = JSON.stringify(unseal(row.payload));
+			const body = agentOperationBody(row.payload);
 			const receipt = receiptSchema.parse(
 				await requestAgent(
 					host.endpointRef,
@@ -324,6 +330,22 @@ export async function tick() {
 					.update(operations)
 					.set({
 						status: receipt.status,
+						...(row.resourceType === 'database_instance' &&
+						databaseInstanceObservationSchema.safeParse(receipt.result).success
+							? { result: databaseInstanceObservationSchema.parse(receipt.result) }
+							: row.resourceType === 'database_instance' &&
+									receipt.result &&
+									typeof receipt.result === 'object' &&
+									Array.isArray((receipt.result as { steps?: unknown }).steps)
+								? {
+										result: {
+											steps: (receipt.result as { steps: unknown[] }).steps
+												.filter((v): v is string => typeof v === 'string')
+												.slice(0, 32)
+												.map((v) => v.slice(0, 100)),
+										},
+									}
+								: {}),
 						...(row.resourceType === 'website' &&
 						receipt.result &&
 						typeof receipt.result === 'object'
@@ -353,7 +375,82 @@ export async function tick() {
 							: {}),
 					})
 					.where(eq(operations.id, row.id));
+				if (
+					row.resourceType === 'database_instance' &&
+					row.type.startsWith('database_instance_')
+				) {
+					const observed = databaseInstanceObservationSchema.safeParse(receipt.result);
+					await tx
+						.update(databaseInstances)
+						.set({
+							updatedAt: new Date(),
+							...(observed.success
+								? { observedState: observed.data.state }
+								: receipt.status === 'Failed'
+									? { observedState: 'failed' }
+									: {}),
+							...(row.type === 'database_instance_delete' &&
+							receipt.status === 'Succeeded'
+								? { deletedAt: new Date(), desiredState: 'deleted' }
+								: {}),
+							...(row.type === 'database_instance_stop' &&
+							receipt.status === 'Succeeded'
+								? { desiredState: 'stopped' }
+								: {}),
+							...(['database_instance_start', 'database_instance_restart'].includes(
+								row.type,
+							) && receipt.status === 'Succeeded'
+								? { desiredState: 'present' }
+								: {}),
+						})
+						.where(eq(databaseInstances.id, row.resourceId));
+					if (
+						row.type === 'database_instance_resources' &&
+						receipt.status === 'Succeeded' &&
+						row.payload
+					) {
+						const spec = (
+							unseal(row.payload) as {
+								request: {
+									spec: {
+										configuration: { cpu_cores: number; memory_mib: number };
+									};
+								};
+							}
+						).request.spec;
+						await tx
+							.update(databaseInstances)
+							.set({
+								cpuCores: spec.configuration.cpu_cores,
+								memoryMib: spec.configuration.memory_mib,
+							})
+							.where(eq(databaseInstances.id, row.resourceId));
+					}
+				}
+				if (
+					row.resourceType === 'database_instance' &&
+					row.type.startsWith('database_') &&
+					!row.type.startsWith('database_instance_') &&
+					terminal &&
+					row.payload
+				) {
+					const { applyDatabaseTransition } = await import('./database-transitions');
+					await applyDatabaseTransition(
+						tx,
+						row.payload,
+						receipt.status === 'Succeeded',
+						row.resourceId,
+					);
+				}
+
 				if (row.resourceType === 'website') {
+					if (row.type === 'website_deploy' && terminal) {
+						await (await import('./database-websites')).finishWebsiteDatabase(
+							tx,
+							row.resourceId,
+							receipt.status === 'Succeeded',
+						);
+					}
 					if (row.type === 'website_delete' && receipt.status === 'Succeeded')
 						await tx
 							.delete(websiteDomains)
@@ -437,11 +534,40 @@ export async function tick() {
 						.update(dockerResources)
 						.set({ dockerId: receipt.docker_id, digest: receipt.digest })
 						.where(eq(dockerResources.id, row.resourceId));
-				if (receipt.status === 'Succeeded' && row.type.endsWith('_delete'))
+				if (
+					receipt.status === 'Succeeded' &&
+					row.type.endsWith('_delete') &&
+					(row.resourceType !== 'database_instance' ||
+						row.type === 'database_instance_delete')
+				)
 					await tx
 						.update(dockerResources)
 						.set({ deletedAt: new Date() })
 						.where(eq(dockerResources.id, row.resourceId));
+				if (
+					terminal &&
+					receipt.status === 'Succeeded' &&
+					row.resourceType === 'database_instance' &&
+					row.payload
+				) {
+					const body = unseal(row.payload) as {
+						request: { spec: { recovery_of?: string } };
+					};
+					if (body.request.spec.recovery_of)
+						await tx
+							.update(operations)
+							.set({
+								manualIntervention: false,
+								payload: null,
+								safeMessage: 'Recovered by a verified follow-up operation.',
+							})
+							.where(
+								and(
+									eq(operations.id, body.request.spec.recovery_of),
+									eq(operations.resourceId, row.resourceId),
+								),
+							);
+				}
 				if (terminal)
 					await tx.insert(auditEvents).values({
 						id: crypto.randomUUID(),
@@ -491,10 +617,65 @@ export async function tick() {
 }
 
 export async function reconcileOperation(id: string, actor: string) {
+	const [administrator] = await database()
+		.db.select({ role: user.role })
+		.from(user)
+		.where(eq(user.id, actor));
+	if (administrator?.role !== 'admin') throw new ControlError('forbidden');
 	await database().db.transaction(async (tx) => {
 		const [row] = await tx.select().from(operations).where(eq(operations.id, id)).for('update');
 		if (!row || !row.payload || !row.manualIntervention)
 			throw new ControlError('validation_error');
+		if (
+			row.resourceType === 'database_instance' &&
+			[
+				'database_rotate_password',
+				'database_permissions',
+				'database_instance_deploy',
+			].includes(row.type)
+		) {
+			const [active] = await tx
+				.select({ id: operations.id })
+				.from(operations)
+				.where(
+					and(
+						eq(operations.resourceId, row.resourceId),
+						sql`${operations.status} IN ('Pending','Running')`,
+					),
+				);
+			if (active) throw new ControlError('conflict');
+			const original = unseal(row.payload) as {
+				id: string;
+				request: { spec: { command: string; recovery_of?: string } };
+			};
+			const id = crypto.randomUUID();
+			original.id = id;
+			original.request.spec.command =
+				row.type === 'database_instance_deploy' ? 'deploy' : 'recover';
+			original.request.spec.recovery_of = row.id;
+			await tx.insert(operations).values({
+				id,
+				type: row.type,
+				resourceType: row.resourceType,
+				resourceId: row.resourceId,
+				serverId: row.serverId,
+				requestedBy: actor,
+				idempotencyKey: crypto.randomUUID(),
+				fingerprint: fingerprint(original),
+				payload: seal(original),
+			});
+			await tx.insert(auditEvents).values({
+				id: crypto.randomUUID(),
+				actor,
+				action: 'database.recover',
+				resourceType: row.resourceType,
+				resourceId: row.resourceId,
+				result: 'Pending',
+				metadata: { operationId: id, recoveryOf: row.id },
+			});
+			return;
+		}
+
 		await tx
 			.update(operations)
 			.set({
@@ -531,6 +712,30 @@ export async function cancelOperation(id: string, actor: string) {
 			.update(operations)
 			.set({ status: 'Cancelled', completedAt: new Date(), payload: null })
 			.where(eq(operations.id, id));
+
+		if (row.resourceType === 'database_instance') {
+			if (row.type === 'database_instance_deploy') {
+				await tx
+					.update(databaseInstances)
+					.set({
+						desiredState: 'deleted',
+						observedState: 'deleted',
+						deletedAt: new Date(),
+						updatedAt: new Date(),
+					})
+					.where(eq(databaseInstances.id, row.resourceId));
+				await tx
+					.update(dockerResources)
+					.set({ deletedAt: new Date() })
+					.where(eq(dockerResources.id, row.resourceId));
+			} else if (!row.type.startsWith('database_instance_') && row.payload) {
+				await (await import('./database-transitions')).cancelDatabaseReservation(
+					tx,
+					row.payload,
+					row.resourceId,
+				);
+			}
+		}
 		if (row.resourceType === 'website')
 			await tx
 				.update(websites)

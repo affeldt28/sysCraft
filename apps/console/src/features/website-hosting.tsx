@@ -695,7 +695,14 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					<Card title="Persistent resources">
 						<p>Files: {observation?.volume_id ?? 'Not provisioned'}</p>
 						<p>
-							Database: {observation?.database_name ?? 'Pending'} · Shared MariaDB
+							Database:{' '}
+							{site.database ? (
+								<NavLink href={`/databases/${site.database.id}`}>
+									{site.database.name} · {site.database.instanceName}
+								</NavLink>
+							) : (
+								<>{observation?.database_name ?? 'Pending'} · Existing MariaDB</>
+							)}
 							server
 						</p>
 						<p>Database user: {observation?.database_user ?? 'Pending'}</p>
@@ -918,10 +925,21 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						<input
 							type="checkbox"
 							checked={purgeDatabase}
+							disabled={Boolean(site.database)}
 							onChange={(e) => setPurgeDatabase(e.target.checked)}
 						/>{' '}
 						Permanently delete website database and user
 					</label>
+					{site.database && (
+						<p className="text-sm">
+							The managed database is retained. After removal, detach this website and
+							delete its database explicitly from{' '}
+							<NavLink href={`/databases/${site.database.id}`}>
+								database management
+							</NavLink>
+							.
+						</p>
+					)}
 					{(purgeData || purgeDatabase) && (
 						<label className="block">
 							<input

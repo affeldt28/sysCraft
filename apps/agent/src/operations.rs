@@ -44,6 +44,9 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    DatabaseOperation {
+        spec: Box<crate::databases::InstanceSpec>,
+    },
     ProxyOperation {
         spec: Box<crate::proxy::ProxySpec>,
     },
@@ -117,6 +120,8 @@ pub struct Receipt {
 }
 #[derive(Default, Deserialize, Serialize)]
 pub struct Journal {
+    #[serde(default)]
+    pub databases: BTreeMap<String, crate::databases::InstanceRecord>,
     #[serde(default)]
     pub websites: BTreeMap<String, crate::hosting::WebsiteRecord>,
     pub resources: BTreeMap<String, Owned>,
@@ -329,6 +334,7 @@ impl Operation {
             return Err(ApiError::Forbidden);
         }
         match &self.request {
+            Action::DatabaseOperation { spec } => spec.validate(self),
             Action::WebsiteOperation { spec } => spec.validate(self),
             Action::ProxyOperation { spec } => spec.validate(self),
             Action::ContainerCreate { config } => config.validate(),

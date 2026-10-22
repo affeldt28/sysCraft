@@ -25,9 +25,11 @@ export function useOwnership(serverId?: string) {
 export function OperationPanel({
 	serverId,
 	resourceId,
+	onSettled,
 }: {
 	serverId?: string;
 	resourceId?: string;
+	onSettled?: () => void;
 }) {
 	const query = useQuery({
 		queryKey: ['docker-operations', serverId],
@@ -35,6 +37,14 @@ export function OperationPanel({
 		refetchInterval: 2000,
 	});
 	const rows = (query.data ?? []).filter((r) => !resourceId || r.resourceId === resourceId);
+	const completed = rows
+		.filter((r) => ['Succeeded', 'Failed', 'Cancelled', 'Interrupted'].includes(r.status))
+		.map((r) => `${r.id}:${r.status}`)
+		.join(',');
+	useEffect(() => {
+		if (completed) onSettled?.();
+	}, [completed, onSettled]);
+
 	const cancellation = useMutation({
 		mutationFn: async (id: string) => unwrap(await cancelDockerOperation({ data: id })),
 		onSuccess: () => query.refetch(),
@@ -108,7 +118,13 @@ export function OperationPanel({
 									disabled={reconciliation.isPending}
 									onClick={() => reconciliation.mutate(op.id)}
 								>
-									Recheck actual state
+									{op.type === 'database_instance_deploy'
+										? 'Resume instance deployment'
+										: op.type === 'database_rotate_password'
+											? 'Resume credential rotation'
+											: op.type === 'database_permissions'
+												? 'Reapply database permissions'
+												: 'Recheck actual state'}
 								</Button>
 							)}
 							{op.status === 'Succeeded' && op.resourceType === 'container' && (

@@ -259,6 +259,31 @@ impl Permissions {
         }
     }
 }
+
+impl Permissions {
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Mariadb { privileges } => privileges.is_empty(),
+            Self::Postgres {
+                database_privileges,
+                schema_privileges,
+                table_privileges,
+                sequence_privileges,
+                routine_execute,
+                database_owner,
+                ..
+            } => {
+                !database_owner
+                    && database_privileges.is_empty()
+                    && schema_privileges.is_empty()
+                    && table_privileges.is_empty()
+                    && sequence_privileges.is_empty()
+                    && !routine_execute
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

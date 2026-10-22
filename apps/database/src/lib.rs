@@ -2,6 +2,9 @@
 pub mod client;
 pub mod credentials;
 pub mod models;
+pub mod monitoring;
+mod postgres_permissions;
+pub mod provisioning;
 pub mod validation;
 
 use thiserror::Error;
@@ -69,8 +72,8 @@ impl From<sqlx::Error> for DatabaseError {
                 }
                 match db.code().as_deref() {
                     Some("28P01" | "28000") => Self::Authentication,
-                    Some("42501") => Self::Permission,
-                    Some("23505" | "42P04" | "42710") => Self::Conflict,
+                    Some("42501" | "0LP01") => Self::Permission,
+                    Some("23505" | "42P04" | "42710" | "2BP01") => Self::Conflict,
                     Some("3D000" | "42704") => Self::NotFound,
                     _ => Self::Unavailable,
                 }

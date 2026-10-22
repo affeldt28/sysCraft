@@ -34,10 +34,16 @@ impl Identifier {
             || value.starts_with("pg_")
             || value.starts_with("ferrix_control")
             || value.starts_with("ferrix_cluster_")
+            || value.starts_with("ferrix_provision_")
+            || value.starts_with("ferrix_monitor_")
         {
             return Err(DatabaseError::Protected);
         }
         Ok(Self(value.into()))
+    }
+    /// GRANT treats underscores as wildcards even inside backticks. Escape the privilege pattern.
+    pub fn maria_grant_scope(&self) -> String {
+        format!("`{}`", self.0.replace('_', "\\_"))
     }
     pub fn as_str(&self) -> &str {
         &self.0
@@ -106,6 +112,12 @@ mod tests {
                 }
             );
         }
+        assert_eq!(
+            Identifier::new(Engine::Mariadb, "app_data")
+                .unwrap()
+                .maria_grant_scope(),
+            "`app\\_data`"
+        );
         assert!(Identifier::new(Engine::Postgres, &"a".repeat(64)).is_err());
         assert!(Identifier::new(Engine::Mariadb, &"a".repeat(64)).is_ok());
     }

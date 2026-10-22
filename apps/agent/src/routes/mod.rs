@@ -42,6 +42,14 @@ pub fn router_with_store(
     let readiness = state.monitor.clone();
     let protected = Router::new()
         .route("/api/v1/status", get(status))
+        .route(
+            "/api/v1/databases/catalog",
+            axum::routing::post(database_catalog),
+        )
+        .route(
+            "/api/v1/databases/probe",
+            axum::routing::post(database_probe),
+        )
         .route("/api/v1/proxy/{id}", get(proxy))
         .route("/api/v1/websites/{id}", get(website))
         .route("/api/v1/websites", get(websites))
@@ -285,6 +293,52 @@ async fn proxy(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     crate::proxy::inspect(&state.operations, &id)
+        .await
+        .map(Json)
+}
+
+async fn database_probe(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.len() > 4096 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-ferrix-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-ferrix-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    let probe = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
+    crate::databases::probe(&state.operations, probe)
+        .await
+        .map(Json)
+}
+
+async fn database_catalog(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.len() > 4096 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-ferrix-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-ferrix-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    let probe = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
+    crate::databases::catalog(&state.operations, probe)
         .await
         .map(Json)
 }

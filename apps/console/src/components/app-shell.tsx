@@ -371,7 +371,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					<span className="prototype-tag">{live ? 'LIVE · HOSTING' : 'PROTOTYPE'}</span>
 					<span>
 						{live
-							? 'WordPress hosting, container management and server monitoring. Other sections remain labeled prototypes.'
+							? 'WordPress and database hosting, container management and server monitoring. Other sections remain labeled prototypes.'
 							: 'Explore your infrastructure. Every resource action is simulated.'}
 					</span>
 					<NavLink href="/settings/advanced">

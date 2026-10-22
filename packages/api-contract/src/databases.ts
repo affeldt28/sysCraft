@@ -24,7 +24,9 @@ export const databaseIdentifierSchema = (engine: DatabaseEngine) =>
 				!protectedNames.has(name) &&
 				!name.startsWith('pg_') &&
 				!name.startsWith('ferrix_control') &&
-				!name.startsWith('ferrix_cluster_'),
+				!name.startsWith('ferrix_cluster_') &&
+				!name.startsWith('ferrix_provision_') &&
+				!name.startsWith('ferrix_monitor_'),
 			'System and Ferrix control-plane names are protected',
 		);
 const instanceBase = z.object({
@@ -103,7 +105,7 @@ export function databasePermissionPreset(
 		? {
 				engine,
 				privileges: owner
-					? mariaPrivileges.options
+					? [...mariaPrivileges.options]
 					: write
 						? ['SELECT', 'SHOW_VIEW', 'INSERT', 'UPDATE', 'DELETE']
 						: ['SELECT', 'SHOW_VIEW'],
@@ -271,3 +273,117 @@ export const databaseErrorCodeSchema = z.enum([
 	'database_engine_mismatch',
 	'database_unavailable',
 ]);
+
+export const databaseInstanceCommandSchema = z
+	.object({
+		instanceId: z.uuid(),
+		idempotencyKey: z.uuid(),
+		command: z.enum(['start', 'stop', 'restart', 'delete', 'inspect', 'resources']),
+		acknowledgeDependencies: z.boolean().default(false),
+		cpuCores: z.number().min(0.1).max(32).optional(),
+		memoryMib: z.number().int().min(256).max(65536).optional(),
+	})
+	.strict();
+export const databaseInstanceObservationSchema = z.object({
+	state: z.enum(['ready', 'stopped', 'deleted', 'unavailable', 'drifted']),
+	drift: z.array(z.string().max(100)).max(100).optional(),
+	container_metrics: z
+		.object({
+			cpu_percent: z.number().nullable().optional(),
+			memory_used_bytes: z.number().nullable().optional(),
+			memory_limit_bytes: z.number().nullable().optional(),
+		})
+		.nullable()
+		.optional(),
+	container_id: z.string().optional(),
+	hostname: z.string().optional(),
+	port: z.number().int().optional(),
+	tls: z.boolean().optional(),
+	private: z.boolean().optional(),
+	retained_storage: z.boolean().optional(),
+	health: databaseHealthSchema.nullable().optional(),
+	metrics: z
+		.object({
+			uptime_seconds: z.number().nullable(),
+			active_connections: z.number(),
+			maximum_connections: z.number(),
+			database_bytes: z.number().nullable(),
+			transactions: z.number().nullable(),
+			slow_queries: z.number().nullable(),
+		})
+		.nullable()
+		.optional(),
+	steps: z.array(z.string().max(100)).max(32).optional(),
+});
+
+const logicalBase = z.object({ instanceId: z.uuid(), idempotencyKey: z.uuid() });
+export const databaseProvisionSchema = z.discriminatedUnion('kind', [
+	logicalBase
+		.extend({ kind: z.literal('detach_website'), databaseId: z.uuid(), websiteId: z.uuid() })
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('associate'),
+			databaseId: z.uuid(),
+			containerId: z.uuid(),
+			detach: z.boolean(),
+		})
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('create_user'),
+			username: z.string().min(1).max(64),
+			host: z.string().max(255).nullable(),
+			acknowledgeWildcard: z.boolean().default(false),
+		})
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('create_database'),
+			name: z.string().min(1).max(64),
+			ownerId: z.uuid().nullable(),
+		})
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('delete_database'),
+			databaseId: z.uuid(),
+			confirmName: z.string(),
+			acknowledgeNoBackup: z.literal(true),
+		})
+		.strict(),
+	logicalBase
+		.extend({ kind: z.literal('delete_user'), userId: z.uuid(), confirmName: z.string() })
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('rotate_password'),
+			userId: z.uuid(),
+			acknowledgeDependencies: z.literal(true),
+		})
+		.strict(),
+	logicalBase
+		.extend({
+			kind: z.literal('permissions'),
+			databaseId: z.uuid(),
+			userId: z.uuid(),
+			policy: databasePermissionsSchema,
+		})
+		.strict(),
+]);
+
+export const databaseCatalogSchema = z.object({
+	databases: z.array(
+		z.object({
+			id: z.uuid(),
+			name: z.string(),
+			exists: z.boolean(),
+			information: z
+				.object({ name: z.string(), bytes: z.number(), connections: z.number() })
+				.nullable(),
+		}),
+	),
+	users: z.array(z.object({ id: z.uuid(), username: z.string(), exists: z.boolean() })),
+	drift: z.array(z.string().max(200)),
+	external_read_only: z.array(z.string()),
+});

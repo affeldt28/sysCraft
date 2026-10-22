@@ -33,6 +33,7 @@ import {
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { containerProvider, keys, unwrap } from '@/lib/providers';
+import { DatabaseHosting } from './database-hosting';
 import { DockerLogs } from './docker-logs';
 import {
 	DeployContainer,
@@ -157,6 +158,21 @@ export function LivePages({ children }: { children: ReactNode }) {
 			<HostedWebsite id={parts[1]} tab={parts[2] ?? 'overview'} />
 		) : (
 			<HostedWebsites />
+		);
+	if (parts[0] === 'databases')
+		return (
+			<DatabaseHosting
+				instances={parts[1] === 'instances'}
+				instanceId={parts[1] === 'instances' && parts[2] !== 'new' ? parts[2] : undefined}
+				databaseId={parts[1] !== 'instances' && parts[1] !== 'new' ? parts[1] : undefined}
+				create={
+					parts[1] === 'new'
+						? 'database'
+						: parts[1] === 'instances' && parts[2] === 'new'
+							? 'instance'
+							: undefined
+				}
+			/>
 		);
 	if (parts[0] === 'proxy') return children;
 	if (parts[0] === 'activity') return <LiveAudit />;

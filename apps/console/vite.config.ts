@@ -14,6 +14,9 @@ export default defineConfig(({ mode }) => {
 		)
 			process.env[key] = value;
 	}
+	const testRouteTree = env.FERRIX_E2E_CACHE_DIR
+		? fileURLToPath(new URL('./.tanstack/e2e/routeTree.gen.ts', import.meta.url))
+		: undefined;
 	return {
 		envDir: '../..',
 		cacheDir: env.FERRIX_E2E_CACHE_DIR ?? 'node_modules/.vite',
@@ -30,7 +33,16 @@ export default defineConfig(({ mode }) => {
 				],
 			},
 		},
-		resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-		plugins: [tailwindcss(), tanstackStart(), react()],
+		resolve: {
+			alias: {
+				'@': fileURLToPath(new URL('./src', import.meta.url)),
+				...(testRouteTree ? { './routeTree.gen': testRouteTree } : {}),
+			},
+		},
+		plugins: [
+			tailwindcss(),
+			tanstackStart(testRouteTree ? { router: { generatedRouteTree: testRouteTree } } : {}),
+			react(),
+		],
 	};
 });

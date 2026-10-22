@@ -10,7 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18
@@ -53,6 +53,8 @@ jobs:
         run: bash ops/testing/docker-integration.sh
       - name: Verify native database authentication and TLS
         run: CI=true bun ops/testing/database-native.ts
+      - name: Verify managed database and shared WordPress lifecycles
+        run: CI=true bash ops/testing/database-instances.sh
       - name: Install browser test runtime
         run: cd apps/console && bunx playwright install --with-deps chromium
       - name: Verify isolated administrator and monitoring workflows

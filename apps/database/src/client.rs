@@ -77,6 +77,94 @@ impl Client {
         {
             return Err(DatabaseError::Validation);
         }
+        Self::connect_internal(engine, target, username, password, None).await
+    }
+    /// Initial setup only, after verifying this newly allocated container and its empty storage.
+    /// This is never used by health or routine provisioning callers.
+    pub async fn bootstrap(
+        engine: Engine,
+        target: &Target,
+        password: &Password,
+        provision_user: &str,
+        provision_password: &Password,
+        monitor_user: &str,
+        monitor_password: &Password,
+    ) -> Result<(), DatabaseError> {
+        let expected = |name: &str, prefix: &str| {
+            name.starts_with(prefix)
+                && name.len() <= 63
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        };
+        if !expected(provision_user, "ferrix_provision_")
+            || !expected(monitor_user, "ferrix_monitor_")
+        {
+            return Err(DatabaseError::Validation);
+        }
+        // Generated passwords only: DDL does not uniformly accept bind parameters for password literals.
+        let literal = |p: &Password| {
+            if p.expose().len() == 64 && p.expose().bytes().all(|b| b.is_ascii_hexdigit()) {
+                Ok(format!("'{}'", p.expose()))
+            } else {
+                Err(DatabaseError::Validation)
+            }
+        };
+        let admin = literal(provision_password)?;
+        let monitor = literal(monitor_password)?;
+        let mut client = Self::connect_internal(
+            engine,
+            target,
+            match engine {
+                Engine::Mariadb => "root",
+                Engine::Postgres => "postgres",
+            },
+            password,
+            None,
+        )
+        .await?;
+        match &mut client {
+            Self::Mariadb(c) => {
+                for statement in [
+                    format!("CREATE USER '{provision_user}'@'%' IDENTIFIED BY {admin}"),
+                    format!(
+                        "GRANT CREATE, DROP, ALTER, INDEX, SELECT, INSERT, UPDATE, DELETE, EXECUTE, TRIGGER, SHOW VIEW, CREATE VIEW, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE USER ON *.* TO '{provision_user}'@'%' WITH GRANT OPTION"
+                    ),
+                    format!("CREATE USER '{monitor_user}'@'%' IDENTIFIED BY {monitor}"),
+                    format!("GRANT PROCESS ON *.* TO '{monitor_user}'@'%'"),
+                ] {
+                    sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+                        .execute(&mut **c)
+                        .await
+                        .map_err(DatabaseError::from)?;
+                }
+            }
+            Self::Postgres(c) => {
+                for statement in [
+                    format!(
+                        "CREATE ROLE \"{provision_user}\" LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS PASSWORD {admin}"
+                    ),
+                    format!(
+                        "CREATE ROLE \"{monitor_user}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {monitor}"
+                    ),
+                    format!("GRANT pg_monitor TO \"{monitor_user}\""),
+                ] {
+                    sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+                        .execute(&mut **c)
+                        .await
+                        .map_err(DatabaseError::from)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(crate) async fn connect_internal(
+        engine: Engine,
+        target: &Target,
+        username: &str,
+        password: &Password,
+        database: Option<&str>,
+    ) -> Result<Self, DatabaseError> {
         let connection = async {
             match engine {
                 Engine::Mariadb => {
@@ -90,6 +178,9 @@ impl Client {
                         Some(ca) => options.ssl_mode(MySqlSslMode::VerifyIdentity).ssl_ca(ca),
                         None => options.ssl_mode(MySqlSslMode::Disabled),
                     };
+                    if let Some(database) = database {
+                        options = options.database(database);
+                    }
                     Ok(Self::Mariadb(Box::new(
                         MySqlConnection::connect_with(&options)
                             .await
@@ -102,7 +193,7 @@ impl Client {
                         .port(target.port)
                         .username(username)
                         .password(password.expose())
-                        .database("postgres")
+                        .database(database.unwrap_or("postgres"))
                         .application_name("ferrix-agent-database")
                         .options([("statement_timeout", "5000")])
                         .disable_statement_logging();
@@ -121,6 +212,23 @@ impl Client {
         tokio::time::timeout(Duration::from_secs(5), connection)
             .await
             .map_err(|_| DatabaseError::Timeout)?
+    }
+    pub async fn connect_database(
+        engine: Engine,
+        target: &Target,
+        username: &str,
+        password: &Password,
+        database: &crate::validation::Identifier,
+    ) -> Result<Self, DatabaseError> {
+        if !username.starts_with("ferrix_provision_")
+            || username.len() > 63
+            || !username
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(DatabaseError::Protected);
+        }
+        Self::connect_internal(engine, target, username, password, Some(database.as_str())).await
     }
     pub async fn health(&mut self) -> Result<Health, DatabaseError> {
         let query = async {

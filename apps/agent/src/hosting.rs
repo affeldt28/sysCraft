@@ -71,6 +71,8 @@ pub struct Secrets {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebsiteSpec {
+    #[serde(default)]
+    pub managed_database: Option<crate::database_websites::ManagedWebsiteDatabase>,
     pub server_id: String,
     pub title: String,
     pub hostnames: Vec<String>,
@@ -106,6 +108,13 @@ fn hostname(value: &str) -> bool {
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
         self.runtime.validate()?;
+        if let Some(binding) = &self.managed_database {
+            binding.validate(&op.resource_id)?;
+            if self.purge_database {
+                return Err(ApiError::Validation);
+            }
+        }
+
         if uuid::Uuid::parse_str(&self.server_id).is_err()
             || op.project_id != op.resource_id
             || self.title.is_empty()
@@ -182,6 +191,8 @@ impl WebsiteSpec {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WebsiteRecord {
+    #[serde(default)]
+    pub managed_database: Option<crate::database_websites::WebsiteDatabaseReference>,
     pub server_id: String,
     pub hostnames: Vec<String>,
     pub runtime: Runtime,
@@ -203,7 +214,7 @@ pub fn component(site: &str, role: &str) -> String {
 pub(crate) fn label_name(site: &str, role: &str) -> String {
     format!("ferrix-{}-{role}", site.replace('-', ""))
 }
-fn database_names(site: &str) -> (String, String) {
+pub(crate) fn database_names(site: &str) -> (String, String) {
     let id = site.replace('-', "");
     (format!("ferrix_wp_{id}"), format!("fw_{}", &id[..24]))
 }
@@ -446,7 +457,13 @@ fn environment(spec: &WebsiteSpec, site: &str) -> BTreeMap<String, String> {
     let mut env = BTreeMap::from([
         (
             "WORDPRESS_DB_HOST".into(),
-            format!("{}:3306", label_name(&spec.server_id, "database")),
+            format!(
+                "{}:3306",
+                spec.managed_database
+                    .as_ref()
+                    .map(crate::database_websites::hostname)
+                    .unwrap_or_else(|| label_name(&spec.server_id, "database"))
+            ),
         ),
         ("WORDPRESS_DB_NAME".into(), db),
         ("WP_CLI_CACHE_DIR".into(), "/tmp/wp-cli-cache".into()),
@@ -680,6 +697,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             j.websites.insert(
                 op.resource_id.clone(),
                 WebsiteRecord {
+                    managed_database: spec.managed_database.as_ref().map(|b| b.reference()),
                     server_id: spec.server_id.clone(),
                     hostnames: spec.hostnames.clone(),
                     runtime: spec.runtime.clone(),
@@ -714,42 +732,48 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             },
         )
         .await?;
-        let dbvol = resource(
-            store,
-            op,
-            shared,
-            "database-files",
-            Action::VolumeCreate {
-                name: label_name(shared, "database-files"),
-            },
-        )
-        .await?;
-        let db = resource(
-            store,
-            op,
-            shared,
-            "database",
-            Action::ContainerCreate {
-                config: Box::new(config(
-                    label_name(shared, "database"),
-                    "mariadb:11.8".into(),
-                    BTreeMap::from([(
-                        "MARIADB_ROOT_PASSWORD".into(),
-                        spec.database_root_password.clone(),
-                    )]),
-                    vec![Mount {
-                        resource_id: dbvol.resource_id,
-                        destination: "/var/lib/mysql".into(),
-                        read_only: false,
-                    }],
-                    vec![base.resource_id.clone()],
-                    512,
-                    1.,
-                )),
-            },
-        )
-        .await?;
-        start(&docker, store, &db).await?;
+        let db = if let Some(binding) = &spec.managed_database {
+            crate::database_websites::prepare(store, op, binding, &spec.secrets.database_password)
+                .await?
+        } else {
+            let dbvol = resource(
+                store,
+                op,
+                shared,
+                "database-files",
+                Action::VolumeCreate {
+                    name: label_name(shared, "database-files"),
+                },
+            )
+            .await?;
+            let db = resource(
+                store,
+                op,
+                shared,
+                "database",
+                Action::ContainerCreate {
+                    config: Box::new(config(
+                        label_name(shared, "database"),
+                        "mariadb:11.8".into(),
+                        BTreeMap::from([(
+                            "MARIADB_ROOT_PASSWORD".into(),
+                            spec.database_root_password.clone(),
+                        )]),
+                        vec![Mount {
+                            resource_id: dbvol.resource_id,
+                            destination: "/var/lib/mysql".into(),
+                            read_only: false,
+                        }],
+                        vec![base.resource_id.clone()],
+                        512,
+                        1.,
+                    )),
+                },
+            )
+            .await?;
+            start(&docker, store, &db).await?;
+            db
+        };
         step(store, op, "shared_database").await?;
         let proxy = crate::proxy::ensure(
             store,
@@ -790,36 +814,37 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         attach_shared(&docker, store, &network, &proxy).await?;
         step(store, op, "private_storage_network").await?;
         let (database, user) = database_names(&op.resource_id);
-        let metadata = "CREATE DATABASE IF NOT EXISTS ferrix_hosting; CREATE TABLE IF NOT EXISTS ferrix_hosting.websites (id CHAR(36) PRIMARY KEY, db_name VARCHAR(64) UNIQUE, user_name VARCHAR(32) UNIQUE);";
-        let mut ready = false;
-        for _ in 0..60 {
-            if sql(
+        if spec.managed_database.is_none() {
+            let metadata = "CREATE DATABASE IF NOT EXISTS ferrix_hosting; CREATE TABLE IF NOT EXISTS ferrix_hosting.websites (id CHAR(36) PRIMARY KEY, db_name VARCHAR(64) UNIQUE, user_name VARCHAR(32) UNIQUE);";
+            let mut ready = false;
+            for _ in 0..60 {
+                if sql(
+                    &docker,
+                    store,
+                    &db,
+                    &spec.database_root_password,
+                    "SELECT 1;".into(),
+                )
+                .await
+                .is_ok()
+                {
+                    ready = true;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            if !ready {
+                return Err(ApiError::DockerUnavailable);
+            }
+            sql(
                 &docker,
                 store,
                 &db,
                 &spec.database_root_password,
-                "SELECT 1;".into(),
+                metadata.into(),
             )
-            .await
-            .is_ok()
-            {
-                ready = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        if !ready {
-            return Err(ApiError::DockerUnavailable);
-        }
-        sql(
-            &docker,
-            store,
-            &db,
-            &spec.database_root_password,
-            metadata.into(),
-        )
-        .await?;
-        let proof = sql(
+            .await?;
+            let proof = sql(
             &docker,
             store,
             &db,
@@ -830,26 +855,27 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             ),
         )
         .await?;
-        if proof.trim().is_empty() {
-            let existing=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{database}'; SELECT COUNT(*) FROM mysql.user WHERE User='{user}';")).await?;
-            if existing.lines().any(|line| line.trim() != "0") {
+            if proof.trim().is_empty() {
+                let existing=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{database}'; SELECT COUNT(*) FROM mysql.user WHERE User='{user}';")).await?;
+                if existing.lines().any(|line| line.trim() != "0") {
+                    return Err(ApiError::Forbidden);
+                }
+                sql(
+                    &docker,
+                    store,
+                    &db,
+                    &spec.database_root_password,
+                    format!(
+                        "INSERT INTO ferrix_hosting.websites VALUES ('{}','{database}','{user}');",
+                        op.resource_id
+                    ),
+                )
+                .await?;
+            } else if proof.trim() != format!("{database}:{user}") {
                 return Err(ApiError::Forbidden);
             }
-            sql(
-                &docker,
-                store,
-                &db,
-                &spec.database_root_password,
-                format!(
-                    "INSERT INTO ferrix_hosting.websites VALUES ('{}','{database}','{user}');",
-                    op.resource_id
-                ),
-            )
-            .await?;
-        } else if proof.trim() != format!("{database}:{user}") {
-            return Err(ApiError::Forbidden);
+            sql(&docker,store,&db,&spec.database_root_password,format!("CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS '{user}'@'%' IDENTIFIED BY '{}'; GRANT ALL PRIVILEGES ON `{database}`.* TO '{user}'@'%';",spec.secrets.database_password)).await?;
         }
-        sql(&docker,store,&db,&spec.database_root_password,format!("CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS '{user}'@'%' IDENTIFIED BY '{}'; GRANT ALL PRIVILEGES ON `{database}`.* TO '{user}'@'%';",spec.secrets.database_password)).await?;
         step(store, op, "website_database_user").await?;
         let app = resource(
             store,
@@ -1554,6 +1580,7 @@ mod validation_tests {
         assert!(old.websites.is_empty());
         let s = spec();
         let record = WebsiteRecord {
+            managed_database: None,
             server_id: s.server_id,
             hostnames: s.hostnames,
             runtime: s.runtime,

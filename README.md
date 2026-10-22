@@ -5,7 +5,7 @@ WordPress provisioning, shared MariaDB and HTTP routing, persistent website data
 runtime configuration, WP-CLI management and real website lifecycle operations.
 The original prototype remains available in explicit demo mode.
 
-Phase 7 database foundations are documented in the [database management guide](docs/databases.md). Instance deployment and live database administration remain pending.
+Phase 7 adds private MariaDB/PostgreSQL instances, native database and user provisioning, credentials, permissions, monitoring and application associations. See the [database management guide](docs/databases.md).
 
 Phase 6 is in progress. The [reverse proxy guide](docs/proxy.md) describes the managed Traefik foundation and remaining milestones.
 
@@ -105,8 +105,7 @@ Remote connections require a private mTLS gateway; see the backend guide.
 
 ## Current limitations
 
-Verified Ferrix-managed Docker resources support lifecycle operations. Website/database provisioning,
-backup execution and CrowdSec integration remain prototype-only. Production deployment,
+Verified Ferrix-managed Docker resources, WordPress websites and database instances support live lifecycle operations. Backup execution and CrowdSec integration remain prototype-only. Production deployment,
 private mTLS certificate enrollment, administrator recovery, and database backups require
 operator setup. Tests use a dedicated Docker API fixture and never change existing containers.
 
