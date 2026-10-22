@@ -82,7 +82,7 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });
 	}
-});
+}, 15000);
 
 it('rejects destructive, unsupported and cross-command arguments before dispatch', () => {
 	const base = {

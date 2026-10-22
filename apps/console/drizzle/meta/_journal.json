@@ -29,6 +29,27 @@
 			"when": 1792339536042,
 			"tag": "0003_vengeful_pride",
 			"breakpoints": true
+		},
+		{
+			"idx": 4,
+			"version": "7",
+			"when": 1792442189931,
+			"tag": "0004_natural_butterfly",
+			"breakpoints": true
+		},
+		{
+			"idx": 5,
+			"version": "7",
+			"when": 1792442230425,
+			"tag": "0005_friendly_silhouette",
+			"breakpoints": true
+		},
+		{
+			"idx": 6,
+			"version": "7",
+			"when": 1792442467360,
+			"tag": "0006_dizzy_ikaris",
+			"breakpoints": true
 		}
 	]
 }

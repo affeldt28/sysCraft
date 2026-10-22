@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -14,6 +14,11 @@ it('prepares persistent private dev secrets without external database configurat
 		const second = await prepareDevelopment({}, directory);
 		expect(first.env.BETTER_AUTH_SECRET).toBe(second.env.BETTER_AUTH_SECRET);
 		expect(first.env.FERRIX_AGENT_TOKEN).toBe(second.env.FERRIX_AGENT_TOKEN);
+		expect(first.env.FERRIX_DATABASE_ENCRYPTION_KEY).toBe(
+			second.env.FERRIX_DATABASE_ENCRYPTION_KEY,
+		);
+		expect(first.env.FERRIX_DATABASE_ENCRYPTION_KEY).not.toBe(first.env.BETTER_AUTH_SECRET);
+		expect((await stat(join(directory, 'database-encryption-key'))).mode & 0o777).toBe(0o600);
 		expect(first.env.BETTER_AUTH_SECRET).not.toBe(first.env.FERRIX_AGENT_TOKEN);
 		expect(first.env.FERRIX_MODE).toBe('live');
 		expect(first.env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3014');
@@ -26,6 +31,8 @@ it('prepares persistent private dev secrets without external database configurat
 		await expect(
 			prepareDevelopment({ FERRIX_DEV_PORT: 'invalid' }, directory),
 		).rejects.toThrow();
+		await chmod(join(directory, 'database-encryption-key'), 0o644);
+		await expect(prepareDevelopment({}, directory)).rejects.toThrow('private permissions');
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

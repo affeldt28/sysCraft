@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -16,6 +16,11 @@ it('prepares a persistent private managed database configuration with separate a
 			directory,
 		);
 		expect(first.app.DATABASE_URL).toBe(again.app.DATABASE_URL);
+		expect(first.app.FERRIX_DATABASE_ENCRYPTION_KEY).toBe(
+			again.app.FERRIX_DATABASE_ENCRYPTION_KEY,
+		);
+		expect(first.app.FERRIX_DATABASE_ENCRYPTION_KEY).not.toBe(first.app.BETTER_AUTH_SECRET);
+		expect((await stat(join(directory, 'database-encryption-key'))).mode & 0o777).toBe(0o600);
 		const url = new URL(first.app.DATABASE_URL);
 		expect(url.username).toBe('ferrix_control');
 		expect(url.pathname).toBe('/ferrix');
@@ -33,6 +38,10 @@ it('prepares a persistent private managed database configuration with separate a
 		await expect(
 			prepareProduction({ FERRIX_PUBLIC_URL: 'https://public.example/extra' }, directory),
 		).rejects.toThrow();
+		await chmod(join(directory, 'database-encryption-key'), 0o644);
+		await expect(
+			prepareProduction({ FERRIX_PUBLIC_URL: 'https://ferrix.example' }, directory),
+		).rejects.toThrow('private permissions');
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

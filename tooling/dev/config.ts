@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { databaseKeyConfiguration } from '../database-keys';
 export const root = resolve(import.meta.dirname, '../..');
 export const directory = resolve(root, '.ferrix/development');
 export const runtimeFile = resolve(directory, 'runtime.json');
@@ -22,6 +23,19 @@ export async function prepareDevelopment(
 	}
 	if (!/^[a-f0-9]{64}$/.test(secrets.auth) || !/^[a-f0-9]{64}$/.test(secrets.agent))
 		throw new Error('Invalid local development secrets; restore the private secrets file');
+	const databaseKeyFile = resolve(outputDirectory, 'database-encryption-key');
+	let databaseKey: string;
+	try {
+		databaseKey = (await readFile(databaseKeyFile, 'utf8')).trim();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+		databaseKey = randomBytes(32).toString('hex');
+		await writeFile(databaseKeyFile, databaseKey + '\n', { mode: 0o600, flag: 'wx' });
+	}
+	if ((await stat(databaseKeyFile)).mode & 0o077)
+		throw new Error('Database encryption key must have private permissions');
+	if (!/^[a-f0-9]{64}$/.test(databaseKey))
+		throw new Error('Invalid database encryption key; restore the private key file');
 	const port = Number(sourceEnv.FERRIX_DEV_PORT ?? 3000);
 	if (!Number.isInteger(port) || port < 1024 || port > 65535)
 		throw new Error('FERRIX_DEV_PORT must be between 1024 and 65535');
@@ -32,6 +46,8 @@ export async function prepareDevelopment(
 		FERRIX_DEV_MANAGED: '1',
 		FERRIX_DEV_DATABASE: resolve(outputDirectory, 'database'),
 		BETTER_AUTH_SECRET: secrets.auth,
+		FERRIX_DATABASE_ENCRYPTION_KEY: databaseKey,
+		...databaseKeyConfiguration(sourceEnv),
 		BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
 		FERRIX_AGENT_TOKEN: secrets.agent,
 		FERRIX_AGENT_ID: 'ferrix-development',

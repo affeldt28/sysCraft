@@ -1,10 +1,14 @@
+import { sql } from 'drizzle-orm';
 import {
 	boolean,
+	check,
 	doublePrecision,
+	foreignKey,
 	index,
 	integer,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	uniqueIndex,
@@ -122,20 +126,24 @@ export const settings = pgTable('application_settings', {
 });
 
 // Discovery and ownership are separate: external resources are never adopted.
-export const dockerResources = pgTable('docker_resources', {
-	id: text('id').primaryKey(),
-	serverId: text('server_id')
-		.notNull()
-		.references(() => servers.id),
-	serverIdentity: text('server_identity').notNull(),
-	projectId: text('project_id').notNull(),
-	kind: text('kind').notNull(),
-	dockerId: text('docker_id'),
-	name: text('name').notNull(),
-	digest: text('digest'),
-	deletedAt: time('deleted_at'),
-	createdAt: time('created_at').notNull().defaultNow(),
-});
+export const dockerResources = pgTable(
+	'docker_resources',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		serverIdentity: text('server_identity').notNull(),
+		projectId: text('project_id').notNull(),
+		kind: text('kind').notNull(),
+		dockerId: text('docker_id'),
+		name: text('name').notNull(),
+		digest: text('digest'),
+		deletedAt: time('deleted_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(table) => [uniqueIndex('docker_resources_id_server_unique').on(table.id, table.serverId)],
+);
 export const operations = pgTable(
 	'infrastructure_operations',
 	{
@@ -174,34 +182,38 @@ export const operations = pgTable(
 	],
 );
 
-export const websites = pgTable('websites', {
-	id: text('id')
-		.primaryKey()
-		.references(() => dockerResources.id),
-	name: text('name').notNull(),
-	type: text('type').notNull().default('wordpress'),
-	title: text('title').notNull(),
-	description: text('description').notNull().default(''),
-	primaryDomain: text('primary_domain').notNull(),
-	serverId: text('server_id')
-		.notNull()
-		.references(() => servers.id),
-	runtime: jsonb('runtime').$type<import('@ferrix/api-contract').WebsiteRuntime>().notNull(),
-	desiredState: text('desired_state').notNull().default('running'),
-	observedState: text('observed_state').notNull().default('provisioning'),
-	provisioningStatus: text('provisioning_status').notNull().default('Pending'),
-	createdBy: text('created_by')
-		.notNull()
-		.references(() => user.id),
-	createdAt: time('created_at').notNull().defaultNow(),
-	updatedAt: time('updated_at').notNull().defaultNow(),
-	lastDeploymentAt: time('last_deployment_at'),
-	observation: jsonb('observation').$type<Record<string, unknown>>().notNull().default({}),
-	encryptedSecrets: text('encrypted_secrets').notNull(),
-	creationKey: text('creation_key').notNull().unique(),
-	creationFingerprint: text('creation_fingerprint').notNull(),
-	deletedAt: time('deleted_at'),
-});
+export const websites = pgTable(
+	'websites',
+	{
+		id: text('id')
+			.primaryKey()
+			.references(() => dockerResources.id),
+		name: text('name').notNull(),
+		type: text('type').notNull().default('wordpress'),
+		title: text('title').notNull(),
+		description: text('description').notNull().default(''),
+		primaryDomain: text('primary_domain').notNull(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		runtime: jsonb('runtime').$type<import('@ferrix/api-contract').WebsiteRuntime>().notNull(),
+		desiredState: text('desired_state').notNull().default('running'),
+		observedState: text('observed_state').notNull().default('provisioning'),
+		provisioningStatus: text('provisioning_status').notNull().default('Pending'),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		lastDeploymentAt: time('last_deployment_at'),
+		observation: jsonb('observation').$type<Record<string, unknown>>().notNull().default({}),
+		encryptedSecrets: text('encrypted_secrets').notNull(),
+		creationKey: text('creation_key').notNull().unique(),
+		creationFingerprint: text('creation_fingerprint').notNull(),
+		deletedAt: time('deleted_at'),
+	},
+	(table) => [uniqueIndex('websites_id_server_unique').on(table.id, table.serverId)],
+);
 export const websiteDomains = pgTable('website_domains', {
 	hostname: text('hostname').primaryKey(),
 	websiteId: text('website_id')
@@ -227,3 +239,241 @@ export const hostingInfrastructure = pgTable('hosting_infrastructure', {
 	encryptedSecrets: text('encrypted_secrets').notNull(),
 	createdAt: time('created_at').notNull().defaultNow(),
 });
+
+// Ciphertext is kept separately from ordinary database DTOs. Subjects and purpose are authenticated.
+export const databaseCredentials = pgTable(
+	'database_credentials',
+	{
+		id: text('id').primaryKey(),
+		subjectId: text('subject_id').notNull(),
+		purpose: text('purpose').notNull(),
+		envelope: text('envelope').notNull(),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		check(
+			'database_credential_purpose',
+			sql`${t.purpose} IN ('instance_admin','instance_monitor','application_user')`,
+		),
+	],
+);
+export const databaseInstances = pgTable(
+	'database_instances',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		name: text('name').notNull(),
+		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		version: text('version').notNull(),
+		purpose: text('purpose').$type<'hosting' | 'control_plane'>().notNull().default('hosting'),
+		desiredState: text('desired_state').notNull().default('present'),
+		observedState: text('observed_state').notNull().default('unknown'),
+		volumeResourceId: text('volume_resource_id'),
+		networkResourceId: text('network_resource_id'),
+		cpuCores: doublePrecision('cpu_cores').notNull(),
+		memoryMib: integer('memory_mib').notNull(),
+		maxConnections: integer('max_connections').notNull(),
+		adminCredentialId: text('admin_credential_id')
+			.notNull()
+			.references(() => databaseCredentials.id),
+		monitorCredentialId: text('monitor_credential_id')
+			.notNull()
+			.references(() => databaseCredentials.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		deletedAt: time('deleted_at'),
+	},
+	(t) => [
+		uniqueIndex('database_instances_id_engine_unique').on(t.id, t.engine),
+		uniqueIndex('database_instances_id_server_engine_unique').on(t.id, t.serverId, t.engine),
+		uniqueIndex('database_instances_name_unique')
+			.on(t.serverId, t.name)
+			.where(sql`${t.deletedAt} IS NULL`),
+		foreignKey({
+			columns: [t.id, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		foreignKey({
+			columns: [t.volumeResourceId, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		foreignKey({
+			columns: [t.networkResourceId, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		check(
+			'database_instance_engine_version',
+			sql`(${t.engine}='mariadb' AND ${t.version}='11.8') OR (${t.engine}='postgres' AND ${t.version}='18')`,
+		),
+		check('database_instance_purpose', sql`${t.purpose} IN ('hosting','control_plane')`),
+		check(
+			'database_instance_limits',
+			sql`${t.cpuCores} BETWEEN 0.1 AND 32 AND ${t.memoryMib} BETWEEN 256 AND 65536 AND ${t.maxConnections} BETWEEN 10 AND 1000 AND ${t.maxConnections} <= ${t.memoryMib}/4`,
+		),
+		check(
+			'database_instance_separate_credentials',
+			sql`${t.adminCredentialId} <> ${t.monitorCredentialId}`,
+		),
+		check(
+			'database_instance_desired_state',
+			sql`${t.desiredState} IN ('present','stopped','deleted')`,
+		),
+	],
+);
+export const managedDatabases = pgTable(
+	'managed_databases',
+	{
+		id: text('id').primaryKey(),
+		instanceId: text('instance_id').notNull(),
+		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		name: text('name').notNull(),
+		ownerId: text('owner_id'),
+		encoding: text('encoding').notNull(),
+		collation: text('collation'),
+		desiredState: text('desired_state').notNull().default('present'),
+		observedState: text('observed_state').notNull().default('unknown'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		deletedAt: time('deleted_at'),
+	},
+	(t) => [
+		check(
+			'managed_database_owner',
+			sql`(${t.engine}='postgres' AND ${t.ownerId} IS NOT NULL) OR (${t.engine}='mariadb' AND ${t.ownerId} IS NULL)`,
+		),
+		foreignKey({
+			columns: [t.ownerId, t.instanceId, t.engine],
+			foreignColumns: [databaseUsers.id, databaseUsers.instanceId, databaseUsers.engine],
+		}),
+		uniqueIndex('managed_databases_name_unique')
+			.on(t.instanceId, t.name)
+			.where(sql`${t.deletedAt} IS NULL`),
+		uniqueIndex('managed_databases_id_instance_engine_unique').on(t.id, t.instanceId, t.engine),
+		foreignKey({
+			columns: [t.instanceId, t.engine],
+			foreignColumns: [databaseInstances.id, databaseInstances.engine],
+		}),
+		check(
+			'managed_database_encoding',
+			sql`(${t.engine}='mariadb' AND ${t.encoding}='utf8mb4' AND ${t.collation} IS NOT NULL AND ${t.collation}='utf8mb4_unicode_ci') OR (${t.engine}='postgres' AND ${t.encoding}='UTF8' AND ${t.collation} IS NULL)`,
+		),
+		check('managed_database_desired_state', sql`${t.desiredState} IN ('present','deleted')`),
+	],
+);
+export const databaseUsers = pgTable(
+	'database_users',
+	{
+		id: text('id').primaryKey(),
+		instanceId: text('instance_id').notNull(),
+		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		username: text('username').notNull(),
+		accountHost: text('account_host'),
+		acknowledgeWildcard: boolean('acknowledge_wildcard').notNull().default(false),
+		credentialId: text('credential_id')
+			.notNull()
+			.references(() => databaseCredentials.id),
+		status: text('status').notNull().default('pending'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		deletedAt: time('deleted_at'),
+	},
+	(t) => [
+		uniqueIndex('database_users_identity_unique')
+			.on(t.instanceId, t.username, sql`coalesce(${t.accountHost},'')`)
+			.where(sql`${t.deletedAt} IS NULL`),
+		uniqueIndex('database_users_id_instance_engine_unique').on(t.id, t.instanceId, t.engine),
+		foreignKey({
+			columns: [t.instanceId, t.engine],
+			foreignColumns: [databaseInstances.id, databaseInstances.engine],
+		}),
+		check(
+			'database_user_host_scope',
+			sql`(${t.engine}='mariadb' AND ${t.accountHost} IS NOT NULL AND (${t.accountHost} <> '%' OR ${t.acknowledgeWildcard})) OR (${t.engine}='postgres' AND ${t.accountHost} IS NULL AND NOT ${t.acknowledgeWildcard})`,
+		),
+		check(
+			'database_user_status',
+			sql`${t.status} IN ('pending','active','disabled','missing','failed','deleted')`,
+		),
+	],
+);
+export const databaseGrants = pgTable(
+	'database_grants',
+	{
+		databaseId: text('database_id').notNull(),
+		userId: text('user_id').notNull(),
+		instanceId: text('instance_id').notNull(),
+		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		policy: jsonb('policy')
+			.$type<import('@ferrix/api-contract').DatabasePermissions>()
+			.notNull(),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.databaseId, t.userId] }),
+		foreignKey({
+			columns: [t.databaseId, t.instanceId, t.engine],
+			foreignColumns: [
+				managedDatabases.id,
+				managedDatabases.instanceId,
+				managedDatabases.engine,
+			],
+		}),
+		foreignKey({
+			columns: [t.userId, t.instanceId, t.engine],
+			foreignColumns: [databaseUsers.id, databaseUsers.instanceId, databaseUsers.engine],
+		}),
+		check('database_grant_engine', sql`coalesce(${t.policy}->>'engine' = ${t.engine},false)`),
+	],
+);
+export const databaseAssociations = pgTable(
+	'database_associations',
+	{
+		id: text('id').primaryKey(),
+		databaseId: text('database_id').notNull(),
+		instanceId: text('instance_id').notNull(),
+		serverId: text('server_id').notNull(),
+		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		websiteId: text('website_id'),
+		containerResourceId: text('container_resource_id'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [
+		foreignKey({
+			columns: [t.databaseId, t.instanceId, t.engine],
+			foreignColumns: [
+				managedDatabases.id,
+				managedDatabases.instanceId,
+				managedDatabases.engine,
+			],
+		}),
+		foreignKey({
+			columns: [t.instanceId, t.serverId, t.engine],
+			foreignColumns: [
+				databaseInstances.id,
+				databaseInstances.serverId,
+				databaseInstances.engine,
+			],
+		}),
+		foreignKey({
+			columns: [t.websiteId, t.serverId],
+			foreignColumns: [websites.id, websites.serverId],
+		}),
+		foreignKey({
+			columns: [t.containerResourceId, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		uniqueIndex('database_associations_website_unique').on(t.websiteId),
+		uniqueIndex('database_associations_container_unique').on(
+			t.databaseId,
+			t.containerResourceId,
+		),
+		check(
+			'database_association_target',
+			sql`(${t.websiteId} IS NOT NULL AND ${t.containerResourceId} IS NULL AND ${t.engine}='mariadb') OR (${t.websiteId} IS NULL AND ${t.containerResourceId} IS NOT NULL)`,
+		),
+	],
+);

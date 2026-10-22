@@ -51,6 +51,8 @@ jobs:
         run: cd apps/console && bun other/test-docker-operations.ts
       - name: Verify operations against a dedicated Docker Engine
         run: bash ops/testing/docker-integration.sh
+      - name: Verify native database authentication and TLS
+        run: CI=true bun ops/testing/database-native.ts
       - name: Install browser test runtime
         run: cd apps/console && bunx playwright install --with-deps chromium
       - name: Verify isolated administrator and monitoring workflows

@@ -1,0 +1,2 @@
+ALTER TABLE "managed_databases" ADD COLUMN "owner_id" text;--> statement-breakpoint
+ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_databases_owner_id_instance_id_engine_database_users_id_instance_id_engine_fk" FOREIGN KEY ("owner_id","instance_id","engine") REFERENCES "public"."database_users"("id","instance_id","engine") ON DELETE no action ON UPDATE no action;

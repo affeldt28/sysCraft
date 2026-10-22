@@ -8,6 +8,7 @@
 			"inputs": [
 				"$TURBO_ROOT$/apps/agent/**",
 				"$TURBO_ROOT$/apps/core/**",
+				"$TURBO_ROOT$/apps/database/**",
 				"$TURBO_ROOT$/Cargo.toml",
 				"$TURBO_ROOT$/Cargo.lock",
 				"$TURBO_ROOT$/rust-toolchain.toml"
@@ -19,6 +20,7 @@
 			"inputs": [
 				"$TURBO_ROOT$/apps/agent/**",
 				"$TURBO_ROOT$/apps/core/**",
+				"$TURBO_ROOT$/apps/database/**",
 				"$TURBO_ROOT$/Cargo.toml",
 				"$TURBO_ROOT$/Cargo.lock",
 				"$TURBO_ROOT$/rust-toolchain.toml"
@@ -29,6 +31,7 @@
 			"inputs": [
 				"$TURBO_ROOT$/apps/agent/**",
 				"$TURBO_ROOT$/apps/core/**",
+				"$TURBO_ROOT$/apps/database/**",
 				"$TURBO_ROOT$/Cargo.toml",
 				"$TURBO_ROOT$/Cargo.lock",
 				"$TURBO_ROOT$/rust-toolchain.toml"
@@ -39,6 +42,7 @@
 			"inputs": [
 				"$TURBO_ROOT$/apps/agent/**",
 				"$TURBO_ROOT$/apps/core/**",
+				"$TURBO_ROOT$/apps/database/**",
 				"$TURBO_ROOT$/Cargo.toml",
 				"$TURBO_ROOT$/Cargo.lock",
 				"$TURBO_ROOT$/rust-toolchain.toml"

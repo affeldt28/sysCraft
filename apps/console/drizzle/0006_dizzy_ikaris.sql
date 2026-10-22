@@ -1,0 +1,5 @@
+ALTER TABLE "database_grants" DROP CONSTRAINT "database_grant_engine";--> statement-breakpoint
+ALTER TABLE "managed_databases" DROP CONSTRAINT "managed_database_encoding";--> statement-breakpoint
+ALTER TABLE "database_grants" ADD CONSTRAINT "database_grant_engine" CHECK (coalesce("database_grants"."policy"->>'engine' = "database_grants"."engine",false));--> statement-breakpoint
+ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_database_owner" CHECK (("managed_databases"."engine"='postgres' AND "managed_databases"."owner_id" IS NOT NULL) OR ("managed_databases"."engine"='mariadb' AND "managed_databases"."owner_id" IS NULL));--> statement-breakpoint
+ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_database_encoding" CHECK (("managed_databases"."engine"='mariadb' AND "managed_databases"."encoding"='utf8mb4' AND "managed_databases"."collation" IS NOT NULL AND "managed_databases"."collation"='utf8mb4_unicode_ci') OR ("managed_databases"."engine"='postgres' AND "managed_databases"."encoding"='UTF8' AND "managed_databases"."collation" IS NULL));

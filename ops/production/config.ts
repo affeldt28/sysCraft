@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { databaseKeyConfiguration } from '../../tooling/database-keys';
 export const productionDirectory = resolve(import.meta.dirname, '../../.ferrix/production');
 export async function prepareProduction(
 	source: Record<string, string | undefined>,
@@ -37,6 +38,9 @@ export async function prepareProduction(
 	const password = await secret('ferrix-database-password');
 	const auth = await secret('auth-secret');
 	const agent = await secret('agent-token');
+	const databaseKey = await secret('database-encryption-key');
+	if ((await stat(resolve(directory, 'database-encryption-key'))).mode & 0o077)
+		throw new Error('Database encryption key must have private permissions');
 	const socket = source.FERRIX_AGENT_SOCKET ?? '/run/ferrix/agent.sock';
 	if (!socket.startsWith('/') || socket.includes('\n'))
 		throw new Error('Agent socket must be an absolute path');
@@ -47,6 +51,8 @@ export async function prepareProduction(
 		DATABASE_URL: `postgresql://ferrix_control:${password}@127.0.0.1:${port}/ferrix`,
 		BETTER_AUTH_URL: url.origin,
 		BETTER_AUTH_SECRET: auth,
+		FERRIX_DATABASE_ENCRYPTION_KEY: databaseKey,
+		...databaseKeyConfiguration(source),
 		FERRIX_AGENT_SOCKET: socket,
 		FERRIX_AGENT_TOKEN: agent,
 		FERRIX_AGENT_ID: 'ferrix-local',

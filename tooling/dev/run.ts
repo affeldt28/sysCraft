@@ -100,7 +100,7 @@ if (kind === 'web') {
 			restarting = false;
 		}
 		start();
-		for (const path of ['apps/agent', 'apps/core', 'Cargo.toml', 'Cargo.lock'])
+		for (const path of ['apps/agent', 'apps/core', 'apps/database', 'Cargo.toml', 'Cargo.lock'])
 			watchers.push(
 				watch(resolve(root, path), { recursive: path.startsWith('apps/') }, () => {
 					clearTimeout(timer);

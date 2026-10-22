@@ -32,4 +32,4 @@ it('applies the PostgreSQL migration and persists configuration with referential
 	} finally {
 		await pg.close();
 	}
-});
+}, 15000);

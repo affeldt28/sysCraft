@@ -5,6 +5,8 @@ WordPress provisioning, shared MariaDB and HTTP routing, persistent website data
 runtime configuration, WP-CLI management and real website lifecycle operations.
 The original prototype remains available in explicit demo mode.
 
+Phase 7 database foundations are documented in the [database management guide](docs/databases.md). Instance deployment and live database administration remain pending.
+
 Phase 6 is in progress. The [reverse proxy guide](docs/proxy.md) describes the managed Traefik foundation and remaining milestones.
 
 See the [WordPress hosting guide](docs/hosting.md) for runtime design, development
