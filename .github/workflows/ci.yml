@@ -51,6 +51,19 @@ jobs:
         run: cd apps/console && bun other/test-docker-operations.ts
       - name: Verify operations against a dedicated Docker Engine
         run: bash ops/testing/docker-integration.sh
+      - name: Install verified backup test executables
+        env:
+          FERRIX_TEST_BACKUP_TOOLS: ${{ runner.temp }}/ferrix-backup-tools
+        run: bun ops/testing/install-backup-tools.ts
+      - name: Verify encrypted local repositories and actual file restoration
+        env:
+          FERRIX_RESTIC_BIN: ${{ runner.temp }}/ferrix-backup-tools/restic
+        run: cargo test --locked -p ferrix-agent --test backup_repository encrypted_repository -- --ignored
+      - name: Verify encrypted HTTPS S3 repositories and actual file restoration
+        env:
+          FERRIX_RESTIC_BIN: ${{ runner.temp }}/ferrix-backup-tools/restic
+          FERRIX_TEST_MINIO_BIN: ${{ runner.temp }}/ferrix-backup-tools/minio
+        run: CI=true bun ops/testing/backup-storage.ts
       - name: Verify native database authentication and TLS
         run: CI=true bun ops/testing/database-native.ts
       - name: Verify managed database and shared WordPress lifecycles

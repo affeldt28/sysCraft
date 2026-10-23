@@ -1,0 +1,505 @@
+use super::{
+    BackupError, Result,
+    models::{Destination, Limits, Repository, Retention, Snapshot},
+    process,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::{
+    collections::BTreeMap,
+    fs::{File, OpenOptions},
+    path::{Component, Path, PathBuf},
+};
+
+pub fn identifier(value: &str) -> Result<()> {
+    uuid::Uuid::parse_str(value).map_err(|_| BackupError::Validation)?;
+    if value.len() != 36 || value != value.to_ascii_lowercase() {
+        return Err(BackupError::Validation);
+    }
+    Ok(())
+}
+pub fn full_snapshot(value: &str) -> Result<()> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(BackupError::Validation);
+    }
+    Ok(())
+}
+pub fn private_directory(path: &Path) -> Result<()> {
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(BackupError::Validation);
+    }
+    // Reject symlinks in every existing ancestor, including the root itself.
+    let mut cursor = PathBuf::new();
+    for component in path.components() {
+        cursor.push(component);
+        match std::fs::symlink_metadata(&cursor) {
+            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                return Err(BackupError::Ownership);
+            }
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(BackupError::Storage),
+        }
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    use std::os::unix::fs::DirBuilderExt;
+    builder
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .map_err(|_| BackupError::Storage)?;
+    let m = std::fs::metadata(path).map_err(|_| BackupError::Storage)?;
+    if m.permissions().mode() & 0o077 != 0 {
+        return Err(BackupError::Ownership);
+    }
+    Ok(())
+}
+pub fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|_| BackupError::Storage)?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| BackupError::Storage)
+}
+#[derive(Deserialize, Serialize)]
+struct Registration {
+    server: String,
+    destination: Destination,
+    password_digest: String,
+    repository_id: Option<String>,
+}
+pub struct Session {
+    pub workspace: PathBuf,
+    pub root: PathBuf,
+    pub repository: Repository,
+    pub identity: String,
+    pub limits: Limits,
+    environment: BTreeMap<String, String>,
+    executable: PathBuf,
+    _lock: File,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        for value in self.environment.values_mut() {
+            value.zeroize();
+        }
+        let _ = std::fs::remove_dir_all(&self.workspace);
+    }
+}
+impl Session {
+    pub fn open(
+        root: &Path,
+        identity: &str,
+        repository: Repository,
+        limits: Limits,
+        initialize: bool,
+    ) -> Result<Self> {
+        identifier(&repository.id)?;
+        if !(60..=480).contains(&limits.timeout_seconds)
+            || !(1024 * 1024..=1024_u64.pow(4)).contains(&limits.temporary_bytes)
+            || repository.password.0.len() < 32
+            || repository.password.0.len() > 128
+            || repository.password.0.contains(['\n', '\r', '\0'])
+        {
+            return Err(BackupError::Validation);
+        }
+        private_directory(root)?;
+        for directory in ["repositories", "registrations", "workspaces", "locks"] {
+            private_directory(&root.join(directory))?;
+        }
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(root.join("locks").join(&repository.id))
+            .map_err(|_| BackupError::Storage)?;
+        lock.try_lock().map_err(|_| BackupError::Busy)?;
+        let registration = root
+            .join("registrations")
+            .join(format!("{}.json", repository.id));
+        let digest = format!("{:x}", Sha256::digest(repository.password.0.as_bytes()));
+        if registration.exists() {
+            if std::fs::symlink_metadata(&registration)
+                .map_err(|_| BackupError::Storage)?
+                .file_type()
+                .is_symlink()
+            {
+                return Err(BackupError::Ownership);
+            }
+            let saved: Registration = serde_json::from_slice(
+                &std::fs::read(&registration).map_err(|_| BackupError::Storage)?,
+            )
+            .map_err(|_| BackupError::Integrity)?;
+            if saved.server != identity
+                || saved.destination != repository.destination
+                || saved.password_digest != digest
+            {
+                return Err(BackupError::Ownership);
+            }
+        } else if initialize {
+            private_file(
+                &registration,
+                &serde_json::to_vec(&Registration {
+                    server: identity.into(),
+                    destination: repository.destination.clone(),
+                    password_digest: digest,
+                    repository_id: None,
+                })
+                .map_err(|_| BackupError::Integrity)?,
+            )?;
+        } else {
+            return Err(BackupError::Ownership);
+        }
+        let location = match &repository.destination {
+            Destination::Local => {
+                if repository.access_key.is_some() || repository.secret_key.is_some() {
+                    return Err(BackupError::Validation);
+                }
+                let path = root.join("repositories").join(&repository.id);
+                private_directory(&path)?;
+                path.to_str().ok_or(BackupError::Validation)?.to_owned()
+            }
+            Destination::S3 {
+                endpoint,
+                bucket,
+                region,
+            } => {
+                let url = url::Url::parse(endpoint).map_err(|_| BackupError::Validation)?;
+                if url.scheme() != "https"
+                    || url.host_str().is_none()
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                    || url.query().is_some()
+                    || url.fragment().is_some()
+                    || url.path() != "/"
+                    || !(3..=63).contains(&bucket.len())
+                    || !bucket
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    || region.is_empty()
+                    || region.len() > 64
+                    || !region
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                {
+                    return Err(BackupError::Validation);
+                }
+                for secret in [&repository.access_key, &repository.secret_key] {
+                    if !secret.as_ref().is_some_and(|s| {
+                        !s.0.is_empty() && s.0.len() <= 512 && !s.0.contains(['\n', '\r', '\0'])
+                    }) {
+                        return Err(BackupError::Validation);
+                    }
+                }
+                format!(
+                    "s3:{}/{}/ferrix/{:x}/{}",
+                    endpoint.trim_end_matches('/'),
+                    bucket,
+                    Sha256::digest(identity.as_bytes()),
+                    repository.id
+                )
+            }
+        };
+        let executable = process::executable("FERRIX_RESTIC_BIN", "/usr/bin/restic")?;
+        let workspace = root
+            .join("workspaces")
+            .join(uuid::Uuid::new_v4().to_string());
+        private_directory(&workspace)?;
+        // From this point Session::drop removes credentials on every return and cancellation.
+        let mut session = Self {
+            workspace,
+            root: root.into(),
+            repository,
+            identity: identity.into(),
+            limits,
+            environment: BTreeMap::new(),
+            executable,
+            _lock: lock,
+        };
+        let password = session.workspace.join("repository-password");
+        private_file(&password, session.repository.password.0.as_bytes())?;
+        session
+            .environment
+            .insert("RESTIC_REPOSITORY".into(), location);
+        session.environment.insert(
+            "RESTIC_PASSWORD_FILE".into(),
+            password.to_string_lossy().into_owned(),
+        );
+        session.environment.insert(
+            "RESTIC_CACHE_DIR".into(),
+            session
+                .workspace
+                .join("cache")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        session
+            .environment
+            .insert("RESTIC_READ_CONCURRENCY".into(), "2".into());
+        session.environment.insert("GOMAXPROCS".into(), "2".into());
+        if let Some(ca) = std::env::var_os("FERRIX_BACKUP_CACERT") {
+            let ca = std::fs::canonicalize(ca).map_err(|_| BackupError::Validation)?;
+            session
+                .environment
+                .insert("RESTIC_CACERT".into(), ca.to_string_lossy().into_owned());
+        }
+        if let Destination::S3 { region, .. } = &session.repository.destination {
+            session
+                .environment
+                .insert("AWS_DEFAULT_REGION".into(), region.clone());
+            session.environment.insert(
+                "AWS_ACCESS_KEY_ID".into(),
+                session
+                    .repository
+                    .access_key
+                    .as_ref()
+                    .ok_or(BackupError::Validation)?
+                    .0
+                    .clone(),
+            );
+            session.environment.insert(
+                "AWS_SECRET_ACCESS_KEY".into(),
+                session
+                    .repository
+                    .secret_key
+                    .as_ref()
+                    .ok_or(BackupError::Validation)?
+                    .0
+                    .clone(),
+            );
+            // Never discover ambient credentials from an administrator's home or instance role.
+            session
+                .environment
+                .insert("AWS_EC2_METADATA_DISABLED".into(), "true".into());
+        }
+        Ok(session)
+    }
+    pub async fn command(&self, args: &[String]) -> Result<Vec<u8>> {
+        let mut arguments = vec![
+            "--json".into(),
+            "--retry-lock=0s".into(),
+            format!("--limit-upload={}", self.limits.upload_kib),
+            format!("--limit-download={}", self.limits.download_kib),
+        ];
+        arguments.extend_from_slice(args);
+        process::run(
+            &self.executable,
+            &arguments,
+            &self.environment,
+            &self.workspace,
+            self.limits.timeout_seconds,
+        )
+        .await
+    }
+    pub async fn initialize(&self) -> Result<Value> {
+        self.command(&["init".into(), "--repository-version=2".into()])
+            .await?;
+        self.inspect().await
+    }
+    pub async fn inspect(&self) -> Result<Value> {
+        let config: Value =
+            serde_json::from_slice(&self.command(&["cat".into(), "config".into()]).await?)
+                .map_err(|_| BackupError::Integrity)?;
+        let id = config["id"].as_str().ok_or(BackupError::Integrity)?;
+        full_snapshot(id)?;
+        if config["version"] != 2 {
+            return Err(BackupError::Integrity);
+        }
+        let path = self
+            .root
+            .join("registrations")
+            .join(format!("{}.json", self.repository.id));
+        let mut registration: Registration =
+            serde_json::from_slice(&std::fs::read(&path).map_err(|_| BackupError::Storage)?)
+                .map_err(|_| BackupError::Integrity)?;
+        if registration
+            .repository_id
+            .as_ref()
+            .is_some_and(|value| value != id)
+        {
+            return Err(BackupError::Ownership);
+        }
+        if registration.repository_id.is_none() {
+            registration.repository_id = Some(id.into());
+            let temporary = self.workspace.join("registration.json");
+            private_file(
+                &temporary,
+                &serde_json::to_vec(&registration).map_err(|_| BackupError::Integrity)?,
+            )?;
+            std::fs::rename(temporary, path).map_err(|_| BackupError::Storage)?;
+        }
+        Ok(
+            serde_json::json!({"repository_id":id,"format":2,"remote":matches!(self.repository.destination,Destination::S3{..})}),
+        )
+    }
+    pub fn tags(&self, resource: &str, policy: &str) -> Result<Vec<String>> {
+        identifier(resource)?;
+        identifier(policy)?;
+        Ok(vec![
+            format!("ferrix-repository:{}", self.repository.id),
+            format!("ferrix-resource:{resource}"),
+            format!("ferrix-policy:{policy}"),
+        ])
+    }
+    pub async fn snapshots(&self) -> Result<Vec<Snapshot>> {
+        self.inspect().await?;
+        let list: Vec<Snapshot> =
+            serde_json::from_slice(&self.command(&["snapshots".into()]).await?)
+                .map_err(|_| BackupError::Integrity)?;
+        if list.len() > 10000 {
+            return Err(BackupError::Limit);
+        }
+        for snapshot in &list {
+            full_snapshot(&snapshot.id)?;
+        }
+        Ok(list)
+    }
+    pub async fn check(&self, full: bool) -> Result<Value> {
+        self.inspect().await?;
+        let mut args = vec!["check".into()];
+        if full {
+            args.push("--read-data".into());
+        }
+        self.command(&args).await?;
+        Ok(serde_json::json!({"verification":"repository_checked","full_data":full}))
+    }
+    pub async fn backup(
+        &self,
+        source: &Path,
+        resource: &str,
+        policy: &str,
+        run: &str,
+    ) -> Result<Snapshot> {
+        identifier(run)?;
+        self.inspect().await?;
+        if !source.starts_with(&self.workspace)
+            || source == self.workspace
+            || std::fs::symlink_metadata(source)
+                .map_err(|_| BackupError::Storage)?
+                .file_type()
+                .is_symlink()
+        {
+            return Err(BackupError::Ownership);
+        }
+        let mut args = vec![
+            "backup".into(),
+            "--host".into(),
+            format!("ferrix:{}", self.identity),
+        ];
+        let tags = self.tags(resource, policy)?;
+        for tag in &tags {
+            args.extend(["--tag".into(), tag.clone()]);
+        }
+        args.extend([
+            "--tag".into(),
+            format!("ferrix-run:{run}"),
+            "--".into(),
+            source.to_string_lossy().into_owned(),
+        ]);
+        self.command(&args).await?;
+        // An exit code alone is insufficient: identify exactly one matching committed snapshot.
+        let mut snapshots = self.snapshots().await?.into_iter().filter(|s| {
+            tags.iter().all(|tag| s.tags.contains(tag))
+                && s.tags.contains(&format!("ferrix-run:{run}"))
+        });
+        let snapshot = snapshots.next().ok_or(BackupError::Integrity)?;
+        if snapshots.next().is_some() {
+            return Err(BackupError::Integrity);
+        }
+        Ok(snapshot)
+    }
+    pub async fn restore(&self, snapshot: &str, resource: &str, policy: &str) -> Result<PathBuf> {
+        full_snapshot(snapshot)?;
+        let tags = self.tags(resource, policy)?;
+        let owned = self
+            .snapshots()
+            .await?
+            .into_iter()
+            .find(|s| s.id == snapshot && tags.iter().all(|tag| s.tags.contains(tag)))
+            .ok_or(BackupError::Ownership)?;
+        // Restore only snapshots produced by the bounded Ferrix workspace adapter.
+        if owned.paths.len() != 1
+            || !owned.paths[0].starts_with(&format!("{}/workspaces/", self.root.display()))
+            || !owned.paths[0].ends_with("/payload")
+        {
+            return Err(BackupError::Integrity);
+        }
+        let target = self.workspace.join("restored");
+        private_directory(&target)?;
+        self.command(&[
+            "restore".into(),
+            format!("{snapshot}:{}", owned.paths[0]),
+            "--target".into(),
+            target.to_string_lossy().into_owned(),
+            "--verify".into(),
+        ])
+        .await?;
+        Ok(target)
+    }
+    pub async fn retention_preview(
+        &self,
+        resource: &str,
+        policy: &str,
+        retention: &Retention,
+    ) -> Result<Value> {
+        if !retention.validate() {
+            return Err(BackupError::Validation);
+        }
+        self.inspect().await?;
+        let mut args = vec!["forget".into(), "--dry-run".into(), "--group-by=".into()];
+        // A comma-separated tag selector is an AND expression. Never execute a broad repository policy.
+        args.extend(["--tag".into(), self.tags(resource, policy)?.join(",")]);
+        for (name, n) in [
+            ("last", retention.last),
+            ("hourly", retention.hourly),
+            ("daily", retention.daily),
+            ("weekly", retention.weekly),
+            ("monthly", retention.monthly),
+            ("yearly", retention.yearly),
+        ] {
+            if n > 0 {
+                args.push(format!("--keep-{name}={n}"));
+            }
+        }
+        serde_json::from_slice(&self.command(&args).await?).map_err(|_| BackupError::Integrity)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn identifiers_and_credentials_are_narrow_and_redacted() {
+        assert!(identifier("../outside").is_err());
+        assert!(full_snapshot("latest").is_err());
+        let secret = super::super::models::Secret("never-print-this-password".into());
+        assert_eq!(format!("{secret:?}"), "[REDACTED]");
+        assert!(!Retention::default().validate());
+    }
+    #[test]
+    fn refuses_symlink_ancestors() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("ferrix-backup-path-{}", uuid::Uuid::new_v4()));
+        private_directory(&root).unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+        assert!(private_directory(&root.join("link/nested")).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

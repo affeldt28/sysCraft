@@ -44,6 +44,9 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    BackupOperation {
+        spec: Box<crate::backup::coordinator::Spec>,
+    },
     DatabaseOperation {
         spec: Box<crate::databases::InstanceSpec>,
     },
@@ -334,6 +337,7 @@ impl Operation {
             return Err(ApiError::Forbidden);
         }
         match &self.request {
+            Action::BackupOperation { spec } => spec.validate(self),
             Action::DatabaseOperation { spec } => spec.validate(self),
             Action::WebsiteOperation { spec } => spec.validate(self),
             Action::ProxyOperation { spec } => spec.validate(self),

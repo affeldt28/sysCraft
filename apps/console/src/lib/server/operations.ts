@@ -38,7 +38,11 @@ export function componentId(id: string, role: string) {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export function agentOperationBody(payload: string) {
-	const { controlTransition: _transition, ...body } = unseal(payload) as Record<string, unknown>;
+	const {
+		controlTransition: _transition,
+		backupTransition: _backup,
+		...body
+	} = unseal(payload) as Record<string, unknown>;
 	return JSON.stringify(body);
 }
 export const publicOperation = (row: typeof operations.$inferSelect) => ({
@@ -443,6 +447,9 @@ export async function tick() {
 					);
 				}
 
+				if (row.resourceType === 'backup_repository') {
+					await (await import('./backups')).applyBackupResult(tx, row, receipt);
+				}
 				if (row.resourceType === 'website') {
 					if (row.type === 'website_deploy' && terminal) {
 						await (await import('./database-websites')).finishWebsiteDatabase(

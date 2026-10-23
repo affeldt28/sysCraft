@@ -232,6 +232,9 @@ pub fn container_body(
     value
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
+    if let Action::BackupOperation { spec } = &op.request {
+        return crate::backup::coordinator::execute(store, op, spec).await;
+    }
     if let Action::DatabaseOperation { spec } = &op.request {
         return crate::databases::execute(store, op, spec).await;
     }
@@ -836,6 +839,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     receipt.status = "Failed".into();
                     receipt.code = Some(
                         match e {
+                            ApiError::Backup(ref error) => error.code(),
                             ApiError::Database(ref error) => error.code(),
                             ApiError::Forbidden => "forbidden",
                             ApiError::Validation => "validation_error",
@@ -845,10 +849,11 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                         }
                         .into(),
                     );
-                    receipt.manual_intervention =
-                        matches!(&op.request, Action::DatabaseOperation { .. })
-                            || receipt.docker_id.is_some()
-                            || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
+                    receipt.manual_intervention = matches!(
+                        &op.request,
+                        Action::DatabaseOperation { .. } | Action::BackupOperation { .. }
+                    ) || receipt.docker_id.is_some()
+                        || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
                 }
                 Err(_) => {
                     receipt.status = "Interrupted".into();
@@ -884,6 +889,7 @@ async fn reconcile(
         Action::WebsiteOperation { .. }
             | Action::ProxyOperation { .. }
             | Action::DatabaseOperation { .. }
+            | Action::BackupOperation { .. }
     ) {
         return Ok(receipt);
     }

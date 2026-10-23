@@ -11,6 +11,7 @@ import {
 	primaryKey,
 	text,
 	timestamp,
+	unique,
 	uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
@@ -477,3 +478,244 @@ export const databaseAssociations = pgTable(
 		),
 	],
 );
+
+// Backup credentials use the existing authenticated encryption envelope, never public DTOs.
+export const backupSecrets = pgTable(
+	'backup_secrets',
+	{
+		id: text('id').primaryKey(),
+		subjectId: text('subject_id').notNull(),
+		purpose: text('purpose').notNull(),
+		envelope: text('envelope').notNull(),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [check('backup_secret_purpose', sql`${t.purpose} IN ('repository','storage')`)],
+);
+export const backupDestinations = pgTable(
+	'backup_destinations',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		name: text('name').notNull(),
+		configuration: jsonb('configuration')
+			.$type<import('@ferrix/api-contract').BackupDestination>()
+			.notNull(),
+		credentialId: text('credential_id').references(() => backupSecrets.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [unique('backup_destination_id_server').on(t.id, t.serverId)],
+);
+export const backupRepositories = pgTable(
+	'backup_repositories',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		destinationId: text('destination_id').notNull(),
+		name: text('name').notNull(),
+		credentialId: text('credential_id')
+			.notNull()
+			.references(() => backupSecrets.id),
+		repositoryIdentifier: text('repository_identifier'),
+		health: text('health').notNull().default('uninitialized'),
+		lastCheckedAt: time('last_checked_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		unique('backup_repository_id_server').on(t.id, t.serverId),
+		foreignKey({
+			columns: [t.id, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		foreignKey({
+			columns: [t.destinationId, t.serverId],
+			foreignColumns: [backupDestinations.id, backupDestinations.serverId],
+		}),
+		check(
+			'backup_repository_health',
+			sql`${t.health} IN ('uninitialized','ready','checked','unavailable','failed')`,
+		),
+	],
+);
+export const backupPolicies = pgTable(
+	'backup_policies',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		repositoryId: text('repository_id').notNull(),
+		name: text('name').notNull(),
+		resourceType: text('resource_type').notNull(),
+		resourceId: text('resource_id').notNull(),
+		databaseId: text('database_id').references(() => managedDatabases.id),
+		websiteId: text('website_id').references(() => websites.id),
+		volumeResourceId: text('volume_resource_id').references(() => dockerResources.id),
+		cron: text('cron').notNull(),
+		timezone: text('timezone').notNull(),
+		consistency: text('consistency').notNull(),
+		retention: jsonb('retention')
+			.$type<
+				import('zod').infer<typeof import('@ferrix/api-contract').backupRetentionSchema>
+			>()
+			.notNull(),
+		limits: jsonb('limits')
+			.$type<import('zod').infer<typeof import('@ferrix/api-contract').backupLimitsSchema>>()
+			.notNull(),
+		enabled: boolean('enabled').notNull().default(false),
+		lastRunAt: time('last_run_at'),
+		nextRunAt: time('next_run_at').notNull(),
+		consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		unique('backup_policy_identity').on(t.id, t.repositoryId, t.resourceId),
+		foreignKey({
+			columns: [t.repositoryId, t.serverId],
+			foreignColumns: [backupRepositories.id, backupRepositories.serverId],
+		}),
+		check(
+			'backup_policy_source',
+			sql`(${t.resourceType}='database' AND ${t.databaseId} IS NOT NULL AND ${t.resourceId}=${t.databaseId} AND ${t.websiteId} IS NULL AND ${t.volumeResourceId} IS NULL) OR (${t.resourceType}='website' AND ${t.websiteId} IS NOT NULL AND ${t.resourceId}=${t.websiteId} AND ${t.databaseId} IS NULL AND ${t.volumeResourceId} IS NULL) OR (${t.resourceType}='volume' AND ${t.volumeResourceId} IS NOT NULL AND ${t.resourceId}=${t.volumeResourceId} AND ${t.databaseId} IS NULL AND ${t.websiteId} IS NULL) OR (${t.resourceType}='configuration' AND ${t.resourceId}=${t.serverId} AND ${t.databaseId} IS NULL AND ${t.websiteId} IS NULL AND ${t.volumeResourceId} IS NULL)`,
+		),
+		foreignKey({
+			columns: [t.websiteId, t.serverId],
+			foreignColumns: [websites.id, websites.serverId],
+		}),
+		foreignKey({
+			columns: [t.volumeResourceId, t.serverId],
+			foreignColumns: [dockerResources.id, dockerResources.serverId],
+		}),
+		index('backup_policy_due').on(t.enabled, t.nextRunAt),
+		check(
+			'backup_policy_type',
+			sql`${t.resourceType} IN ('website','database','volume','configuration')`,
+		),
+		check('backup_policy_consistency', sql`${t.consistency} IN ('offline','best_effort')`),
+	],
+);
+export const backupRuns = pgTable(
+	'backup_runs',
+	{
+		id: text('id').primaryKey(),
+		policyId: text('policy_id')
+			.notNull()
+			.references(() => backupPolicies.id),
+		repositoryId: text('repository_id')
+			.notNull()
+			.references(() => backupRepositories.id),
+		resourceId: text('resource_id').notNull(),
+		operationId: text('operation_id')
+			.unique()
+			.references(() => operations.id),
+		window: time('window').notNull(),
+		status: text('status').notNull().default('Pending'),
+		errorCode: text('error_code'),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+		snapshotId: text('snapshot_id'),
+		bytes: doublePrecision('bytes'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('backup_run_window').on(t.policyId, t.window),
+		foreignKey({
+			columns: [t.policyId, t.repositoryId, t.resourceId],
+			foreignColumns: [
+				backupPolicies.id,
+				backupPolicies.repositoryId,
+				backupPolicies.resourceId,
+			],
+		}),
+		index('backup_runs_resource').on(t.resourceId, t.createdAt),
+	],
+);
+export const backupSnapshots = pgTable(
+	'backup_snapshots',
+	{
+		id: text('id').primaryKey(),
+		repositoryId: text('repository_id')
+			.notNull()
+			.references(() => backupRepositories.id),
+		policyId: text('policy_id')
+			.notNull()
+			.references(() => backupPolicies.id),
+		resourceId: text('resource_id').notNull(),
+		resourceType: text('resource_type').notNull(),
+		runId: text('run_id')
+			.notNull()
+			.unique()
+			.references(() => backupRuns.id),
+		resticId: text('restic_id').notNull(),
+		format: integer('format').notNull().default(1),
+		metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull(),
+		verification: text('verification').notNull().default('not_verified'),
+		verifiedAt: time('verified_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		forgottenAt: time('forgotten_at'),
+	},
+	(t) => [
+		uniqueIndex('backup_snapshot_repository_restic').on(t.repositoryId, t.resticId),
+		check(
+			'backup_snapshot_verification',
+			sql`${t.verification} IN ('not_verified','metadata_verified','repository_checked','restore_tested','verification_failed')`,
+		),
+		foreignKey({
+			columns: [t.policyId, t.repositoryId, t.resourceId],
+			foreignColumns: [
+				backupPolicies.id,
+				backupPolicies.repositoryId,
+				backupPolicies.resourceId,
+			],
+		}),
+	],
+);
+export const backupRestores = pgTable(
+	'backup_restores',
+	{
+		id: text('id').primaryKey(),
+		snapshotId: text('snapshot_id')
+			.notNull()
+			.references(() => backupSnapshots.id),
+		operationId: text('operation_id')
+			.notNull()
+			.unique()
+			.references(() => operations.id),
+		targetResourceId: text('target_resource_id'),
+		mode: text('mode').notNull(),
+		status: text('status').notNull().default('Pending'),
+		verification: jsonb('verification').$type<Record<string, unknown>>(),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [check('backup_restore_mode', sql`${t.mode} IN ('test','new','overwrite','files')`)],
+);
+export const backupRetentionReviews = pgTable('backup_retention_reviews', {
+	id: text('id').primaryKey(),
+	repositoryId: text('repository_id')
+		.notNull()
+		.references(() => backupRepositories.id),
+	policyId: text('policy_id')
+		.notNull()
+		.references(() => backupPolicies.id),
+	operationId: text('operation_id')
+		.notNull()
+		.unique()
+		.references(() => operations.id),
+	snapshotIds: jsonb('snapshot_ids').$type<string[]>().notNull(),
+	createdBy: text('created_by')
+		.notNull()
+		.references(() => user.id),
+	expiresAt: time('expires_at').notNull(),
+	appliedAt: time('applied_at'),
+	createdAt: time('created_at').notNull().defaultNow(),
+});

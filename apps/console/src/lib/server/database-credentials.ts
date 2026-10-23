@@ -22,7 +22,7 @@ const payloadSchema = z
 			.refine((value) => !/[\0\r\n]/.test(value)),
 	})
 	.strict();
-function configuration(env: Record<string, string | undefined>) {
+export function configuration(env: Record<string, string | undefined>) {
 	try {
 		const key = keySchema.parse(env.FERRIX_DATABASE_ENCRYPTION_KEY),
 			id = keyIdSchema.parse(env.FERRIX_DATABASE_KEY_ID ?? 'primary-v1');

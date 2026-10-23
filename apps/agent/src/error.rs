@@ -9,6 +9,8 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ApiError {
     #[error("{0}")]
+    Backup(#[from] crate::backup::BackupError),
+    #[error("{0}")]
     Database(#[from] ferrix_database::DatabaseError),
     #[error("resource ownership or capability denied")]
     Forbidden,
@@ -45,6 +47,7 @@ struct ErrorDetail {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = match self {
+            Self::Backup(ref error) => (StatusCode::BAD_GATEWAY, error.code()),
             Self::Database(ref error) => (StatusCode::BAD_GATEWAY, error.code()),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
