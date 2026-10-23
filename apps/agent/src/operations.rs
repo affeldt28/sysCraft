@@ -44,6 +44,9 @@ pub struct ContainerConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    SecurityOperation {
+        spec: Box<crate::security::management::Spec>,
+    },
     BackupOperation {
         spec: Box<crate::backup::coordinator::Spec>,
     },
@@ -123,6 +126,8 @@ pub struct Receipt {
 }
 #[derive(Default, Deserialize, Serialize)]
 pub struct Journal {
+    #[serde(default)]
+    pub security_decisions: BTreeMap<String, crate::security::management::ManualDecision>,
     #[serde(default)]
     pub backup_recovery: BTreeMap<String, crate::backup::models::RecoveryState>,
     #[serde(default)]
@@ -339,6 +344,7 @@ impl Operation {
             return Err(ApiError::Forbidden);
         }
         match &self.request {
+            Action::SecurityOperation { spec } => spec.validate(self),
             Action::BackupOperation { spec } => spec.validate(self),
             Action::DatabaseOperation { spec } => spec.validate(self),
             Action::WebsiteOperation { spec } => spec.validate(self),

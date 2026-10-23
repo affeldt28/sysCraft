@@ -721,6 +721,13 @@ export async function cancelOperation(id: string, actor: string) {
 			.set({ status: 'Cancelled', completedAt: new Date(), payload: null })
 			.where(eq(operations.id, id));
 
+		if (row.resourceType === 'security' && row.type === 'security_install') {
+			const { securityInstallations } = await import('./db/schema');
+			await tx
+				.update(securityInstallations)
+				.set({ desired: false, updatedAt: new Date() })
+				.where(eq(securityInstallations.serverId, row.serverId));
+		}
 		if (row.resourceType === 'backup_repository')
 			await (await import('./backups')).cancelBackupReservation(tx, id);
 		if (row.resourceType === 'database_instance') {

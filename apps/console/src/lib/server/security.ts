@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import { securityObservationSchema } from '@ferrix/api-contract';
+import { managedSecurityObservationSchema, securityObservationSchema } from '@ferrix/api-contract';
 import { agentQuery } from './agent';
 import { database } from './db';
 import { servers } from './db/schema';
@@ -10,6 +10,12 @@ export async function securityOverview(requestId: string) {
 	return Promise.all(
 		hosts.map(async (host) => {
 			try {
+				const managed = await agentQuery(
+					host.endpointRef,
+					`/api/v1/security/${host.id}`,
+					managedSecurityObservationSchema,
+					requestId,
+				).catch(() => null);
 				const observation = await agentQuery(
 					host.endpointRef,
 					'/api/v1/security',
@@ -21,6 +27,7 @@ export async function securityOverview(requestId: string) {
 					name: host.name,
 					state: 'available' as const,
 					observation,
+					managed,
 				};
 			} catch {
 				return {
@@ -28,6 +35,7 @@ export async function securityOverview(requestId: string) {
 					name: host.name,
 					state: 'unavailable' as const,
 					observation: null,
+					managed: null,
 				};
 			}
 		}),

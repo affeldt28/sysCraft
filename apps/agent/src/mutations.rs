@@ -232,6 +232,9 @@ pub fn container_body(
     value
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
+    if let Action::SecurityOperation { spec } = &op.request {
+        return crate::security::management::execute(store, op, spec).await;
+    }
     if let Action::BackupOperation { spec } = &op.request {
         return crate::backup::coordinator::execute(store, op, spec).await;
     }
@@ -859,7 +862,9 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     );
                     receipt.manual_intervention = matches!(
                         &op.request,
-                        Action::DatabaseOperation { .. } | Action::BackupOperation { .. }
+                        Action::DatabaseOperation { .. }
+                            | Action::BackupOperation { .. }
+                            | Action::SecurityOperation { .. }
                     ) || receipt.docker_id.is_some()
                         || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
                 }
@@ -895,6 +900,7 @@ async fn reconcile(
     if matches!(
         op.request,
         Action::WebsiteOperation { .. }
+            | Action::SecurityOperation { .. }
             | Action::ProxyOperation { .. }
             | Action::DatabaseOperation { .. }
             | Action::BackupOperation { .. }

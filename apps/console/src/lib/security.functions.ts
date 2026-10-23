@@ -1,3 +1,4 @@
+import { securityCommandSchema } from '@ferrix/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 export const getSecurityOverview = createServerFn({ method: 'GET' }).handler(() =>
 	import('./server/action').then(({ run }) =>
@@ -6,3 +7,13 @@ export const getSecurityOverview = createServerFn({ method: 'GET' }).handler(() 
 		),
 	),
 );
+
+export const mutateSecurity = createServerFn({ method: 'POST' })
+	.validator(securityCommandSchema)
+	.handler(({ data }) =>
+		import('./server/action').then(({ run }) =>
+			run('security.command', async (actor) =>
+				(await import('./server/security-management')).commandSecurity(data, actor),
+			),
+		),
+	);

@@ -54,6 +54,19 @@ pub fn router_with_store(
             "/api/v1/databases/probe",
             axum::routing::post(database_probe),
         )
+        .route(
+            "/api/v1/security/hardening",
+            get(|| async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    crate::security::hardening::observe(),
+                )
+                .await
+                .map_err(|_| ApiError::Timeout)?
+                .map(Json)
+            }),
+        )
+        .route("/api/v1/security/{id}", get(security_managed))
         .route("/api/v1/proxy/{id}", get(proxy))
         .route("/api/v1/websites/{id}", get(website))
         .route("/api/v1/websites", get(websites))
@@ -345,4 +358,13 @@ async fn database_catalog(
     crate::databases::catalog(&state.operations, probe)
         .await
         .map(Json)
+}
+
+async fn security_managed(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    Ok(Json(
+        crate::security::management::managed_observation(&state.operations, &id).await?,
+    ))
 }

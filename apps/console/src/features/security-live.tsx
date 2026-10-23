@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Card, DataTable, PageHeader, Tabs } from '@/components/shared/ui';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview } from '@/lib/security.functions';
+import { SecurityControls } from './security-controls';
 
 export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 	const query = useQuery({
@@ -55,7 +56,9 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 							id: row.serverId,
 							server: row.name,
 							discovery: row.observation?.discovery ?? 'Unavailable',
-							lapi: row.observation?.lapi ?? 'Unavailable',
+							lapi: row.managed?.lapi
+								? 'Managed LAPI reachable'
+								: (row.observation?.lapi ?? 'Unavailable'),
 							enforcement: 'Not verified',
 						}))}
 					/>
@@ -105,6 +108,7 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 					</p>
 				</Card>
 			) : null}
+			{tab === 'settings' ? <SecurityControls /> : null}
 			{tab === 'settings' ? (
 				<Card title="Read-only integration">
 					<p>
