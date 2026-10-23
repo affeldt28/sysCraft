@@ -124,6 +124,8 @@ pub struct Receipt {
 #[derive(Default, Deserialize, Serialize)]
 pub struct Journal {
     #[serde(default)]
+    pub backup_recovery: BTreeMap<String, crate::backup::models::RecoveryState>,
+    #[serde(default)]
     pub databases: BTreeMap<String, crate::databases::InstanceRecord>,
     #[serde(default)]
     pub websites: BTreeMap<String, crate::hosting::WebsiteRecord>,

@@ -128,7 +128,7 @@ impl Client {
                 for statement in [
                     format!("CREATE USER '{provision_user}'@'%' IDENTIFIED BY {admin}"),
                     format!(
-                        "GRANT CREATE, DROP, ALTER, INDEX, SELECT, INSERT, UPDATE, DELETE, EXECUTE, TRIGGER, SHOW VIEW, CREATE VIEW, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE USER ON *.* TO '{provision_user}'@'%' WITH GRANT OPTION"
+                        "GRANT CREATE, DROP, ALTER, INDEX, SELECT, INSERT, UPDATE, DELETE, EXECUTE, TRIGGER, SHOW VIEW, CREATE VIEW, CREATE TEMPORARY TABLES, LOCK TABLES, EVENT, CREATE USER ON *.* TO '{provision_user}'@'%' WITH GRANT OPTION"
                     ),
                     format!("CREATE USER '{monitor_user}'@'%' IDENTIFIED BY {monitor}"),
                     format!("GRANT PROCESS ON *.* TO '{monitor_user}'@'%'"),

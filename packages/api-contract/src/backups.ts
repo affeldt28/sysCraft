@@ -163,6 +163,28 @@ export const backupResultSchema = z
 		full_data: z.boolean().optional(),
 		steps: z.array(z.string().max(100)).max(32).optional(),
 		restored_resource_id: z.uuid().optional(),
+		manifest: z
+			.object({
+				format: z.literal(1),
+				resource_type: backupResourceTypeSchema,
+				resource_id: z.uuid(),
+				engine_version: z.string().nullable(),
+				engine: z.enum(['mariadb', 'postgres']).nullable().optional(),
+				consistency: z.enum(['offline', 'best_effort']),
+				files: z
+					.array(
+						z.enum([
+							'files.tar',
+							'database.dump',
+							'database.sql',
+							'configuration.json',
+						]),
+					)
+					.max(4),
+				agent_version: z.string().max(40),
+			})
+			.strict()
+			.optional(),
 		bytes: z.number().nonnegative().optional(),
 		preview: z
 			.array(z.string().regex(/^[a-f0-9]{64}$/))

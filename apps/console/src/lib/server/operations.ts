@@ -255,6 +255,7 @@ export async function tick() {
 	globals.__ferrixWorkerBusy = true;
 	try {
 		await initializeDatabase();
+		await (await import('./backups')).scheduleBackups();
 		const owner = crypto.randomUUID();
 		const claimed = await database().db.transaction(async (tx) => {
 			const [row] = await tx
@@ -720,6 +721,8 @@ export async function cancelOperation(id: string, actor: string) {
 			.set({ status: 'Cancelled', completedAt: new Date(), payload: null })
 			.where(eq(operations.id, id));
 
+		if (row.resourceType === 'backup_repository')
+			await (await import('./backups')).cancelBackupReservation(tx, id);
 		if (row.resourceType === 'database_instance') {
 			if (row.type === 'database_instance_deploy') {
 				await tx

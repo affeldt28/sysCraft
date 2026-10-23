@@ -98,3 +98,11 @@ pub struct Manifest {
     pub files: Vec<String>,
     pub metadata: serde_json::Value,
 }
+
+/// Non-secret cleanup intent survives agent restarts. It never authorizes adoption of unknown objects.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct RecoveryState {
+    pub stopped: Vec<crate::operations::Owned>,
+    pub helpers: Vec<crate::operations::Owned>,
+    pub readers: std::collections::BTreeMap<String, (String, String)>,
+}

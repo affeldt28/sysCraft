@@ -1,4 +1,9 @@
-import { backupRepositoryCommandSchema, backupRepositoryCreateSchema } from '@ferrix/api-contract';
+import {
+	backupPolicySchema,
+	backupRepositoryCommandSchema,
+	backupRepositoryCreateSchema,
+	backupRequestSchema,
+} from '@ferrix/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
@@ -33,3 +38,22 @@ export const exportBackupRecovery = createServerFn({ method: 'POST' })
 			),
 		),
 	);
+
+export const saveBackupSchedule = createServerFn({ method: 'POST' })
+	.validator(backupPolicySchema)
+	.handler(({ data }) =>
+		run('backup_policy.save', async (actor) =>
+			(await import('./server/backups')).saveBackupPolicy(data, actor),
+		),
+	);
+export const createBackup = createServerFn({ method: 'POST' })
+	.validator(backupRequestSchema)
+	.handler(({ data }) =>
+		run('backup.create', async (actor) =>
+			(await import('./server/backups')).requestBackup(data, actor),
+		),
+	);
+
+export const getBackupSources = createServerFn({ method: 'GET' }).handler(() =>
+	run('backups.sources', async () => (await import('./server/backups')).backupSources()),
+);

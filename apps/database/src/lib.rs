@@ -1,4 +1,5 @@
 //! Native database capabilities. Endpoints come from verified agent ownership, never browser URLs.
+mod backup;
 pub mod client;
 pub mod credentials;
 pub mod models;

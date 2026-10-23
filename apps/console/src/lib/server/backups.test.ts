@@ -17,6 +17,35 @@ vi.mock('./agent', () => ({
 	) => {
 		const body = JSON.parse(mutation.body);
 		expect(body.backupTransition).toBeUndefined();
+		const request = body.request.spec.request;
+		const captured =
+			request.command === 'backup'
+				? {
+						snapshot: {
+							id: 'c'.repeat(64),
+							time: new Date().toISOString(),
+							tags: [
+								`ferrix-repository:${body.resource_id}`,
+								`ferrix-resource:${request.source.server_id}`,
+								`ferrix-policy:${request.policy_id}`,
+								`ferrix-run:${request.run_id}`,
+							],
+							paths: ['/payload'],
+						},
+						bytes: 123,
+						verification: 'metadata_verified',
+						manifest: {
+							format: 1,
+							resource_type: request.source.type,
+							resource_id: request.source.server_id,
+							engine_version: null,
+							engine: null,
+							consistency: request.consistency,
+							files: ['configuration.json'],
+							agent_version: '0.1.0',
+						},
+					}
+				: null;
 		return {
 			id: body.id,
 			resource_id: body.resource_id,
@@ -27,8 +56,9 @@ vi.mock('./agent', () => ({
 			digest: null,
 			manual_intervention: false,
 			fingerprint: 'fixture',
-			result:
-				body.request.spec.request.command === 'initialize'
+			result: captured
+				? captured
+				: body.request.spec.request.command === 'initialize'
 					? { repository_id: 'a'.repeat(64), format: 2, remote: false }
 					: { verification: 'repository_checked', full_data: false },
 		};
@@ -40,12 +70,16 @@ import {
 	commandRepository,
 	createRepository,
 	exportRepositoryRecovery,
+	requestBackup,
+	saveBackupPolicy,
 } from './backups';
 import { closeDatabase, database, initializeDatabase } from './db';
 import {
 	auditEvents,
 	backupRepositories,
+	backupRuns,
 	backupSecrets,
+	backupSnapshots,
 	operations,
 	servers,
 	user,
@@ -133,6 +167,42 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		expect(complete?.payload).toBeNull();
 		const [checked] = await db.select().from(backupRepositories);
 		expect(checked?.lastCheckedAt).toBeInstanceOf(Date);
+		const policy = await saveBackupPolicy(
+			{
+				name: 'Control plane definitions',
+				repositoryId: job.resourceId,
+				source: { resourceType: 'configuration', resourceId: host!.id },
+				cron: '0 * * * *',
+				timezone: 'UTC',
+				consistency: 'offline',
+				enabled: false,
+				retention: { last: 2, hourly: 0, daily: 0, weekly: 0, monthly: 0, yearly: 0 },
+				limits: {
+					timeout_seconds: 480,
+					temporary_bytes: 10485760,
+					upload_kib: 0,
+					download_kib: 0,
+				},
+			},
+			'administrator',
+		);
+		const request = {
+			policyId: policy.id,
+			idempotencyKey: crypto.randomUUID(),
+			acknowledgeDowntime: false,
+		};
+		const backup = await requestBackup(request, 'administrator');
+		expect((await requestBackup(request, 'administrator')).id).toBe(backup.id);
+		await expect(
+			requestBackup({ ...request, idempotencyKey: crypto.randomUUID() }, 'administrator'),
+		).rejects.toThrow('conflict');
+		await tick();
+		const [run] = await db.select().from(backupRuns);
+		expect(run?.status).toBe('Succeeded');
+		const [snapshot] = await db.select().from(backupSnapshots);
+		expect(snapshot?.verification).toBe('metadata_verified');
+		expect(snapshot?.resticId).toBe('c'.repeat(64));
+		expect(JSON.stringify(await backupOverview())).not.toContain(recovery.password);
 		const audit = await db.select().from(auditEvents);
 		expect(audit.some((e) => e.action === 'backup_repository.recovery_export')).toBe(true);
 		expect(JSON.stringify(audit)).not.toContain(recovery.password);

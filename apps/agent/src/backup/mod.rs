@@ -1,5 +1,7 @@
 //! Restricted backup tools and managed repositories. No shell or caller-supplied paths.
+pub mod adapters;
 pub mod coordinator;
+pub mod docker_stream;
 pub mod models;
 pub mod process;
 pub mod repository;

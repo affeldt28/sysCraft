@@ -399,6 +399,63 @@ export async function applyBackupResult(
 		.where(eq(backupRepositories.id, row.resourceId));
 	if (result.success)
 		await tx.update(operations).set({ result: result.data }).where(eq(operations.id, row.id));
+	const [run] = await tx.select().from(backupRuns).where(eq(backupRuns.operationId, row.id));
+	if (run) {
+		const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(
+			receipt.status,
+		);
+		const data = result.success ? result.data : null;
+		if (
+			receipt.status === 'Succeeded' &&
+			(!data?.snapshot ||
+				!data.manifest ||
+				data.manifest.resource_id !== run.resourceId ||
+				![
+					`ferrix-repository:${run.repositoryId}`,
+					`ferrix-resource:${run.resourceId}`,
+					`ferrix-policy:${run.policyId}`,
+					`ferrix-run:${run.id}`,
+				].every((tag) => data.snapshot!.tags.includes(tag)))
+		)
+			throw new ControlError('agent_unavailable');
+		await tx
+			.update(backupRuns)
+			.set({
+				status: receipt.status,
+				errorCode: receipt.code,
+				startedAt: row.startedAt ?? new Date(),
+				...(terminal ? { completedAt: new Date() } : {}),
+				...(data?.snapshot ? { snapshotId: data.snapshot.id, bytes: data.bytes } : {}),
+			})
+			.where(eq(backupRuns.id, run.id));
+		if (receipt.status === 'Succeeded' && data?.snapshot && data.manifest) {
+			const [prior] = await tx
+				.select()
+				.from(backupSnapshots)
+				.where(eq(backupSnapshots.runId, run.id));
+			if (!prior)
+				await tx.insert(backupSnapshots).values({
+					id: crypto.randomUUID(),
+					repositoryId: run.repositoryId,
+					policyId: run.policyId,
+					resourceId: run.resourceId,
+					resourceType: data.manifest.resource_type,
+					runId: run.id,
+					resticId: data.snapshot.id,
+					metadata: data.manifest,
+					verification: 'metadata_verified',
+				});
+			await tx
+				.update(backupPolicies)
+				.set({ lastRunAt: new Date(), consecutiveFailures: 0 })
+				.where(eq(backupPolicies.id, run.policyId));
+		} else if (terminal) {
+			await tx
+				.update(backupPolicies)
+				.set({ consecutiveFailures: sql`${backupPolicies.consecutiveFailures}+1` })
+				.where(eq(backupPolicies.id, run.policyId));
+		}
+	}
 }
 export async function exportRepositoryRecovery(id: string, confirmName: string, actor: string) {
 	await administrator(actor);
@@ -431,4 +488,414 @@ export async function exportRepositoryRecovery(id: string, confirmName: string, 
 		warning:
 			'Sensitive recovery material. Store offline separately from Ferrix. Local repositories do not survive loss of their server.',
 	};
+}
+
+async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$inferSelect) {
+	const schema = await import('./db/schema');
+	async function logical(id: string) {
+		const [db] = await tx
+			.select()
+			.from(schema.managedDatabases)
+			.where(
+				and(eq(schema.managedDatabases.id, id), isNull(schema.managedDatabases.deletedAt)),
+			);
+		if (!db) throw new ControlError('not_found');
+		const [instance] = await tx
+			.select()
+			.from(schema.databaseInstances)
+			.where(
+				and(
+					eq(schema.databaseInstances.id, db.instanceId),
+					eq(schema.databaseInstances.serverId, policy.serverId),
+					eq(schema.databaseInstances.purpose, 'hosting'),
+					isNull(schema.databaseInstances.deletedAt),
+				),
+			);
+		if (!instance || instance.observedState !== 'ready') throw new ControlError('conflict');
+		const [key] = await tx
+			.select()
+			.from(schema.databaseCredentials)
+			.where(eq(schema.databaseCredentials.id, instance.adminCredentialId));
+		if (!key) throw new ControlError('internal_error');
+		return {
+			instance_id: instance.id,
+			database_id: db.id,
+			admin_password: (await import('./database-credentials')).decryptDatabaseCredential(
+				key.envelope,
+				instance.id,
+				'instance_admin',
+			),
+		};
+	}
+	if (policy.resourceType === 'database')
+		return { type: 'database', database: await logical(policy.resourceId) };
+	if (policy.resourceType === 'website') {
+		const [site] = await tx
+			.select()
+			.from(schema.websites)
+			.where(
+				and(
+					eq(schema.websites.id, policy.resourceId),
+					eq(schema.websites.serverId, policy.serverId),
+					isNull(schema.websites.deletedAt),
+				),
+			);
+		const [link] = await tx
+			.select()
+			.from(schema.databaseAssociations)
+			.where(eq(schema.databaseAssociations.websiteId, policy.resourceId));
+		if (!site || !link) throw new ControlError('database_instance_required');
+		return { type: 'website', website_id: site.id, database: await logical(link.databaseId) };
+	}
+	if (policy.resourceType === 'volume') {
+		const [volume] = await tx
+			.select()
+			.from(dockerResources)
+			.where(
+				and(
+					eq(dockerResources.id, policy.resourceId),
+					eq(dockerResources.serverId, policy.serverId),
+					eq(dockerResources.kind, 'volume'),
+					isNull(dockerResources.deletedAt),
+				),
+			);
+		if (!volume) throw new ControlError('forbidden');
+		return { type: 'volume', volume_id: volume.id };
+	}
+	if (policy.resourceType === 'configuration') {
+		if (policy.resourceId !== policy.serverId) throw new ControlError('forbidden');
+		const tables = {
+			servers: schema.servers,
+			resources: schema.dockerResources,
+			websites: schema.websites,
+			domains: schema.websiteDomains,
+			databaseInstances: schema.databaseInstances,
+			databases: schema.managedDatabases,
+			databaseUsers: schema.databaseUsers,
+			grants: schema.databaseGrants,
+			associations: schema.databaseAssociations,
+			databaseSecrets: schema.databaseCredentials,
+			hosting: schema.hostingInfrastructure,
+			repositories: schema.backupRepositories,
+			destinations: schema.backupDestinations,
+			backupSecrets: schema.backupSecrets,
+			policies: schema.backupPolicies,
+			settings: schema.settings,
+		};
+		const state: Record<string, unknown> = {};
+		for (const [name, table] of Object.entries(tables)) {
+			const rows = await tx.select().from(table).limit(1001);
+			if (rows.length > 1000) throw new ControlError('validation_error');
+			state[name] = rows;
+		}
+		const bundle = {
+			format: 'ferrix-recovery-v1',
+			schemaVersion: 7,
+			createdAt: new Date().toISOString(),
+			agentVersion: '0.1.0',
+			state,
+		};
+		if (Buffer.byteLength(JSON.stringify(bundle)) > 524288)
+			throw new ControlError('validation_error');
+		return { type: 'configuration', server_id: policy.serverId, bundle };
+	}
+	throw new ControlError('validation_error');
+}
+export async function saveBackupPolicy(
+	value: import('@ferrix/api-contract').BackupPolicyInput,
+	actor: string,
+) {
+	await administrator(actor);
+	const input = (await import('@ferrix/api-contract')).backupPolicySchema.parse(value);
+	const next = (await import('./backup-schedule')).nextBackupRun(
+		input.cron,
+		input.timezone,
+		new Date(),
+	);
+	const { repository: repo } = await repository(input.repositoryId);
+	return database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		await assertRepositoryIdle(tx, repo.id);
+		const id = input.id ?? crypto.randomUUID();
+		const policy = {
+			id,
+			serverId: repo.serverId,
+			repositoryId: repo.id,
+			name: input.name,
+			resourceType: input.source.resourceType,
+			resourceId: input.source.resourceId,
+			databaseId: input.source.resourceType === 'database' ? input.source.resourceId : null,
+			websiteId: input.source.resourceType === 'website' ? input.source.resourceId : null,
+			volumeResourceId:
+				input.source.resourceType === 'volume' ? input.source.resourceId : null,
+			cron: input.cron,
+			timezone: input.timezone,
+			consistency: input.consistency,
+			retention: input.retention,
+			limits: input.limits,
+			enabled: input.enabled,
+			nextRunAt: next,
+			createdBy: actor,
+			updatedAt: new Date(),
+		};
+		await sourceForBackup(tx, {
+			...policy,
+			createdAt: new Date(),
+			lastRunAt: null,
+			consecutiveFailures: 0,
+		});
+		if (input.id) {
+			const [existing] = await tx
+				.select()
+				.from(backupPolicies)
+				.where(eq(backupPolicies.id, id));
+			if (
+				!existing ||
+				existing.repositoryId !== repo.id ||
+				existing.resourceId !== policy.resourceId
+			)
+				throw new ControlError('forbidden');
+			await tx.update(backupPolicies).set(policy).where(eq(backupPolicies.id, id));
+		} else await tx.insert(backupPolicies).values(policy);
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'backup_policy.save',
+			resourceType: 'backup_policy',
+			resourceId: id,
+			result: 'saved',
+		});
+		return { id, nextRunAt: next.toISOString() };
+	});
+}
+async function reserveBackup(
+	tx: Transaction,
+	policy: typeof backupPolicies.$inferSelect,
+	key: string,
+	actor: string,
+	window: Date,
+) {
+	const [active] = await tx
+		.select()
+		.from(backupRuns)
+		.where(
+			and(
+				eq(backupRuns.resourceId, policy.resourceId),
+				sql`${backupRuns.status} IN ('Pending','Running','Interrupted')`,
+			),
+		);
+	if (active) throw new ControlError('conflict');
+	const source = await sourceForBackup(tx, policy),
+		runId = crypto.randomUUID();
+	const operation = await queueRepositoryOperation(
+		tx,
+		policy.repositoryId,
+		{
+			command: 'backup',
+			source,
+			policy_id: policy.id,
+			run_id: runId,
+			consistency: policy.consistency,
+		},
+		key,
+		actor,
+		fingerprint({ policyId: policy.id, window: window.toISOString() }),
+		'backup_create',
+		{
+			backupTransition: {
+				kind: 'backup',
+				runId,
+				policyId: policy.id,
+				resourceId: policy.resourceId,
+			},
+		},
+	);
+	// Limits are frozen with this operation, not read again while it runs.
+	const { unseal } = await import('./operation-security');
+	const body = unseal(operation.payload!) as {
+		request: { spec: { limits: typeof policy.limits } };
+	};
+	body.request.spec.limits = policy.limits;
+	await tx
+		.update(operations)
+		.set({ payload: seal(body) })
+		.where(eq(operations.id, operation.id));
+	await tx.insert(backupRuns).values({
+		id: runId,
+		policyId: policy.id,
+		repositoryId: policy.repositoryId,
+		resourceId: policy.resourceId,
+		operationId: operation.id,
+		window,
+		status: 'Pending',
+	});
+	return operation;
+}
+export async function requestBackup(
+	value: import('zod').infer<typeof import('@ferrix/api-contract').backupRequestSchema>,
+	actor: string,
+) {
+	await administrator(actor);
+	const input = (await import('@ferrix/api-contract')).backupRequestSchema.parse(value);
+	const row = await database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		const [old] = await tx
+			.select()
+			.from(operations)
+			.where(eq(operations.idempotencyKey, input.idempotencyKey));
+		if (old) {
+			const [run] = await tx
+				.select()
+				.from(backupRuns)
+				.where(eq(backupRuns.operationId, old.id));
+			if (old.requestedBy !== actor || run?.policyId !== input.policyId)
+				throw new ControlError('validation_error');
+			return old;
+		}
+		const [policy] = await tx
+			.select()
+			.from(backupPolicies)
+			.where(eq(backupPolicies.id, input.policyId));
+		if (!policy) throw new ControlError('not_found');
+		if (
+			policy.consistency === 'offline' &&
+			policy.resourceType !== 'database' &&
+			policy.resourceType !== 'configuration' &&
+			!input.acknowledgeDowntime
+		)
+			throw new ControlError('validation_error');
+		return reserveBackup(tx, policy, input.idempotencyKey, actor, new Date());
+	});
+	ensureWorker();
+	return publicOperation(row);
+}
+export async function scheduleBackups(now = new Date()) {
+	await database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		const due = await tx
+			.select()
+			.from(backupPolicies)
+			.where(
+				and(eq(backupPolicies.enabled, true), sql`${backupPolicies.nextRunAt} <= ${now}`),
+			)
+			.orderBy(backupPolicies.nextRunAt)
+			.limit(10)
+			.for('update', { skipLocked: true });
+		for (const policy of due) {
+			const next = (await import('./backup-schedule')).nextBackupRun(
+				policy.cron,
+				policy.timezone,
+				now,
+			);
+			const [previous] = await tx
+				.select()
+				.from(backupRuns)
+				.where(
+					and(
+						eq(backupRuns.policyId, policy.id),
+						eq(backupRuns.window, policy.nextRunAt),
+					),
+				);
+			await tx
+				.update(backupPolicies)
+				.set({ nextRunAt: next, updatedAt: now })
+				.where(eq(backupPolicies.id, policy.id));
+			if (previous) continue;
+			// A catch-up creates at most one run per policy; never replay every missed interval.
+			const [actor] = await tx.select().from(user).where(eq(user.id, policy.createdBy));
+			const [busy] = await tx
+				.select()
+				.from(operations)
+				.where(
+					and(
+						eq(operations.serverId, policy.serverId),
+						sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention})`,
+					),
+				);
+			if (actor?.role !== 'admin' || busy) {
+				await tx.insert(backupRuns).values({
+					id: crypto.randomUUID(),
+					policyId: policy.id,
+					repositoryId: policy.repositoryId,
+					resourceId: policy.resourceId,
+					window: policy.nextRunAt,
+					status: 'Skipped',
+					errorCode: actor?.role !== 'admin' ? 'forbidden' : 'backup_busy',
+					completedAt: now,
+				});
+				await tx.insert(auditEvents).values({
+					id: crypto.randomUUID(),
+					actor: policy.createdBy,
+					action: 'backup.skipped',
+					resourceType: policy.resourceType,
+					resourceId: policy.resourceId,
+					result: 'Skipped',
+				});
+				continue;
+			}
+			await reserveBackup(
+				tx,
+				policy,
+				crypto.randomUUID(),
+				policy.createdBy,
+				policy.nextRunAt,
+			);
+		}
+	});
+}
+
+export async function cancelBackupReservation(tx: Transaction, id: string) {
+	await tx
+		.update(backupRuns)
+		.set({ status: 'Cancelled', completedAt: new Date() })
+		.where(eq(backupRuns.operationId, id));
+}
+export async function backupSources() {
+	const schema = await import('./db/schema'),
+		db = database().db;
+	const volumes = await db
+		.select({
+			id: dockerResources.id,
+			name: dockerResources.name,
+			serverId: dockerResources.serverId,
+		})
+		.from(dockerResources)
+		.where(and(eq(dockerResources.kind, 'volume'), isNull(dockerResources.deletedAt)));
+	const sites = await db
+		.select({
+			id: schema.websites.id,
+			name: schema.websites.name,
+			serverId: schema.websites.serverId,
+		})
+		.from(schema.websites)
+		.innerJoin(
+			schema.databaseAssociations,
+			eq(schema.databaseAssociations.websiteId, schema.websites.id),
+		)
+		.where(isNull(schema.websites.deletedAt));
+	const databases = await db
+		.select({
+			id: schema.managedDatabases.id,
+			name: schema.managedDatabases.name,
+			serverId: schema.databaseInstances.serverId,
+		})
+		.from(schema.managedDatabases)
+		.innerJoin(
+			schema.databaseInstances,
+			eq(schema.databaseInstances.id, schema.managedDatabases.instanceId),
+		)
+		.where(
+			and(
+				isNull(schema.managedDatabases.deletedAt),
+				isNull(schema.databaseInstances.deletedAt),
+				eq(schema.databaseInstances.purpose, 'hosting'),
+			),
+		);
+	const hosts = await db.select({ id: servers.id, name: servers.name }).from(servers);
+	return [
+		...volumes.map((v) => ({ ...v, type: 'volume' as const })),
+		...sites.map((v) => ({ ...v, type: 'website' as const })),
+		...databases.map((v) => ({ ...v, type: 'database' as const })),
+		...hosts.map((v) => ({ ...v, serverId: v.id, type: 'configuration' as const })),
+	];
 }

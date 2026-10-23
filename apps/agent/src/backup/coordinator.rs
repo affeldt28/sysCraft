@@ -14,6 +14,12 @@ use std::path::PathBuf;
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Initialize,
+    Backup {
+        source: super::adapters::Source,
+        policy_id: String,
+        run_id: String,
+        consistency: String,
+    },
     Inspect,
     Check {
         full_data: bool,
@@ -50,6 +56,20 @@ impl Spec {
                 return Err(ApiError::Validation);
             }
         }
+        if let Request::Backup {
+            source,
+            policy_id,
+            run_id,
+            consistency,
+        } = &self.request
+        {
+            source.validate()?;
+            identifier(policy_id)?;
+            identifier(run_id)?;
+            if !["offline", "best_effort"].contains(&consistency.as_str()) {
+                return Err(ApiError::Validation);
+            }
+        }
         Ok(())
     }
 }
@@ -71,7 +91,25 @@ pub async fn execute(
         spec.limits.clone(),
         matches!(spec.request, Request::Initialize),
     )?;
-    let result = repository_command(&session, &spec.request).await?;
+    let result = if let Request::Backup {
+        source,
+        policy_id,
+        run_id,
+        consistency,
+    } = &spec.request
+    {
+        stage(store, operation, "capture_started", 15).await?;
+        let (payload, manifest, bytes) =
+            super::adapters::capture(store, operation, &session, source, consistency).await?;
+        stage(store, operation, "source_captured", 60).await?;
+        let snapshot = session
+            .backup(&payload, source.resource_id(), policy_id, run_id)
+            .await?;
+        stage(store, operation, "snapshot_recorded", 95).await?;
+        json!({"snapshot":snapshot,"bytes":bytes,"verification":"metadata_verified","manifest":{"format":manifest.format,"resource_type":manifest.resource_type,"resource_id":manifest.resource_id,"engine_version":manifest.engine_version,"engine":manifest.metadata.get("engine"),"consistency":manifest.consistency,"files":manifest.files,"agent_version":manifest.agent_version}})
+    } else {
+        repository_command(&session, &spec.request).await?
+    };
     let mut journal = store.journal.lock().await;
     let receipt = journal
         .operations
@@ -82,6 +120,7 @@ pub async fn execute(
 }
 async fn repository_command(session: &Session, request: &Request) -> Result<Value> {
     match request {
+        Request::Backup { .. } => Err(BackupError::Validation),
         Request::Initialize => session.initialize().await,
         Request::Inspect => session.inspect().await,
         Request::Check { full_data } => session.check(*full_data).await,
@@ -119,4 +158,23 @@ async fn repository_command(session: &Session, request: &Request) -> Result<Valu
             Ok(json!({"preview":remove}))
         }
     }
+}
+
+pub async fn stage(
+    store: &Store,
+    operation: &Operation,
+    name: &str,
+    progress: u8,
+) -> std::result::Result<(), ApiError> {
+    let mut journal = store.journal.lock().await;
+    let receipt = journal
+        .operations
+        .get_mut(&operation.id)
+        .ok_or(ApiError::Internal)?;
+    let result = receipt.result.get_or_insert_with(|| json!({"steps":[]}));
+    if let Some(steps) = result.get_mut("steps").and_then(Value::as_array_mut) {
+        steps.push(json!(name));
+    }
+    receipt.progress = progress;
+    store.save(&journal).await
 }

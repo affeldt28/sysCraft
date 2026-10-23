@@ -298,14 +298,22 @@ impl Session {
             format!("--limit-download={}", self.limits.download_kib),
         ];
         arguments.extend_from_slice(args);
-        process::run(
+        let work = process::run(
             &self.executable,
             &arguments,
             &self.environment,
             &self.workspace,
             self.limits.timeout_seconds,
-        )
-        .await
+        );
+        let quota = async {
+            loop {
+                if workspace_bytes(&self.workspace)? > self.limits.temporary_bytes {
+                    return Err(BackupError::Limit);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        };
+        tokio::select! { result=work=>result, result=quota=>result }
     }
     pub async fn initialize(&self) -> Result<Value> {
         self.command(&["init".into(), "--repository-version=2".into()])
@@ -480,6 +488,35 @@ impl Session {
         serde_json::from_slice(&self.command(&args).await?).map_err(|_| BackupError::Integrity)
     }
 }
+
+fn workspace_bytes(root: &Path) -> Result<u64> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut total = 0u64;
+    let mut count = 0usize;
+    while let Some(path) = pending.pop() {
+        for entry in std::fs::read_dir(path).map_err(|_| BackupError::Storage)? {
+            let entry = entry.map_err(|_| BackupError::Storage)?;
+            let metadata =
+                std::fs::symlink_metadata(entry.path()).map_err(|_| BackupError::Storage)?;
+            count += 1;
+            if count > 100000 {
+                return Err(BackupError::Limit);
+            }
+            if metadata.file_type().is_symlink() {
+                return Err(BackupError::Integrity);
+            }
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else {
+                total = total
+                    .checked_add(metadata.len())
+                    .ok_or(BackupError::Limit)?;
+            }
+        }
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

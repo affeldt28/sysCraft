@@ -33,6 +33,7 @@ import {
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { containerProvider, keys, unwrap } from '@/lib/providers';
+import { BackupHosting } from './backup-hosting';
 import { DatabaseHosting } from './database-hosting';
 import { DockerLogs } from './docker-logs';
 import {
@@ -151,6 +152,27 @@ export function LivePages({ children }: { children: ReactNode }) {
 		) : (
 			<ManagedContainerList />
 		);
+	if (parts[0] === 'backups')
+		return (
+			<BackupHosting
+				section={parts[1]}
+				backupId={
+					parts[1] &&
+					![
+						'storage',
+						'schedules',
+						'new',
+						'history',
+						'verification',
+						'settings',
+					].includes(parts[1])
+						? parts[1]
+						: undefined
+				}
+			/>
+		);
+	if (['websites', 'databases'].includes(parts[0] ?? '') && parts[2] === 'backups')
+		return <BackupHosting resourceId={parts[1]} />;
 	if (parts[0] === 'websites')
 		return parts[1] === 'new' ? (
 			<CreateHostedWebsite />

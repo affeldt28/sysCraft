@@ -320,6 +320,14 @@ pub(crate) async fn execute_internal(
                     }),
                     model({
                         let mut body = container_body(config, &image.0, labels, mounts, networks);
+                        if hosting
+                            && config
+                                .labels
+                                .get("ferrix.backup-helper")
+                                .is_some_and(|v| v == "isolated")
+                        {
+                            body["HostConfig"]["NetworkMode"] = json!("none");
+                        }
                         if hosting {
                             body["HostConfig"]["CapAdd"] = json!([
                                 "CHOWN",
