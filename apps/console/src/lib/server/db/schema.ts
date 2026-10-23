@@ -719,3 +719,78 @@ export const backupRetentionReviews = pgTable('backup_retention_reviews', {
 	appliedAt: time('applied_at'),
 	createdAt: time('created_at').notNull().defaultNow(),
 });
+
+// CrowdSec remains authoritative for alerts and decisions; these are Ferrix resources only.
+export const securityInstallations = pgTable(
+	'security_installations',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.unique()
+			.references(() => servers.id),
+		ownership: text('ownership').notNull().default('external_read_only'),
+		containerId: text('container_id'),
+		engineVersion: text('engine_version'),
+		desired: boolean('desired').notNull().default(false),
+		observed: jsonb('observed').$type<import('@ferrix/api-contract').SecurityObservation>(),
+		lastObservedAt: time('last_observed_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		unique('security_installation_server').on(t.id, t.serverId),
+		check(
+			'security_installation_ownership',
+			sql`${t.ownership} IN ('managed','external_read_only')`,
+		),
+		check(
+			'security_external_read_only',
+			sql`${t.ownership} = 'managed' OR ${t.desired} = false`,
+		),
+	],
+);
+export const securityPolicies = pgTable(
+	'security_policies',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		name: text('name').notNull(),
+		configuration: jsonb('configuration')
+			.$type<import('@ferrix/api-contract').SecurityPolicy>()
+			.notNull(),
+		revision: integer('revision').notNull().default(1),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		unique('security_policy_server').on(t.id, t.serverId),
+		unique('security_policy_name').on(t.serverId, t.name),
+		check('security_policy_revision', sql`${t.revision} > 0`),
+	],
+);
+export const securityCredentials = pgTable(
+	'security_credentials',
+	{
+		id: text('id').primaryKey(),
+		installationId: text('installation_id')
+			.notNull()
+			.references(() => securityInstallations.id),
+		purpose: text('purpose').notNull(),
+		envelope: text('envelope').notNull(),
+		createdAt: time('created_at').notNull().defaultNow(),
+		rotatedAt: time('rotated_at'),
+	},
+	(t) => [
+		unique('security_credential_purpose').on(t.installationId, t.purpose),
+		check(
+			'security_credential_capability',
+			sql`${t.purpose} IN ('decision_reader','watcher','traefik_bouncer')`,
+		),
+	],
+);

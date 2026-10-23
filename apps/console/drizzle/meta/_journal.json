@@ -57,6 +57,13 @@
 			"when": 1792695402490,
 			"tag": "0007_real_robbie_robertson",
 			"breakpoints": true
+		},
+		{
+			"idx": 8,
+			"version": "7",
+			"when": 1792796283613,
+			"tag": "0008_fantastic_gamora",
+			"breakpoints": true
 		}
 	]
 }

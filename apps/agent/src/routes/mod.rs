@@ -43,6 +43,10 @@ pub fn router_with_store(
     let protected = Router::new()
         .route("/api/v1/status", get(status))
         .route(
+            "/api/v1/security",
+            get(|| async { Json(crate::security::observe().await) }),
+        )
+        .route(
             "/api/v1/databases/catalog",
             axum::routing::post(database_catalog),
         )

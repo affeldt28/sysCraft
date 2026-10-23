@@ -139,4 +139,5 @@ export * from './backups';
 export * from './databases';
 export * from './operations';
 export * from './proxy';
+export * from './security';
 export * from './websites';
