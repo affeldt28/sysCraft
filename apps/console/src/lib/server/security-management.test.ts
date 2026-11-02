@@ -6,10 +6,20 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tanstack/react-start/server-only', () => ({}));
 
+import { securityPolicySchema } from '@ferrix/api-contract';
 import { closeDatabase, database, initializeDatabase } from './db';
-import { auditEvents, operations, securityCredentials, servers, user } from './db/schema';
+import {
+	auditEvents,
+	operations,
+	securityCredentials,
+	securityPolicies,
+	servers,
+	user,
+} from './db/schema';
 import { unseal } from './operation-security';
-import { commandSecurity } from './security-management';
+import { componentId } from './operations';
+import { applySecurityResult, commandSecurity } from './security-management';
+import { decryptSecuritySecret } from './security-secrets';
 
 it('requires an administrator and queues encrypted idempotent security capabilities', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ferrix-security-queue-'));
@@ -58,6 +68,66 @@ it('requires an administrator and queues encrypted idempotent security capabilit
 		expect(JSON.stringify(await db.select().from(auditEvents))).not.toContain(
 			body.request.spec.request.bouncer_key,
 		);
+		await db
+			.update(operations)
+			.set({ status: 'Succeeded', payload: null })
+			.where(eq(operations.id, job.id));
+		const rotation = {
+			serverId: host!.id,
+			command: 'rotate_key' as const,
+			expectedRevision: 1,
+			acknowledgeRestart: true as const,
+			idempotencyKey: crypto.randomUUID(),
+		};
+		await expect(commandSecurity(rotation, 'admin')).rejects.toThrow('conflict');
+		await db.insert(securityPolicies).values({
+			id: componentId(host!.id, 'security-policy'),
+			serverId: host!.id,
+			name: 'Basic',
+			configuration: securityPolicySchema.parse({
+				name: 'Basic',
+				remediation: true,
+				appsec: 'disabled',
+				failurePolicy: 'closed',
+				trustedProxyNetworks: [],
+			}),
+			revision: 1,
+			createdBy: 'admin',
+		});
+		const rotated = await commandSecurity(rotation, 'admin');
+		const [rotationRow] = await db
+			.select()
+			.from(operations)
+			.where(eq(operations.id, rotated.id));
+		const rotationBody = unseal(rotationRow!.payload!) as {
+			request: { spec: { request: { bouncer_key: string; new_bouncer_key: string } } };
+		};
+		const oldKey = rotationBody.request.spec.request.bouncer_key,
+			newKey = rotationBody.request.spec.request.new_bouncer_key;
+		expect(newKey).toHaveLength(64);
+		expect(newKey).not.toBe(oldKey);
+		const readKey = async () => {
+			const [stored] = await db.select().from(securityCredentials);
+			return decryptSecuritySecret(
+				stored!.envelope,
+				stored!.installationId,
+				'traefik_bouncer',
+			).credential;
+		};
+		expect(await readKey()).toBe(oldKey);
+		await db.transaction((tx) =>
+			applySecurityResult(tx, rotationRow!, { status: 'Failed', result: {} }),
+		);
+		expect(await readKey()).toBe(oldKey);
+		await db.transaction((tx) =>
+			applySecurityResult(tx, rotationRow!, {
+				status: 'Succeeded',
+				result: { security_command: 'applied' },
+			}),
+		);
+		expect(await readKey()).toBe(newKey);
+		expect(JSON.stringify(rotated)).not.toContain(newKey);
+		expect(JSON.stringify(await db.select().from(auditEvents))).not.toContain(newKey);
 	} finally {
 		clearInterval(globals.__ferrixWorker);
 		delete globals.__ferrixWorker;

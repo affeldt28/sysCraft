@@ -23,6 +23,7 @@ import {
 	User,
 	X,
 } from '@/components/ui/icons';
+import { useSecurityNotifications } from '@/features/security-notifications';
 import { authClient } from '@/lib/auth-client';
 import { getPreferences } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
@@ -63,7 +64,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [query, setQuery] = useState('');
 	const [notes, setNotes] = useState(false);
 	const collapsed = state.settings.collapsed;
-	const unread = live ? 0 : state.notifications.filter((n) => !n.read).length;
+	const securityNotifications = useSecurityNotifications(live);
+	const notifications = live
+		? (securityNotifications.query.data ?? []).map((note) => ({
+				...note,
+				href: '/security/servers',
+			}))
+		: state.notifications;
+	const markRead = (id?: string) => {
+		if (live) securityNotifications.read.mutate(id);
+		else service.markRead(id);
+	};
+	const unread = notifications.filter((note) => !note.read).length;
 	useEffect(() => {
 		try {
 			const stored = localStorage.getItem('ferrix-sidebar');
@@ -280,17 +292,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 											<h2>Notifications</h2>
 											<button
 												className="text-xs text-muted-foreground hover:text-foreground"
-												onClick={() => service.markRead()}
+												onClick={() => markRead()}
 											>
 												Mark all read
 											</button>
 										</div>
-										{state.notifications.slice(0, 4).map((note) => (
+										{notifications.slice(0, 4).map((note) => (
 											<NavLink
 												key={note.id}
 												href={note.href}
 												onClick={() => {
-													service.markRead(note.id);
+													markRead(note.id);
 													setNotes(false);
 												}}
 												className="notification-preview"
@@ -308,10 +320,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 												</div>
 											</NavLink>
 										))}
-										{state.notifications.length === 0 && (
+										{notifications.length === 0 && (
 											<Empty
 												title="You're all caught up"
-												description="No notifications in this session."
+												description={
+													securityNotifications.query.isError && live
+														? 'Notifications unavailable.'
+														: 'No notifications to show.'
+												}
 											/>
 										)}
 										<NavLink

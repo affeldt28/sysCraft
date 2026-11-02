@@ -86,6 +86,25 @@ it('authenticates over a Unix socket, verifies identity and rejects malformed re
 			(await agentQuery('local', '/api/v1/status', agentIdentitySchema, 'test-request', env))
 				.identity,
 		).toBe('test-agent');
+		for (const path of [
+			'/api/v1/security',
+			'/api/v1/security/hardening',
+			`/api/v1/security/${crypto.randomUUID()}`,
+		]) {
+			await expect(requestAgent('local', path, 'test-request', env)).resolves.toEqual({
+				invalid: true,
+			});
+		}
+		for (const path of [
+			'/api/v1/security/untrusted',
+			'/api/v1/security/../status',
+			'/api/v1/security/hardening?url=http://example.test',
+			'/api/v1/security//hardening',
+		]) {
+			await expect(requestAgent('local', path, 'test-request', env)).rejects.toMatchObject({
+				code: 'validation_error',
+			});
+		}
 		await expect(
 			agentQuery('local', '/api/v1/system/metrics', systemMetricsSchema, 'test-request', env),
 		).rejects.toMatchObject({ code: 'agent_unavailable' });

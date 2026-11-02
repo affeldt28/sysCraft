@@ -90,6 +90,8 @@ struct Router {
     rule: String,
     entry_points: Vec<String>,
     service: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    middlewares: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +137,7 @@ impl Dynamic {
                             .join(" || "),
                         entry_points: vec!["web".into()],
                         service: key.clone(),
+                        middlewares: vec![],
                     },
                 )]),
                 services: BTreeMap::from([(
@@ -256,7 +259,7 @@ pub async fn ensure(
     Ok(proxy)
 }
 
-async fn api(docker: &Docker, proxy: &Owned, path: &str) -> Result<Value, ApiError> {
+pub(crate) async fn api(docker: &Docker, proxy: &Owned, path: &str) -> Result<Value, ApiError> {
     if !["/api/rawdata", "/api/version"].contains(&path) {
         return Err(ApiError::Forbidden);
     }
@@ -292,14 +295,20 @@ async fn file_command(
     exec(docker, &proxy.docker_id, argv, vec![], None).await?;
     Ok(())
 }
-fn effective(actual: &Value, expected: &Value) -> bool {
+pub(crate) fn effective(actual: &Value, expected: &Value) -> bool {
     ["routers", "services"].iter().all(|kind| {
         expected["http"][kind].as_object().is_none_or(|items| {
             items.iter().all(|(key, value)| {
                 let actual = &actual[kind][format!("{key}@file")];
                 actual["status"] == "enabled"
                     && if *kind == "routers" {
-                        actual["rule"] == value["rule"]
+                        actual["middlewares"]
+                            .as_array()
+                            .map_or(&[][..], |v| v.as_slice())
+                            == value["middlewares"]
+                                .as_array()
+                                .map_or(&[][..], |v| v.as_slice())
+                            && actual["rule"] == value["rule"]
                             && actual["service"] == value["service"]
                             && actual["entryPoints"] == value["entryPoints"]
                     } else {
@@ -328,7 +337,32 @@ pub async fn apply_website(
     id: &str,
     hosts: &[String],
 ) -> Result<(), ApiError> {
-    let dynamic = Dynamic::website(id, hosts)?;
+    let mut dynamic = Dynamic::website(id, hosts)?;
+    if let Some(security) = store
+        .journal
+        .lock()
+        .await
+        .security_configuration
+        .get(server)
+        && security.policy.remediation
+        && !security.exclusions.iter().any(|s| s == id)
+        && (security.protect_all || security.protected_sites.iter().any(|s| s == id))
+    {
+        for router in dynamic.http.routers.values_mut() {
+            let mut middlewares = vec![];
+            if !security.policy.route_allowlist.is_empty() {
+                middlewares.push("ferrix-route-allowlist@file".into());
+            }
+            if security.policy.rate_average > 0 {
+                middlewares.push("ferrix-rate@file".into());
+            }
+            middlewares.push("ferrix-security@file".into());
+            if security.policy.secure_headers {
+                middlewares.push("ferrix-headers@file".into());
+            }
+            router.middlewares = middlewares;
+        }
+    }
     let expected = serde_json::to_value(dynamic).map_err(|_| ApiError::Internal)?;
     let docker = connect()?;
     let proxy = own(store, &component(server, "proxy"), "container").await?;

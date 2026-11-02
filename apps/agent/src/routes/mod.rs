@@ -11,7 +11,6 @@ use axum::{
     routing::get,
 };
 use std::sync::Arc;
-use subtle::ConstantTimeEq;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,6 +33,10 @@ pub fn router_with_store(
     identity: String,
     operations: crate::operations::Store,
 ) -> Router {
+    let authentication = crate::auth::TokenAuthentication {
+        current: Arc::new(token),
+        previous: operations.previous_token.clone(),
+    };
     let state = AppState {
         monitor: crate::monitor::Monitor::start(),
         identity,
@@ -84,10 +87,7 @@ pub fn router_with_store(
         .route("/api/v1/docker/containers/{id}/logs", get(logs))
         .route("/api/v1/docker/containers/{id}/logs/follow", get(follow))
         .with_state(state)
-        .route_layer(middleware::from_fn_with_state(
-            Arc::new(token),
-            authenticate,
-        ));
+        .route_layer(middleware::from_fn_with_state(authentication, authenticate));
     Router::new()
         .route("/health", get(health::health))
         .route(
@@ -113,7 +113,7 @@ pub fn router_with_store(
 }
 
 async fn authenticate(
-    State(token): State<Arc<String>>,
+    State(token): State<crate::auth::TokenAuthentication>,
     headers: HeaderMap,
     request: Request,
     next: Next,
@@ -123,7 +123,7 @@ async fn authenticate(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or(ApiError::Unauthorized)?;
-    if !bool::from(supplied.as_bytes().ct_eq(token.as_bytes())) {
+    if !token.accepts(supplied) {
         return Err(ApiError::Unauthorized);
     }
     let mut response = next.run(request).await;

@@ -432,7 +432,7 @@ async fn sql(
     )
     .await
 }
-async fn attach_shared(
+pub(crate) async fn attach_shared(
     docker: &Docker,
     store: &Store,
     network: &Owned,
@@ -823,10 +823,10 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     store,
                     &db,
                     &spec.database_root_password,
-                    "SELECT 1;".into(),
+                    "SELECT @@skip_networking;".into(),
                 )
                 .await
-                .is_ok()
+                .is_ok_and(|value| value.trim() == "0")
                 {
                     ready = true;
                     break;

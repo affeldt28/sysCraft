@@ -34,7 +34,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.identity.clone(),
         state_path,
     )
-    .await?;
+    .await?
+    .with_previous_token(config.previous_token);
     // The persistent journal lock is held before inspecting/removing a stale socket.
     // A live listener, non-socket file, or differently owned socket is never removed.
     if config.socket.exists() {
@@ -57,6 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let listener = tokio::net::UnixListener::bind(&config.socket)?;
     std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
+    let security_maintenance = ferrix_agent::security::maintenance::spawn(store.clone());
     tracing::info!("agent listening on private Unix socket");
     axum::serve(
         listener,
@@ -64,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .with_graceful_shutdown(shutdown())
     .await?;
+    security_maintenance.abort();
     std::fs::remove_file(&config.socket)?;
     Ok(())
 }

@@ -141,3 +141,57 @@ async fn proxy_observation_is_private_and_does_not_adopt_external_resources() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn rotation_accepts_only_current_and_unexpired_previous_transport_credentials() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let current = "a".repeat(64);
+    let previous = "b".repeat(64);
+    for expired in [false, true] {
+        let deadline = if expired { now - 1 } else { now + 30 };
+        let created = if expired { now - 60 } else { now };
+        let token = ferrix_agent::auth::PreviousToken::parse(
+            previous.clone(),
+            &deadline.to_string(),
+            &current,
+            created,
+        )
+        .unwrap();
+        let store =
+            ferrix_agent::operations::Store::new(current.clone(), "rotation-fixture".into())
+                .with_previous_token(Some(token));
+        let app = ferrix_agent::routes::router_with_store(
+            current.clone(),
+            "rotation-fixture".into(),
+            store,
+        );
+        for (supplied, permitted) in [
+            (&current, true),
+            (&previous, !expired),
+            (&"c".repeat(64), false),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/api/v1/status")
+                        .header("authorization", format!("Bearer {supplied}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                if permitted {
+                    StatusCode::OK
+                } else {
+                    StatusCode::UNAUTHORIZED
+                }
+            );
+        }
+    }
+}

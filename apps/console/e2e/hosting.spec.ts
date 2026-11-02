@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { verifySecurityFlow } from './security-flow';
 
 test.skip(
 	process.env.FERRIX_TEST_BROWSER_HOSTING !== '1',
@@ -77,6 +78,7 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	});
 	await expect(page.getByRole('link', { name: 'Open website', exact: true })).toBeVisible();
 	const siteUrl = page.url();
+	if (process.env.FERRIX_TEST_SECURITY_BROWSER === '1') await verifySecurityFlow(page, siteUrl);
 	await page.goto('/proxy');
 	await expect(page.getByRole('heading', { name: 'Reverse proxies', exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Hosting test host', exact: true }).click();

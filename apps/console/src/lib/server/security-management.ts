@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
 import { type SecurityCommand, securityCommandSchema } from '@ferrix/api-contract';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { database } from './db';
 import {
 	auditEvents,
@@ -17,7 +17,11 @@ import { server } from './infrastructure';
 import { fingerprint, seal } from './operation-security';
 import { componentId, ensureWorker, publicOperation } from './operations';
 import { decryptSecuritySecret, encryptSecuritySecret } from './security-secrets';
-export async function commandSecurity(value: SecurityCommand, actor: string) {
+export async function commandSecurity(
+	value: SecurityCommand,
+	actor: string,
+	requestId: string = crypto.randomUUID(),
+) {
 	const input = securityCommandSchema.parse(value);
 	const [administrator] = await database().db.select().from(user).where(eq(user.id, actor));
 	if (administrator?.role !== 'admin') throw new ControlError('forbidden');
@@ -43,10 +47,24 @@ export async function commandSecurity(value: SecurityCommand, actor: string) {
 			.where(
 				and(
 					eq(operations.serverId, host.id),
+					...(input.command === 'recover' ? [ne(operations.id, input.recoveryOf)] : []),
 					sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention} = true)`,
 				),
 			);
 		if (busy) throw new ControlError('conflict');
+		if (input.command === 'recover') {
+			const [prior] = await tx
+				.select()
+				.from(operations)
+				.where(eq(operations.id, input.recoveryOf));
+			if (
+				!prior ||
+				prior.serverId !== host.id ||
+				prior.resourceType !== 'security' ||
+				!prior.manualIntervention
+			)
+				throw new ControlError('forbidden');
+		}
 		const [resource] = await tx
 			.select()
 			.from(dockerResources)
@@ -68,8 +86,44 @@ export async function commandSecurity(value: SecurityCommand, actor: string) {
 				kind: 'security',
 				name: `CrowdSec · ${host.name}`,
 			});
+		if (input.command === 'rotate_key') {
+			const { securityPolicies } = await import('./db/schema');
+			const [policy] = await tx
+				.select()
+				.from(securityPolicies)
+				.where(
+					and(
+						eq(securityPolicies.id, componentId(host.id, 'security-policy')),
+						eq(securityPolicies.serverId, host.id),
+					),
+				);
+			if (!policy || policy.revision !== input.expectedRevision)
+				throw new ControlError('conflict');
+		}
 		const id = crypto.randomUUID();
 		let key = input.command === 'install' ? randomBytes(32).toString('hex') : null;
+		if (
+			input.command === 'configure' ||
+			input.command === 'recover' ||
+			input.command === 'rotate_key'
+		) {
+			const installationId = componentId(host.id, 'security-installation');
+			const [credential] = await tx
+				.select()
+				.from(securityCredentials)
+				.where(
+					and(
+						eq(securityCredentials.installationId, installationId),
+						eq(securityCredentials.purpose, 'traefik_bouncer'),
+					),
+				);
+			if (!credential) throw new ControlError('forbidden');
+			key = decryptSecuritySecret(
+				credential.envelope,
+				installationId,
+				'traefik_bouncer',
+			).credential;
+		}
 		if (key) {
 			const installationId = componentId(host.id, 'security-installation');
 			await tx
@@ -118,6 +172,7 @@ export async function commandSecurity(value: SecurityCommand, actor: string) {
 				.set({ desired: true, updatedAt: new Date() })
 				.where(eq(securityInstallations.id, installationId));
 		}
+		const rotatedKey = input.command === 'rotate_key' ? randomBytes(32).toString('hex') : null;
 		const [row] = await tx
 			.insert(operations)
 			.values({
@@ -140,20 +195,48 @@ export async function commandSecurity(value: SecurityCommand, actor: string) {
 						spec: {
 							server_id: host.id,
 							request:
-								input.command === 'install'
-									? { command: 'install', bouncer_key: key }
-									: input.command === 'block'
+								input.command === 'rotate_key'
+									? {
+											command: 'rotate_key',
+											bouncer_key: key,
+											new_bouncer_key: rotatedKey,
+											expected_revision: input.expectedRevision,
+											acknowledge_restart: input.acknowledgeRestart,
+										}
+									: input.command === 'recover'
 										? {
-												command: 'block',
-												target: input.target,
-												seconds: input.seconds,
-												reason: input.reason,
-												acknowledge_broad: input.acknowledgeBroad,
+												command: 'recover',
+												recovery_of: input.recoveryOf,
+												acknowledge_restart: input.acknowledgeRestart,
+												bouncer_key: key,
 											}
-										: {
-												command: 'remove',
-												decision_operation: input.decisionOperation,
-											},
+										: input.command === 'configure'
+											? {
+													command: 'configure',
+													policy: input.policy,
+													expected_revision: input.expectedRevision,
+													exclusions: input.exclusions,
+													protected_sites: input.protectedSites,
+													protect_all: input.protectAll,
+													acknowledge_restart: input.acknowledgeRestart,
+													bouncer_key: key,
+												}
+											: input.command === 'install'
+												? { command: 'install', bouncer_key: key }
+												: input.command === 'block'
+													? {
+															command: 'block',
+															target: input.target,
+															seconds: input.seconds,
+															reason: input.reason,
+															acknowledge_broad:
+																input.acknowledgeBroad,
+														}
+													: {
+															command: 'remove',
+															decision_operation:
+																input.decisionOperation,
+														},
 						},
 					},
 				}),
@@ -166,10 +249,96 @@ export async function commandSecurity(value: SecurityCommand, actor: string) {
 			resourceType: 'security',
 			resourceId,
 			result: 'Pending',
-			metadata: { operationId: id, serverId: host.id },
+			metadata: { operationId: id, serverId: host.id, requestId },
 		});
 		return row!;
 	});
 	ensureWorker();
 	return publicOperation(result);
+}
+
+export async function applySecurityResult(
+	tx: Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0],
+	row: typeof operations.$inferSelect,
+	receipt: { status: string; result?: unknown },
+) {
+	const { z } = await import('zod');
+	const result = z
+		.object({
+			steps: z.array(z.string().max(100)).max(32).optional(),
+			security_command: z.literal('applied').optional(),
+		})
+		.strict()
+		.safeParse(receipt.result);
+	if (
+		receipt.status === 'Succeeded' &&
+		(!result.success || result.data.security_command !== 'applied')
+	)
+		throw new ControlError('agent_unavailable');
+	if (result.success)
+		await tx.update(operations).set({ result: result.data }).where(eq(operations.id, row.id));
+	if (receipt.status !== 'Succeeded' || !row.payload) return;
+	const body = (await import('./operation-security')).unseal(row.payload) as {
+		request: { spec: { request: Record<string, unknown> } };
+	};
+	const request = body.request.spec.request;
+	if (row.type === 'security_rotate_key') {
+		const key = z
+			.string()
+			.regex(/^[a-f0-9]{64}$/)
+			.parse(request.new_bouncer_key);
+		const installationId = componentId(row.serverId, 'security-installation');
+		const updated = await tx
+			.update(securityCredentials)
+			.set({
+				envelope: encryptSecuritySecret({
+					subjectId: installationId,
+					purpose: 'traefik_bouncer',
+					credential: key,
+				}),
+				rotatedAt: new Date(),
+			})
+			.where(
+				and(
+					eq(securityCredentials.installationId, installationId),
+					eq(securityCredentials.purpose, 'traefik_bouncer'),
+				),
+			)
+			.returning();
+		if (updated.length !== 1) throw new ControlError('agent_unavailable');
+	}
+	if (row.type === 'security_recover') {
+		const previous = z.uuid().parse(request.recovery_of);
+		await tx
+			.update(operations)
+			.set({ manualIntervention: false, payload: null })
+			.where(
+				and(
+					eq(operations.id, previous),
+					eq(operations.serverId, row.serverId),
+					eq(operations.resourceId, row.resourceId),
+				),
+			);
+	}
+	if (row.type === 'security_configure') {
+		const { securityPolicySchema } = await import('@ferrix/api-contract');
+		const policy = securityPolicySchema.parse(request.policy);
+		const revision =
+			z.number().int().nonnegative().max(1000000).parse(request.expected_revision) + 1;
+		const { securityPolicies } = await import('./db/schema');
+		await tx
+			.insert(securityPolicies)
+			.values({
+				id: componentId(row.serverId, 'security-policy'),
+				serverId: row.serverId,
+				name: policy.name,
+				configuration: policy,
+				revision,
+				createdBy: row.requestedBy,
+			})
+			.onConflictDoUpdate({
+				target: securityPolicies.id,
+				set: { name: policy.name, configuration: policy, revision, updatedAt: new Date() },
+			});
+	}
 }

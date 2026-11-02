@@ -1,8 +1,13 @@
 //! Read-only security observation. Discovery never confers management ownership.
 pub mod client;
+pub mod credentials;
+pub mod enforcement;
 pub mod hardening;
+pub mod health;
+pub mod maintenance;
 pub mod management;
 pub mod models;
+pub mod policy;
 use crate::docker;
 use bollard::query_parameters::ListContainersOptions;
 use serde_json::{Value, json};

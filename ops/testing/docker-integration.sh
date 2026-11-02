@@ -30,6 +30,9 @@ if [[ "$ready" != "true" ]]; then docker logs "$container"; exit 1; fi
 if [[ "${FERRIX_TEST_PRELOAD_DATABASE_IMAGES:-}" == "1" ]]; then
  docker image save mariadb:11.8 postgres:18 | docker exec -i "$container" docker load >/dev/null
 fi
+if [[ "${FERRIX_TEST_SECURITY_BROWSER:-}" == "1" ]]; then
+ docker image save crowdsecurity/crowdsec:v1.8.1 traefik:v3.7.15 wordpress:7.1.3-php8.4-apache wordpress:cli-2.12.0-php8.4 | docker exec -i "$container" docker load >/dev/null
+fi
 cd "$root/apps/console"
 bun other/docker-test-proxy.ts "$directory/docker.sock" &
 proxy=$!
@@ -47,6 +50,7 @@ if [[ "${FERRIX_TEST_BROWSER_HOSTING:-}" == "1" ]]; then
  image="${FERRIX_TEST_AGENT_IMAGE:-}"
  if [[ -z "$image" ]]; then image="$(docker build --quiet "$directory/build")"; else docker image inspect "$image" >/dev/null; fi
  specs=(e2e/hosting.spec.ts e2e/databases.spec.ts)
+ if [[ "${FERRIX_TEST_SECURITY_BROWSER:-}" == "1" ]]; then specs=(e2e/hosting.spec.ts); fi
  if [[ "${FERRIX_TEST_DATABASE_BROWSER_ONLY:-}" == "1" ]]; then specs=(e2e/databases.spec.ts); fi
  result=0
  FERRIX_TEST_AGENT_ID_FILE="$directory/browser-agent.id" FERRIX_TEST_AGENT_IMAGE="$image" FERRIX_TEST_ENGINE_CONTAINER="$container" FERRIX_TEST_DOCKER_SOCKET="$directory/docker.sock" bun run test:e2e "${specs[@]}" || result=$?

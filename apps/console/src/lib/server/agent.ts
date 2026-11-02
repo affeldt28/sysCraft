@@ -29,7 +29,7 @@ export async function requestAgent(
 					'/api/v1/databases/probe',
 					'/api/v1/databases/catalog',
 				].includes(path)
-			: /^\/api\/v1\/(proxy\/[a-f0-9-]{36}|websites(?:\/[a-f0-9-]{36})?|status|system\/(info|metrics|disks|services)|docker\/(?:images|volumes|networks)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
+			: /^\/api\/v1\/(security(?:\/(?:hardening|[a-f0-9-]{36}))?|proxy\/[a-f0-9-]{36}|websites(?:\/[a-f0-9-]{36})?|status|system\/(info|metrics|disks|services)|docker\/(?:images|volumes|networks)|docker\/containers(?:\/[a-fA-F0-9]{12,64}(?:\/(stats|logs)(?:\?tail=\d{1,3})?)?)?)$/.test(
 					path,
 				))
 	)

@@ -581,6 +581,9 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 			backupSecrets: schema.backupSecrets,
 			policies: schema.backupPolicies,
 			settings: schema.settings,
+			securityInstallations: schema.securityInstallations,
+			securityPolicies: schema.securityPolicies,
+			securityCredentials: schema.securityCredentials,
 		};
 		const state: Record<string, unknown> = {};
 		for (const [name, table] of Object.entries(tables)) {
@@ -590,7 +593,7 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 		}
 		const bundle = {
 			format: 'ferrix-recovery-v1',
-			schemaVersion: 7,
+			schemaVersion: 10,
 			createdAt: new Date().toISOString(),
 			agentVersion: '0.1.0',
 			state,

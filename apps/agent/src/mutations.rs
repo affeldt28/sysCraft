@@ -233,19 +233,19 @@ pub fn container_body(
 }
 pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
     if let Action::SecurityOperation { spec } = &op.request {
-        return crate::security::management::execute(store, op, spec).await;
+        return Box::pin(crate::security::management::execute(store, op, spec)).await;
     }
     if let Action::BackupOperation { spec } = &op.request {
-        return crate::backup::coordinator::execute(store, op, spec).await;
+        return Box::pin(crate::backup::coordinator::execute(store, op, spec)).await;
     }
     if let Action::DatabaseOperation { spec } = &op.request {
-        return crate::databases::execute(store, op, spec).await;
+        return Box::pin(crate::databases::execute(store, op, spec)).await;
     }
     if let Action::WebsiteOperation { spec } = &op.request {
-        return crate::hosting::execute(store, op, spec).await;
+        return Box::pin(crate::hosting::execute(store, op, spec)).await;
     }
     if let Action::ProxyOperation { spec } = &op.request {
-        return crate::proxy::execute(store, op, spec).await;
+        return Box::pin(crate::proxy::execute(store, op, spec)).await;
     }
     execute_internal(store, op, false).await
 }
@@ -758,6 +758,28 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         }
         _ => None,
     };
+    let security_recovery = match &op.request {
+        Action::SecurityOperation { spec } => match &spec.request {
+            crate::security::management::Command::Recover { recovery_of, .. } => {
+                let prior = journal
+                    .operations
+                    .get(recovery_of)
+                    .ok_or(ApiError::Forbidden)?;
+                if prior.resource_id != op.resource_id
+                    || !prior.manual_intervention
+                    || !prior
+                        .operation_kind
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("security_"))
+                {
+                    return Err(ApiError::Forbidden);
+                }
+                Some(recovery_of.clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
     let database_inspection =
         matches!(&op.request,Action::DatabaseOperation{spec} if spec.command=="inspect");
     if journal.operations.values().any(|r| {
@@ -765,12 +787,14 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
             && r.manual_intervention
             && !database_inspection
             && database_recovery.as_ref() != Some(&r.id)
+            && security_recovery.as_ref() != Some(&r.id)
             && (recovery_kind.is_none() || r.operation_kind != recovery_kind)
     }) {
         return Err(ApiError::Conflict);
     }
     let receipt = Receipt {
         operation_kind: match &op.request {
+            Action::SecurityOperation { spec } => Some(format!("security_{}", spec.kind())),
             Action::DatabaseOperation { spec } => Some(format!(
                 "database_{}",
                 spec.mutation
@@ -880,7 +904,46 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         {
             receipt.manual_intervention = false;
         }
+        let cleared_security_recovery = if journal
+            .operations
+            .get(&op.id)
+            .is_some_and(|receipt| receipt.status == "Succeeded")
+        {
+            if let Action::SecurityOperation { spec } = &op.request
+                && let crate::security::management::Command::Recover { recovery_of, .. } =
+                    &spec.request
+                && let Some(previous) = journal.operations.get_mut(recovery_of)
+            {
+                previous.manual_intervention = false;
+                Some(recovery_of.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let completed_rotation = if matches!(&op.request,Action::SecurityOperation {spec} if matches!(&spec.request,crate::security::management::Command::RotateKey{..}))
+            && journal
+                .operations
+                .get(&op.id)
+                .is_some_and(|receipt| receipt.status == "Succeeded")
+            && journal.security_key_rotation.get(&op.project_id) == Some(&op.id)
+        {
+            journal.security_key_rotation.remove(&op.project_id)
+        } else {
+            None
+        };
         if store.save(&journal).await.is_err() {
+            if let Some(previous) =
+                cleared_security_recovery.and_then(|id| journal.operations.get_mut(&id))
+            {
+                previous.manual_intervention = true;
+            }
+            if let Some(rotation) = completed_rotation {
+                journal
+                    .security_key_rotation
+                    .insert(op.project_id.clone(), rotation);
+            }
             if let Some(receipt) = journal.operations.get_mut(&op.id) {
                 receipt.status = "Interrupted".into();
                 receipt.manual_intervention = true;

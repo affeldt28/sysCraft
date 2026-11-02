@@ -45,6 +45,7 @@ import {
 	useOwnership,
 } from './docker-management';
 import { LiveSecurity } from './security-live';
+import { LiveSecurityNotifications } from './security-notifications';
 import { CreateHostedWebsite, HostedWebsite, HostedWebsites } from './website-hosting';
 
 const pct = (value: number | null | undefined) =>
@@ -135,6 +136,7 @@ export function LivePages({ children }: { children: ReactNode }) {
 	if (mode === 'demo') return children;
 	const parts = path.split('/').filter(Boolean);
 	if (path === '/') return <LiveDashboard />;
+	if (parts[0] === 'notifications') return <LiveSecurityNotifications />;
 	if (parts[0] === 'security') return <LiveSecurity tab={parts[1] ?? 'overview'} />;
 	if (parts[0] === 'servers')
 		return parts[1] === 'new' ? (

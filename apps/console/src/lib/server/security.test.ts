@@ -51,6 +51,24 @@ it('rejects unsupported AppSec modes and unverified protection claims', () => {
 		}).success,
 	).toBe(false);
 });
+it('rejects contradictory shared protection and request-limit settings before queuing', () => {
+	const base = {
+		name: 'Custom',
+		remediation: true,
+		appsec: 'disabled',
+		failurePolicy: 'closed',
+		trustedProxyNetworks: [],
+	};
+	expect(
+		securityPolicySchema.safeParse({ ...base, appsec: 'blocking', remediation: false }).success,
+	).toBe(false);
+	expect(
+		securityPolicySchema.safeParse({ ...base, rateAverage: 20, rateBurst: 10 }).success,
+	).toBe(false);
+	expect(securityPolicySchema.safeParse({ ...base, rateAverage: 0, rateBurst: 0 }).success).toBe(
+		true,
+	);
+});
 it('migrates existing metadata and prevents multiple installations or implicit external management', async () => {
 	const pg = new PGlite();
 	try {

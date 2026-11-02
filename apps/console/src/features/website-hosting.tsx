@@ -14,6 +14,7 @@ import { unwrap } from '@/lib/providers';
 import { addWebsite, getWebsite, getWebsites, mutateWebsite } from '@/lib/websites.functions';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
+import { WebsiteSecurity } from './website-security';
 
 const defaults: WebsiteRuntime = {
 	type: 'wordpress',
@@ -612,12 +613,18 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			/>
 			<Tabs
 				active={`/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`}
-				items={['overview', 'domains', 'wordpress', 'settings', 'logs', 'activity'].map(
-					(v) => ({
-						label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-						href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-					}),
-				)}
+				items={[
+					'overview',
+					'domains',
+					'wordpress',
+					'security',
+					'settings',
+					'logs',
+					'activity',
+				].map((v) => ({
+					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
+					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
+				}))}
 			/>
 			{query.error && (
 				<p role="alert">
@@ -714,6 +721,9 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					</Card>
 				</div>
 			)}
+			{tab === 'security' ? (
+				<WebsiteSecurity websiteId={id} serverId={site.serverId} />
+			) : null}
 			{tab === 'domains' && (
 				<Card title="Hostname routes">
 					{site.domains.map((domain) => (

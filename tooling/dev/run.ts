@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { developmentConfig, root } from './config';
 
@@ -87,6 +88,10 @@ if (kind === 'web') {
 				if (error.code !== 'ENOENT') throw error;
 			});
 		}
+		// rustup may have just been installed, before the shell has loaded its PATH.
+		const cargoBin = resolve(process.env.CARGO_HOME || resolve(homedir(), '.cargo'), 'bin');
+		if (existsSync(resolve(cargoBin, 'cargo')))
+			env.PATH = `${env.PATH ?? ''}${process.platform === 'win32' ? ';' : ':'}${cargoBin}`;
 		const start = () => launch('cargo', ['run', '-p', 'ferrix-agent', '--locked']);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let restarting = false;

@@ -256,6 +256,7 @@ export async function tick() {
 	try {
 		await initializeDatabase();
 		await (await import('./backups')).scheduleBackups();
+		(await import('./security-sync')).scheduleSecuritySync();
 		const owner = crypto.randomUUID();
 		const claimed = await database().db.transaction(async (tx) => {
 			const [row] = await tx
@@ -448,6 +449,12 @@ export async function tick() {
 					);
 				}
 
+				if (row.resourceType === 'security')
+					await (await import('./security-management')).applySecurityResult(
+						tx,
+						row,
+						receipt,
+					);
 				if (row.resourceType === 'backup_repository') {
 					await (await import('./backups')).applyBackupResult(tx, row, receipt);
 				}

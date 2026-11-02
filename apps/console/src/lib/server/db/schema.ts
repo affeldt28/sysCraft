@@ -794,3 +794,28 @@ export const securityCredentials = pgTable(
 		),
 	],
 );
+
+export const securityEvents = pgTable(
+	'security_events',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		nativeId: text('native_id').notNull(),
+		kind: text('kind').notNull(),
+		scenario: text('scenario').notNull(),
+		source: text('source').notNull(),
+		decisionCount: integer('decision_count').notNull(),
+		occurredAt: time('occurred_at').notNull(),
+		capturedAt: time('captured_at').notNull().defaultNow(),
+	},
+	(t) => [
+		index('security_events_server_time').on(t.serverId, t.occurredAt),
+		check(
+			'security_event_kind',
+			sql`${t.kind} IN ('detection','appsec_detection','manual_decision')`,
+		),
+		check('security_event_decision_count', sql`${t.decisionCount} BETWEEN 0 AND 1000`),
+	],
+);

@@ -64,6 +64,20 @@
 			"when": 1792796283613,
 			"tag": "0008_fantastic_gamora",
 			"breakpoints": true
+		},
+		{
+			"idx": 9,
+			"version": "7",
+			"when": 1793491272272,
+			"tag": "0009_special_lady_bullseye",
+			"breakpoints": true
+		},
+		{
+			"idx": 10,
+			"version": "7",
+			"when": 1793528902694,
+			"tag": "0010_heavy_invisible_woman",
+			"breakpoints": true
 		}
 	]
 }

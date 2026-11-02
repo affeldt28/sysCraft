@@ -127,6 +127,19 @@ pub struct Receipt {
 #[derive(Default, Deserialize, Serialize)]
 pub struct Journal {
     #[serde(default)]
+    pub security_key_rotation: BTreeMap<String, String>,
+    #[serde(default)]
+    pub security_configuration_previous:
+        BTreeMap<String, Option<crate::security::policy::Configuration>>,
+    #[serde(default)]
+    pub security_file_rollback: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    #[serde(default)]
+    pub security_acquisition_rollback: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    #[serde(default)]
+    pub security_proxy_rollback: BTreeMap<String, Owned>,
+    #[serde(default)]
+    pub security_configuration: BTreeMap<String, crate::security::policy::Configuration>,
+    #[serde(default)]
     pub security_decisions: BTreeMap<String, crate::security::management::ManualDecision>,
     #[serde(default)]
     pub backup_recovery: BTreeMap<String, crate::backup::models::RecoveryState>,
@@ -143,6 +156,7 @@ pub struct Store {
     pub journal: Arc<Mutex<Journal>>,
     pub path: Option<PathBuf>,
     pub token: Arc<String>,
+    pub(crate) previous_token: Option<Arc<crate::auth::PreviousToken>>,
     pub identity: String,
 }
 impl Store {
@@ -152,6 +166,7 @@ impl Store {
             path: None,
             _lock: None,
             token: Arc::new(token),
+            previous_token: None,
             identity,
         }
     }
@@ -189,10 +204,15 @@ impl Store {
             path: Some(path),
             _lock: Some(Arc::new(lock)),
             token: Arc::new(token),
+            previous_token: None,
             identity,
         };
         store.save(&*store.journal.lock().await).await?;
         Ok(store)
+    }
+    pub fn with_previous_token(mut self, previous: Option<crate::auth::PreviousToken>) -> Self {
+        self.previous_token = previous.map(Arc::new);
+        self
     }
     pub async fn save(&self, journal: &Journal) -> Result<(), ApiError> {
         use std::io::Write;
@@ -225,12 +245,26 @@ impl Store {
         if expires_at < now || expires_at > now + 60 {
             return Err(ApiError::Forbidden);
         }
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_bytes())
-            .map_err(|_| ApiError::Internal)?;
-        mac.update(format!("{expires}\n{}\n", self.identity).as_bytes());
-        mac.update(body);
         let bytes = decode_hex(signature).ok_or(ApiError::Forbidden)?;
-        mac.verify_slice(&bytes).map_err(|_| ApiError::Forbidden)
+        let valid = |key: &str| -> Result<bool, ApiError> {
+            let mut mac =
+                Hmac::<Sha256>::new_from_slice(key.as_bytes()).map_err(|_| ApiError::Internal)?;
+            mac.update(format!("{expires}\n{}\n", self.identity).as_bytes());
+            mac.update(body);
+            Ok(mac.verify_slice(&bytes).is_ok())
+        };
+        if valid(&self.token)? {
+            return Ok(());
+        }
+        if let Some(previous) = self
+            .previous_token
+            .as_ref()
+            .and_then(|previous| previous.key_at(now))
+            && valid(previous)?
+        {
+            return Ok(());
+        }
+        Err(ApiError::Forbidden)
     }
 }
 fn decode_hex(value: &str) -> Option<Vec<u8>> {
