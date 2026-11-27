@@ -1,0 +1,26 @@
+#!/bin/sh
+# Host launcher: only Docker/Compose and shell orchestration run on the host.
+set -eu
+cd "$(dirname "$0")"
+production() { docker compose -f ops/production/compose.yaml "$@"; }
+case "${1:-}" in
+  dev) docker compose up --build --watch ;;
+  setup)
+    production build console
+    production run --rm --no-deps prepare
+    production up -d --wait postgres
+    production exec -T postgres sh -c 'sh /opt/ferrix/bootstrap.sh < /run/secrets/ferrix_database_password'
+    production run --rm -T setup
+    production up -d console agent
+    ;;
+  up) production up -d --build console agent ;;
+  down) production down ;;
+  logs) production logs -f ;;
+  check|test|build|lint|check-types|format)
+    task="$1"
+    shift
+    docker compose build development
+    docker compose run --rm --no-deps development bun run "$task" "$@"
+    ;;
+  *) echo 'Usage: sh ferrix {dev|setup|up|down|logs|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
+esac

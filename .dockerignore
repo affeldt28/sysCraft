@@ -1,0 +1,16 @@
+.git
+.aws
+.codex
+.agents
+.env
+.env.*
+!.env.example
+.ferrix
+node_modules
+**/node_modules
+target
+**/dist
+**/.tanstack
+**/.turbo
+**/test-results
+**/playwright-report

@@ -1,5 +1,55 @@
 name: ferrix-production
 services:
+  prepare:
+    profiles: [setup]
+    build:
+      context: ../..
+      target: production
+    image: ferrix:local
+    command: [bun, ops/containers/prepare.ts]
+    environment:
+      FERRIX_PUBLIC_URL: ${FERRIX_PUBLIC_URL:-}
+    volumes:
+      - /srv/ferrix/config:/srv/ferrix/config
+      - /srv/ferrix/agent:/srv/ferrix/agent
+  setup:
+    profiles: [setup]
+    image: ferrix:local
+    command: [bun, --env-file=/srv/ferrix/config/app.env, apps/console/other/container-setup.ts]
+    environment:
+      FERRIX_ADMIN_EMAIL: ${FERRIX_ADMIN_EMAIL:-}
+      FERRIX_ADMIN_NAME: ${FERRIX_ADMIN_NAME:-}
+    volumes:
+      - /srv/ferrix/config:/srv/ferrix/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+  console:
+    build:
+      context: ../..
+      target: production
+    image: ferrix:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - /srv/ferrix/config/app.env:/srv/ferrix/config/app.env:ro
+      - /srv/ferrix/agent/run:/run/ferrix:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      agent:
+        condition: service_started
+  agent:
+    image: ferrix:local
+    init: true
+    restart: unless-stopped
+    command: [sh, -c, 'set -a; . /srv/ferrix/config/agent.env; set +a; exec /workspace/target/release/ferrix-agent']
+    volumes:
+      - /srv/ferrix:/srv/ferrix
+      - /srv/ferrix/agent/run:/run/ferrix
+      - /var/run/docker.sock:/var/run/docker.sock
   postgres:
     image: postgres:18
     restart: unless-stopped
@@ -10,10 +60,9 @@ services:
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     secrets:
       - postgres_admin_password
-    ports:
-      - "127.0.0.1:${FERRIX_POSTGRES_PORT:-5432}:5432"
+      - ferrix_database_password
     volumes:
-      - ferrix-postgres:/var/lib/postgresql
+      - /srv/ferrix/postgres:/var/lib/postgresql
       - ./bootstrap.sh:/opt/ferrix/bootstrap.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ferrix_cluster_admin -d postgres"]
@@ -21,7 +70,7 @@ services:
       timeout: 3s
       retries: 30
 secrets:
+  ferrix_database_password:
+    file: /srv/ferrix/config/ferrix-database-password
   postgres_admin_password:
-    file: ${FERRIX_DEPLOY_DIRECTORY:?Run deployment setup first}/postgres-admin-password
-volumes:
-  ferrix-postgres:
+    file: /srv/ferrix/config/postgres-admin-password

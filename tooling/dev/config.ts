@@ -3,7 +3,9 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../database-keys';
 export const root = resolve(import.meta.dirname, '../..');
-export const directory = resolve(root, '.ferrix/development');
+export const directory = resolve(
+	process.env.FERRIX_DEV_DIRECTORY ?? resolve(root, '.ferrix/development'),
+);
 export const runtimeFile = resolve(directory, 'runtime.json');
 export async function prepareDevelopment(
 	sourceEnv: Record<string, string | undefined> = process.env,

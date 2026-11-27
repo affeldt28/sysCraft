@@ -1,19 +1,37 @@
 name: ferrix-development
 services:
-  postgres:
-    image: postgres:18
+  development:
+    build:
+      context: .
+      target: development
+    init: true
+    command: ["sh", "-c", "bun run dev:prepare && exec bun run dev"]
     environment:
-      POSTGRES_DB: ferrix
-      POSTGRES_USER: ferrix
-      POSTGRES_PASSWORD: ${FERRIX_POSTGRES_PASSWORD:?Set FERRIX_POSTGRES_PASSWORD in .env}
+      FERRIX_DEV_DIRECTORY: /srv/ferrix/console/development
+      FERRIX_DEV_HOST: 0.0.0.0
+      FERRIX_AGENT_STATE: /srv/ferrix/agent/operations.json
+      FERRIX_BACKUP_ROOT: /srv/ferrix/backups
+      FERRIX_VOLUME_ROOT: /srv/ferrix
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:3000:3000"
     volumes:
-      - ferrix-postgres:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ferrix -d ferrix"]
-      interval: 5s
-      timeout: 3s
-      retries: 15
-volumes:
-  ferrix-postgres:
+      - /srv/ferrix:/srv/ferrix
+      - /var/run/docker.sock:/var/run/docker.sock
+    develop:
+      watch:
+        - path: ./apps
+          target: /workspace/apps
+          action: sync
+          ignore: ["**/node_modules/", "**/dist/", "**/.tanstack/"]
+        - path: ./packages
+          target: /workspace/packages
+          action: sync
+        - path: ./tooling
+          target: /workspace/tooling
+          action: sync
+        - path: ./bun.lock
+          action: rebuild
+        - path: ./Cargo.lock
+          action: rebuild
+        - path: ./package.json
+          action: rebuild

@@ -2,7 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../../tooling/database-keys';
-export const productionDirectory = resolve(import.meta.dirname, '../../.ferrix/production');
+export const productionDirectory =
+	process.env.FERRIX_CONTAINER === '1'
+		? '/srv/ferrix/config'
+		: resolve(import.meta.dirname, '../../.ferrix/production');
 export async function prepareProduction(
 	source: Record<string, string | undefined>,
 	directory = productionDirectory,
@@ -48,7 +51,7 @@ export async function prepareProduction(
 		NODE_ENV: 'production',
 		FERRIX_MODE: 'live',
 		FERRIX_DEV_MANAGED: '0',
-		DATABASE_URL: `postgresql://ferrix_control:${password}@127.0.0.1:${port}/ferrix`,
+		DATABASE_URL: `postgresql://ferrix_control:${password}@${source.FERRIX_CONTAINER === '1' ? 'postgres:5432' : `127.0.0.1:${port}`}/ferrix`,
 		BETTER_AUTH_URL: url.origin,
 		BETTER_AUTH_SECRET: auth,
 		FERRIX_DATABASE_ENCRYPTION_KEY: databaseKey,
@@ -58,7 +61,9 @@ export async function prepareProduction(
 		FERRIX_AGENT_ID: 'ferrix-local',
 	};
 	const agentEnv = {
-		FERRIX_AGENT_STATE: source.FERRIX_AGENT_STATE ?? '/var/lib/ferrix/agent/operations.json',
+		FERRIX_AGENT_STATE: source.FERRIX_AGENT_STATE ?? '/srv/ferrix/agent/operations.json',
+		FERRIX_VOLUME_ROOT: '/srv/ferrix',
+		FERRIX_BACKUP_ROOT: '/srv/ferrix/backups',
 		FERRIX_AGENT_SOCKET: socket,
 		FERRIX_AGENT_TOKEN: agent,
 		FERRIX_AGENT_ID: 'ferrix-local',

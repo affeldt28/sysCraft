@@ -387,10 +387,16 @@ pub(crate) async fn execute_internal(
                 }) => {}
                 Err(e) => return Err(docker_error(e)),
             }
+            let mut volume = json!({"Name":name,"Driver":"local","Labels":tags(op)});
+            if let Some(root) = std::env::var_os("FERRIX_VOLUME_ROOT") {
+                let path = std::path::PathBuf::from(root).join(name);
+                tokio::fs::create_dir_all(&path)
+                    .await
+                    .map_err(|_| ApiError::Conflict)?;
+                volume["DriverOpts"] = json!({"type":"none","o":"bind","device":path});
+            }
             let result = docker
-                .create_volume(model::<VolumeCreateRequest>(
-                    json!({"Name":name,"Driver":"local","Labels":tags(op)}),
-                )?)
+                .create_volume(model::<VolumeCreateRequest>(volume)?)
                 .await
                 .map_err(docker_error)?;
             if tags(op)

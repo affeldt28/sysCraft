@@ -1,82 +1,57 @@
-# Production database deployment
+# Container deployment
 
-Ferrix owns a default PostgreSQL instance in production. Deployment creates that
-instance, the dedicated `ferrix` control-plane database, a restricted `ferrix_control`
-login, migrations, administrator account and runtime secrets. Development continues
-to use PGlite and needs no Docker database.
+Install Docker Engine and Docker Compose on the deployment host. Bun, Node and
+Rust run inside the image; do not install or launch them on the host for Ferrix.
+The host shell launcher invokes Docker only.
 
-The same PostgreSQL **instance** can later host website/application databases.
-Ferrix's control-plane database and credentials are never shared with hosted apps.
-Each hosted application must eventually receive its own database, role and grants.
-Creating those databases remains a future, explicitly authorized provisioning feature;
-the existing live web application still exposes no infrastructure mutations.
-
-## Deployment setup
-
-On the intended deployment host, install Bun and Docker/Compose, and prepare an HTTPS
-origin/reverse proxy. From the repository checkout:
+From the checkout, configure the public HTTPS origin and initial administrator:
 
 ```sh
-bun install
 export FERRIX_PUBLIC_URL=https://panel.example.com
-export FERRIX_ADMIN_EMAIL=your-administrator-email
-export FERRIX_ADMIN_NAME='Your name'
-read -s 'ferrix_password?Choose the initial administrator password (12+ characters): '
-printf '%s' "$ferrix_password" | bun run deploy:setup
+export FERRIX_ADMIN_EMAIL=admin@example.com
+export FERRIX_ADMIN_NAME='Administrator'
+read -s 'ferrix_password?Initial administrator password (12+ characters): '
+printf '%s' "$ferrix_password" | sh ferrix setup
 unset ferrix_password
 ```
 
-`deploy:setup` performs the database portion of deployment:
+Setup builds the production image, creates private secrets, starts PostgreSQL,
+provisions the restricted control-plane database, applies migrations, creates the
+first administrator and starts the console and agent. All executable application,
+build and migration code runs in containers. Configure your HTTPS reverse proxy
+to forward to `127.0.0.1:3000`. PostgreSQL is accessible only on the Compose network.
+The console receives only its application environment file, not database admin secrets.
 
-1. Generates independent private database-administrator, application-database,
-   authentication and agent secrets in ignored `.ferrix/production`.
-2. Starts the `ferrix-production` Compose project's persistent PostgreSQL instance
-   and waits for health. Its port is bound to loopback only (5432 by default;
-   override using `FERRIX_POSTGRES_PORT`). It never selects an existing external database.
-3. Creates the `ferrix_control` role with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`
-   and its dedicated `ferrix` database. Public database access is revoked.
-4. Runs the reviewed Drizzle migrations as an explicit deployment step.
-5. Creates the initial administrator only if no user exists, using the password
-   from standard input. On subsequent deployments it preserves existing users.
-6. Writes private `app.env`, `agent.env` and a non-secret managed-database descriptor.
+| Host directory | Contents |
+| --- | --- |
+| `/srv/ferrix/config` | Private production secrets and environment files |
+| `/srv/ferrix/postgres` | PostgreSQL cluster data |
+| `/srv/ferrix/agent` | Agent operation journal and private shared Unix socket |
+| `/srv/ferrix/backups` | Backup repositories |
+| `/srv/ferrix/<managed-volume-name>` | Managed website files, databases, proxy and security data |
+| `/srv/ferrix/console/development` | Development PGlite database and secrets |
 
-Start your deployed web and agent services using the generated environment files.
-The web environment contains only the restricted database login. The PostgreSQL
-cluster-administrator password is passed to the database container as a secret;
-it is never supplied to the web process. The agent socket defaults to
-`/run/ferrix/agent.sock`; create its private runtime directory and use the service
-account/transport configuration described in the backend guide.
+The agent mounts `/srv/ferrix` at the identical container path because Docker bind
+sources refer to the host filesystem. Newly created managed Docker volumes use
+the local driver's bind option, keeping their ownership labels and existing volume
+API while storing their contents in the directory above. Removing a Docker volume
+record leaves its host directory intact; delete retained files separately only
+when you intend to destroy the data. Existing named volumes are **not migrated**
+automatically: back them up and migrate them before switching an existing installation.
+Development and production share the managed storage root: use separate hosts for
+those environments. Docker Desktop must allow sharing `/srv/ferrix`.
 
-This command sets up the database and application configuration; it does not install
-an HTTPS proxy, service-manager units, certificates, or website software. Production
-service packaging remains deployment-specific.
+The agent alone has the host Docker socket in production. It therefore retains
+privileged Docker management access. System metrics describe the agent's container
+namespace; this packaging does not install a host metrics process.
 
-## Restart and upgrade behavior
+Use `sh ferrix logs`, `sh ferrix down`, and `sh ferrix up` for normal operations.
+Rerun `sh ferrix setup` for upgrades with migrations; secrets and existing users
+are preserved. Back up `/srv/ferrix` securely before upgrades, including secrets
+and database recovery material. Stopping or rebuilding containers preserves these
+bind mounts. Do not replace existing database directories with empty directories.
 
-The named volume stores PostgreSQL data independently from containers. Rerunning the
-setup preserves generated secrets, creates missing database objects, and applies new
-migrations. Neither normal web startup nor container restart runs migrations.
-Review generated migration SQL and take database backups before upgrades. Never
-remove the production volume or regenerate its secrets as an upgrade procedure.
-An interrupted deployment may be retried; it does not drop databases or reset passwords.
-Keep `.ferrix/production` backed up securely alongside PostgreSQL recovery material.
-
-`ops/production/compose.yaml` is separate from the optional legacy development
-Compose configuration. Never use `docker compose down --volumes` for a production
-upgrade. A failed setup stops before declaring deployment ready and leaves data intact.
-
-## Future hosted databases
-
-Future provisioning will create logical databases and isolated application users on
-this managed instance. It must not start another PostgreSQL container per website,
-reuse `ferrix_control`, grant access to the `ferrix` database, or put cluster-administrator
-credentials in browser-facing configuration. Privileged provisioning credentials must
-remain in a separately authorized deployment/agent boundary, not the routine web runtime.
-
-The Compose image uses the [official PostgreSQL image's secret-file and persistent-volume conventions](https://github.com/docker-library/docs/blob/master/postgres/README.md).
-
-The production agent now persists Docker ownership and operation receipts in
-`FERRIX_AGENT_STATE` (default `/var/lib/ferrix/agent/operations.json`). Provision its private
-parent directory for the agent account and retain it across deployments/reboots. Probe
-`/ready` to start/recover the PostgreSQL operation worker. See
-[Docker management](docker-management.md) before enabling changes on a server.
+Development uses `sh ferrix dev` (Compose Watch). Source is copied/synchronized
+into the container; dependencies and build caches stay inside its writable layer.
+For checks use `sh ferrix lint`, `sh ferrix check-types`, `sh ferrix test`, or
+`sh ferrix build`. Existing direct Bun/Cargo scripts are internal container commands.

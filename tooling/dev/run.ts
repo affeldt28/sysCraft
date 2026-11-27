@@ -53,6 +53,7 @@ if (kind === 'web') {
 		'run',
 		'dev:app',
 		...(config ? ['--port', String(config.port)] : []),
+		...(process.env.FERRIX_DEV_HOST ? ['--host', process.env.FERRIX_DEV_HOST] : []),
 		...process.argv.slice(3),
 	]);
 	child?.on('exit', (code) => {

@@ -1,3 +1,15 @@
+# Container execution and storage
+
+Run all application code, builds, migrations, tests and dependency installation
+inside containers. Do not run Bun, Node, Cargo, Rust or project scripts directly
+on the host. Use `sh ferrix dev`, `sh ferrix setup`, and `sh ferrix <check>`;
+the host launcher performs only shell orchestration and Docker CLI calls.
+
+Persist service data through host bind mounts under `/srv/ferrix/<service>`.
+The agent must see `/srv/ferrix` at the same absolute path as the Docker host.
+Do not silently replace or migrate existing volumes. See
+`docs/production-deployment.md` for service directories and migration boundaries.
+
 <!-- BEGIN:turborepo-agent-rules -->
 
 # This is NOT the Turborepo you know
