@@ -7,7 +7,15 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Card, DataTable, Field, FieldsForm, NavLink, PageHeader } from '@/components/shared/ui';
+import {
+	Card,
+	DataTable,
+	Field,
+	FieldsForm,
+	NavLink,
+	PageHeader,
+	Tabs,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import {
 	addDatabaseInstance,
@@ -128,11 +136,17 @@ export function DatabaseHosting({
 				}
 				description="Managed MariaDB and PostgreSQL hosting."
 			>
-				<NavLink href="/databases">Databases</NavLink>
-				<NavLink href="/databases/instances">Instances</NavLink>
 				<NavLink href="/databases/new">Create database</NavLink>
 				<NavLink href="/databases/instances/new">Deploy instance</NavLink>
 			</PageHeader>
+			<Tabs
+				label="Database sections"
+				active={instances || instanceId ? '/databases/instances' : '/databases'}
+				items={[
+					{ label: 'Databases', href: '/databases' },
+					{ label: 'Instances', href: '/databases/instances' },
+				]}
+			/>
 			{query.isPending && <p role="status">Loading databases…</p>}
 			{(query.error || error) && <p role="alert">{error || query.error?.message}</p>}
 			{(instanceId || databaseId) && query.data && !selected && (

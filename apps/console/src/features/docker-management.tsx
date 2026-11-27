@@ -1,7 +1,7 @@
 import { containerConfigSchema, type DockerAction } from '@ferrix/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
+import { Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -963,18 +963,16 @@ export function ManagedContainerList() {
 		</>
 	);
 }
-export function DockerSections() {
+export function DockerSections({ active = '/containers' }: { active?: string }) {
 	return (
-		<nav aria-label="Docker sections" className="flex flex-wrap gap-5 mb-6 text-sm">
-			{['containers', 'images', 'volumes', 'networks'].map((section) => (
-				<NavLink
-					key={section}
-					href={section === 'containers' ? '/containers' : `/containers/${section}`}
-				>
-					{section[0]!.toUpperCase() + section.slice(1)}
-				</NavLink>
-			))}
-		</nav>
+		<Tabs
+			label="Docker sections"
+			active={active}
+			items={['containers', 'images', 'volumes', 'networks'].map((section) => ({
+				label: section[0]!.toUpperCase() + section.slice(1),
+				href: section === 'containers' ? '/containers' : `/containers/${section}`,
+			}))}
+		/>
 	);
 }
 
@@ -1046,7 +1044,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 				title={kind[0]!.toUpperCase() + kind.slice(1)}
 				description="Inspect Docker resources. Only unused Ferrix-managed resources can be deleted."
 			/>
-			<DockerSections />
+			<DockerSections active={`/containers/${kind}`} />
 			<label className="block text-sm mb-5">
 				Server
 				<SearchableSelect

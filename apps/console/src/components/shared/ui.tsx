@@ -172,20 +172,25 @@ export function DemoNote({ children }: { children?: ReactNode }) {
 export function Tabs({
 	items,
 	active,
+	label = 'Page sections',
 }: {
 	items: { label: string; href: string }[];
 	active: string;
+	label?: string;
 }) {
 	return (
-		<nav aria-label="Page sections" className="tabs">
+		<nav aria-label={label} className="tabs">
 			{items.map((item) => (
-				<NavLink
+				<Link
 					key={item.href}
-					href={item.href}
+					to={item.href as '/'}
+					activeOptions={{ exact: true, includeSearch: false }}
+					activeProps={{ className: '' }}
+					aria-current={active === item.href ? 'page' : undefined}
 					className={active === item.href ? 'active' : ''}
 				>
 					{item.label}
-				</NavLink>
+				</Link>
 			))}
 		</nav>
 	);

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { Card, DataTable, FieldsForm, NavLink, PageHeader } from '@/components/shared/ui';
+import { Card, DataTable, FieldsForm, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import {
 	addBackupRepository,
@@ -87,11 +87,21 @@ export function BackupHosting({
 				title={resourceId ? 'Resource backups' : 'Backups and recovery'}
 				description="Encrypted repositories, persistent backup jobs and explicit verification levels."
 			/>
-			<nav className="flex flex-wrap gap-4 mb-6">
-				<NavLink href="/backups">Overview</NavLink>
-				<NavLink href="/backups/storage">Repositories</NavLink>
-				<NavLink href="/backups/schedules">Schedules</NavLink>
-			</nav>
+			<Tabs
+				label="Backup sections"
+				active={
+					section === 'storage'
+						? '/backups/storage'
+						: section === 'schedules'
+							? '/backups/schedules'
+							: '/backups'
+				}
+				items={[
+					{ label: 'Overview', href: '/backups' },
+					{ label: 'Repositories', href: '/backups/storage' },
+					{ label: 'Schedules', href: '/backups/schedules' },
+				]}
+			/>
 			{(error || query.error) && <p role="alert">{error || query.error?.message}</p>}
 			{query.isPending && <p role="status">Loading backup records…</p>}
 			{data && (
