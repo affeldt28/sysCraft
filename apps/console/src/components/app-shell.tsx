@@ -35,13 +35,13 @@ import { Button } from './ui/button';
 
 const navigation = [
 	{ label: 'Overview', href: '/', icon: LayoutDashboard },
-	{ label: 'Websites', href: '/websites', icon: Globe },
-	{ label: 'Containers', href: '/containers', icon: Box },
-	{ label: 'Servers', href: '/servers', icon: Server },
-	{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
+	{ label: 'Websites & Domains', href: '/websites', icon: Globe },
 	{ label: 'Databases', href: '/databases', icon: Database },
 	{ label: 'PHP versions', href: '/php', icon: Terminal },
 	{ label: 'Backups', href: '/backups', icon: Archive },
+	{ label: 'Containers', href: '/containers', icon: Box },
+	{ label: 'Servers', href: '/servers', icon: Server },
+	{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
 	{ label: 'Security', href: '/security', icon: Shield },
 	{ label: 'Activity', href: '/activity', icon: Activity },
 	{ label: 'Notifications', href: '/notifications', icon: Bell },
@@ -127,18 +127,27 @@ export function AppShell({ children }: { children: ReactNode }) {
 						<>
 							<span className="workspace-avatar">F</span>
 							<div>
-								<p>Personal workspace</p>
-								<span>Local development</span>
+								<p>Hosting control panel</p>
+								<span>{live ? 'Administrator view' : 'Demo environment'}</span>
 							</div>
 							<SlidersHorizontal size={13} />
 						</>
 					)}
 				</div>
-				<p className="nav-caption">{compact ? '···' : 'WORKSPACE'}</p>
+				<p className="nav-caption">{compact ? '···' : 'HOSTING'}</p>
 				<nav aria-label="Main navigation">
 					{navigation.map((item, index) => (
 						<div key={item.href}>
-							{index === 8 && <div className="nav-divider" />}
+							{(index === 5 || index === 9) && (
+								<>
+									<div className="nav-divider" />
+									{!compact && (
+										<p className="nav-caption">
+											{index === 5 ? 'SERVER MANAGEMENT' : 'ADMINISTRATION'}
+										</p>
+									)}
+								</>
+							)}
 							<NavLink
 								href={item.href}
 								onClick={() => setMobile(false)}
@@ -232,7 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<Menu size={17} />
 						</Button>
 						<nav aria-label="Breadcrumb" className="breadcrumbs">
-							<NavLink href="/">Workspace</NavLink>
+							<NavLink href="/">Home</NavLink>
 							{segments.length === 0 ? (
 								<>
 									<ChevronRight size={12} />

@@ -6,6 +6,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
+import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -198,7 +199,7 @@ export function HostedWebsites() {
 	return (
 		<>
 			<PageHeader
-				title="Websites"
+				title="Websites & Domains"
 				description="WordPress hosting on your connected servers."
 				children={
 					<NavLink href="/websites/new" className="button-primary">
@@ -655,6 +656,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				)}
 			{tab === 'overview' && (
 				<div className="mb-5">
+					<HostingTools id={id} live />
 					<WebsiteUsage
 						serverId={site.serverId}
 						containerId={observation?.container_id}

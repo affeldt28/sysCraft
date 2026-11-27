@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { HostingTools } from '@/components/hosting-tools';
 import { MetricsChart } from '@/components/shared/charts';
 import {
 	Actions,
@@ -355,7 +356,9 @@ export function ResourceList({ kind }: { kind: Kind }) {
 		<>
 			<PageHeader
 				eyebrow="Workspace"
-				title={kind[0]?.toUpperCase() + kind.slice(1)}
+				title={
+					kind === 'websites' ? 'Websites & Domains' : kind[0]?.toUpperCase() + kind.slice(1)
+				}
 				description={`Manage your ${kind}. All resources and operations shown here are simulated.`}
 			>
 				<Button asChild>
@@ -1066,6 +1069,7 @@ export function ResourceDetail({
 				}))}
 				active={current}
 			/>
+			{kind === 'websites' && tab === 'overview' && <HostingTools id={id} />}
 			{tab === 'settings' ? (
 				<div className="max-w-3xl">
 					<Card>

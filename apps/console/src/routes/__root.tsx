@@ -14,7 +14,7 @@ import { MockProvider } from '@/lib/mock/context';
 import { getAccess } from '@/lib/session.functions';
 import styles from '@/styles/globals.css?url';
 
-const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))}catch{}})()`;
+const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark')}catch{}})()`;
 export const Route = createRootRoute({
 	beforeLoad: async ({ location }) => {
 		const access = await getAccess();
