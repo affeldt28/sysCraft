@@ -66,7 +66,7 @@ export function PhpPage() {
 					Install PHP version
 				</Button>
 			</PageHeader>
-			<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+			<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 				<Metric
 					label="Installed versions"
 					value={state.php.filter((item) => item.status === 'Installed').length}

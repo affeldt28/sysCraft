@@ -405,7 +405,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</NavLink>
 				</div>
 				<main id="main-content" className="main-content">
-					{children}
+					<div className="page-content">{children}</div>
 				</main>
 				<footer className="app-footer">
 					<span>Ferrix · Control without complexity</span>

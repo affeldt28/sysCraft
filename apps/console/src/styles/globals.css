@@ -45,6 +45,10 @@
 	--color-ring: var(--ring);
 }
 :root {
+	--section-gap: 24px;
+	--card-gap: 20px;
+	--card-padding: 20px;
+	--page-gutter: 32px;
 	--background: oklch(0.96 0.002 285);
 	--foreground: oklch(0.30 0.006 285);
 	--card: oklch(0.97 0.002 285);
@@ -350,7 +354,7 @@ input[type="checkbox"] {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 0 30px;
+	padding: 0 var(--page-gutter);
 }
 .topbar-actions {
 	display: flex;
@@ -427,7 +431,7 @@ kbd {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 10px 30px;
+	padding: 10px var(--page-gutter);
 	border-bottom: 1px solid var(--border);
 	font-size: 12px;
 	background: color-mix(in srgb, var(--primary) 5%, var(--card));
@@ -449,7 +453,7 @@ kbd {
 	white-space: nowrap;
 }
 .main-content {
-	padding: 26px 30px 40px;
+	padding: 28px var(--page-gutter) 40px;
 	max-width: 1540px;
 	width: 100%;
 	margin: 0 auto;
@@ -461,15 +465,27 @@ kbd {
 	border-top: 1px solid var(--border);
 	font-size: 12px;
 	color: var(--muted-foreground);
-	padding: 14px 30px;
+	padding: 16px var(--page-gutter);
 	gap: 12px;
+}
+.page-content {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--section-gap);
+}
+.app-shell .page-content > * {
+	margin-block: 0;
+	min-width: 0;
+}
+.page-content > [data-slot="button"] {
+	justify-self: start;
 }
 .page-heading {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 18px;
-	margin-bottom: 22px;
+	margin-bottom: var(--section-gap);
 }
 .eyebrow {
 	font-size: 12px;
@@ -480,12 +496,20 @@ kbd {
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--card);
-	padding: 20px;
+	padding: var(--card-padding);
+	min-width: 0;
+}
+.content-panel {
+	padding: 0;
+}
+.panel-body {
+	display: flow-root;
+	padding: var(--card-padding);
 	min-width: 0;
 }
 .panel-heading {
-	margin: -20px -20px 18px;
-	padding: 14px 20px;
+	margin: 0;
+	padding: 16px var(--card-padding);
 	border-bottom: 1px solid var(--border);
 	background: color-mix(in srgb, var(--muted) 40%, var(--card));
 	border-radius: var(--radius) var(--radius) 0 0;
@@ -858,7 +882,7 @@ td > button {
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--card);
-	margin-bottom: 24px;
+	margin-bottom: var(--section-gap);
 	overflow: hidden;
 }
 .hosting-tool {
@@ -905,7 +929,8 @@ td > button {
 .detail-grid {
 	display: grid;
 	grid-template-columns: 2fr 1fr;
-	gap: 20px;
+	gap: var(--card-gap);
+	align-items: start;
 }
 .key-values {
 	display: grid;
@@ -985,6 +1010,10 @@ td > button {
 	}
 }
 @media (max-width: 767px) {
+	.app-shell {
+		--page-gutter: 16px;
+		--section-gap: 20px;
+	}
 	.app-shell,
 	.app-shell.sidebar-collapsed {
 		display: block;
@@ -1090,7 +1119,8 @@ td > button {
 .dashboard-columns {
 	display: grid;
 	grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-	gap: 20px;
+	gap: var(--card-gap);
+	align-items: start;
 }
 .section-heading {
 	display: flex;

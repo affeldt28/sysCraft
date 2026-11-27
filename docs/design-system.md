@@ -14,6 +14,12 @@ components use the radius and color variables. Inter is served locally from
 `apps/console/public/fonts`, with its license beside the font. Healthy and warning
 statuses retain independent semantic colors rather than borrowing chart colors.
 
+Layout uses 24px between page sections (20px on mobile), 20px between cards,
+20px card body padding, and 32px page gutters (16px on mobile). The shared page
+container owns section spacing so adjacent live panels cannot touch or accumulate
+competing margins. Card headers have their own padding and border, with no negative
+margins into the card body.
+
 Preset source: https://ui.shadcn.com/init?base=radix&style=nova&baseColor=neutral&theme=fuchsia&chartColor=pink&iconLibrary=lucide&font=inter&radius=default&menuAccent=subtle&menuColor=default&preset=b43eCCOdE
 
 The preset was integrated from the official registry without running the CLI on

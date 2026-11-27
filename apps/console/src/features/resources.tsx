@@ -368,7 +368,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					</NavLink>
 				</Button>
 			</PageHeader>
-			<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+			<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 				<Metric
 					label={`Total ${kind}`}
 					value={resources.length}
@@ -1140,7 +1140,7 @@ export function ResourceDetail({
 				<DatabaseOverview resource={resource} />
 			) : (
 				<>
-					<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+					<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 						<Metric
 							label="CPU utilization"
 							value={`${resource.cpu}%`}
@@ -1555,7 +1555,7 @@ function DatabaseOverview({ resource }: { resource: Resource }) {
 	const host = service.databaseServer(resource.config.databaseServerId ?? '');
 	return (
 		<>
-			<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+			<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 				<Metric
 					label="Database engine"
 					value={host?.engine ?? 'Unknown'}

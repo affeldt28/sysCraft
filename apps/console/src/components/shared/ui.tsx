@@ -68,7 +68,7 @@ export function Card({
 	className?: string;
 }) {
 	return (
-		<section className={cn('panel', className)}>
+		<section className={cn('panel content-panel', className)}>
 			{title && (
 				<div className="panel-heading">
 					<h2>{title}</h2>
@@ -77,7 +77,7 @@ export function Card({
 					)}
 				</div>
 			)}
-			{children}
+			<div className="panel-body">{children}</div>
 		</section>
 	);
 }

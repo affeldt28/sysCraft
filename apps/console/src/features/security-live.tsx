@@ -64,7 +64,7 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 				<Card>Security observations are unavailable.</Card>
 			) : null}
 			{tab === 'overview' ? (
-				<div className="my-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+				<div className="my-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
 					<Metric
 						label="Managed LAPI connections"
 						value={
@@ -342,7 +342,7 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 				</Card>
 			) : null}
 			{tab === 'activity' ? (
-				<div className="my-5 grid gap-4 lg:grid-cols-2">
+				<div className="my-5 grid gap-5 lg:grid-cols-2">
 					<Card title="Captured detections by day (UTC)">
 						{analytics.isError ? (
 							<p role="alert">Detection analytics unavailable.</p>

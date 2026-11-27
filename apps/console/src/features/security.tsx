@@ -92,7 +92,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 				<>
 					{tab === 'overview' && (
 						<>
-							<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+							<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 								<Metric
 									label="Protection preview"
 									value={state.settings.protection ? 'Enabled' : 'Off'}

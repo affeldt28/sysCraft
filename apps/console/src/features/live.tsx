@@ -98,7 +98,7 @@ function State({
 }
 function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
 	return (
-		<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 my-5">
+		<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5 my-5">
 			<Metric
 				label="CPU utilization"
 				value={pct(metrics?.cpu_percent)}
@@ -226,7 +226,7 @@ function LiveDashboard() {
 			<State query={query} />
 			{query.data && (
 				<>
-					<div className="grid sm:grid-cols-3 gap-4">
+					<div className="grid sm:grid-cols-3 gap-5">
 						<Metric
 							label="Connected servers"
 							value={`${rows.filter((row) => row.server.status === 'Connected').length} / ${rows.length}`}
@@ -599,7 +599,7 @@ function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 				data && (
 					<>
 						{['overview', 'metrics'].includes(tab) && (
-							<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+							<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-4">
 								<Metric
 									label="CPU"
 									value={pct(data.stats?.cpu_percent)}
