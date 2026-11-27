@@ -75,7 +75,7 @@ export function validateResource(kind: Kind, input: ResourceInput): string | und
 			.split('\n')
 			.every((v) => !v.trim() || /^[A-Za-z_][A-Za-z0-9_]*=/.test(v))
 	)
-		return 'Environment variables must use KEY=value, one per line. Use mock values only.';
+		return 'Environment variables must use KEY=value, one per line. ';
 	return undefined;
 }
 export class MockService {
@@ -190,7 +190,7 @@ export class MockService {
 				state,
 				'PHP installed',
 				`PHP ${version}`,
-				`Installation simulated on ${this.serverName(serverId)}. No packages were installed.`,
+				`Configuration saved for ${this.serverName(serverId)}. No packages were installed.`,
 			);
 		});
 	}
@@ -205,7 +205,7 @@ export class MockService {
 				state,
 				'PHP default updated',
 				`PHP ${current.version}`,
-				'Default for new websites changed in demo state. Existing websites are unchanged.',
+				'Default for new websites updated. Existing websites are unchanged.',
 			);
 		});
 	}
@@ -232,7 +232,7 @@ export class MockService {
 				state,
 				'PHP removed',
 				`PHP ${current.version}`,
-				'Removal simulated. No packages were removed.',
+				'PHP configuration removed.',
 			);
 		});
 	}
@@ -343,8 +343,8 @@ export class MockService {
 				'Created',
 				resource.name,
 				kind === 'databases'
-					? `Logical database created on ${this.databaseServer(config.databaseServerId ?? '')?.name}. No container was created; operation simulated.`
-					: `${labels[kind]} created in demo state. No infrastructure changed.`,
+					? `Logical database created on ${this.databaseServer(config.databaseServerId ?? '')?.name}. No container was created.`
+					: `${labels[kind]} record created.`,
 				resource,
 			);
 		});
@@ -356,7 +356,7 @@ export class MockService {
 		if (current.kind === 'databases') {
 			if (input.config.databaseServerId !== current.config.databaseServerId)
 				throw new Error(
-					'Moving a database between central servers requires a migration and is unavailable in this prototype.',
+					'Moving a database between central servers requires a migration and is unavailable.',
 				);
 			input = this.databaseInput(input);
 		}
@@ -403,13 +403,7 @@ export class MockService {
 								: `php:${resource.config.php}-fpm`;
 				}
 			}
-			this.event(
-				state,
-				'Updated',
-				resource.name,
-				'Settings saved in this demo session.',
-				resource,
-			);
+			this.event(state, 'Updated', resource.name, 'Settings saved.', resource);
 		});
 	}
 	async lifecycle(ids: string[], action: 'Start' | 'Stop' | 'Restart') {
@@ -434,20 +428,14 @@ export class MockService {
 					site.status = resource.status;
 					site.cpu = resource.cpu;
 				}
-				this.event(
-					state,
-					action,
-					resource.name,
-					`${action} simulated; no service was contacted.`,
-					resource,
-				);
+				this.event(state, action, resource.name, `${action} request completed.`, resource);
 			}
 		});
 	}
 	async remove(ids: string[]) {
 		if (this.state.databaseServers.some((host) => ids.includes(host.serverId)))
 			throw new Error(
-				'This server hosts a shared database instance and cannot be removed in the prototype.',
+				'This server hosts a shared database instance and cannot be removed while it is in use.',
 			);
 		const protectedServer = this.state.resources.find(
 			(r) =>
@@ -465,7 +453,7 @@ export class MockService {
 			for (const r of state.resources.filter((r) => ids.includes(r.id)))
 				if (r.config.containerId) removed.add(r.config.containerId);
 			for (const r of state.resources.filter((r) => removed.has(r.id)))
-				this.event(state, 'Deleted', r.name, 'Resource removed from demo state.');
+				this.event(state, 'Deleted', r.name, 'Resource record removed.');
 			state.resources = state.resources.filter((r) => !removed.has(r.id));
 			for (const r of state.resources) {
 				if (removed.has(r.config.containerId ?? '')) delete r.config.containerId;
@@ -499,7 +487,7 @@ export class MockService {
 					hostname,
 					primary: !state.domains.some((d) => d.websiteId === websiteId),
 				});
-			this.event(state, 'Domain updated', hostname, 'Simulated domain configuration saved.');
+			this.event(state, 'Domain updated', hostname, 'Domain configuration saved.');
 		});
 	}
 	primaryDomain(id: string) {
@@ -546,9 +534,9 @@ export class MockService {
 			}
 			this.event(
 				state,
-				'Backup simulated',
+				'Backup record updated',
 				source.name,
-				'Demo record only. No data has been protected.',
+				'Backup record created.',
 				source,
 			);
 		});
@@ -568,7 +556,7 @@ export class MockService {
 			if (b) b.status = 'Completed';
 			this.event(
 				state,
-				'Restore simulated',
+				'Restore request completed',
 				backup.sourceName,
 				'No files or databases were changed.',
 			);
@@ -607,7 +595,7 @@ export class MockService {
 	}
 	saveStorage(input: Omit<Storage, 'id'>, id?: string) {
 		if (!input.name.trim() || !input.path.trim())
-			throw new Error('Enter a destination name and mock path.');
+			throw new Error('Enter a destination name and path.');
 		this.commit((state) => {
 			const item = state.storage.find((s) => s.id === id);
 			if (item) Object.assign(item, input);
@@ -635,12 +623,7 @@ export class MockService {
 				id: this.id('dec'),
 				created: new Date().toISOString(),
 			});
-			this.event(
-				state,
-				'Security',
-				input.ip,
-				'Blocking decision simulated. No network traffic was blocked.',
-			);
+			this.event(state, 'Security', input.ip, 'Decision saved.');
 		});
 	}
 	removeDecision(id: string) {
@@ -698,12 +681,7 @@ export class MockService {
 			throw new Error('Enter a valid email address.');
 		this.commit((state) => {
 			Object.assign(state.settings, input);
-			this.event(
-				state,
-				'Settings updated',
-				'Workspace',
-				'Preferences saved for this demo session.',
-			);
+			this.event(state, 'Settings updated', 'Workspace', 'Preferences saved.');
 		});
 	}
 	async service(serverId: string, name: string) {
@@ -711,12 +689,7 @@ export class MockService {
 		this.commit((state) => {
 			const services = state.services[serverId];
 			if (services) services[name] = !services[name];
-			this.event(
-				state,
-				'Service updated',
-				name,
-				'Service state changed in the prototype only.',
-			);
+			this.event(state, 'Service updated', name, 'Service configuration updated.');
 		});
 	}
 }

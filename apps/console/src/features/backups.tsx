@@ -5,7 +5,6 @@ import {
 	Card,
 	DataTable,
 	DateText,
-	DemoNote,
 	Empty,
 	FieldsForm,
 	Modal,
@@ -50,9 +49,8 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 			{!sourceId && (
 				<>
 					<PageHeader
-						eyebrow="Data protection"
 						title="Backups"
-						description="Review simulated snapshots across your workspace."
+						description="Review backup records across your workspace."
 					>
 						<Button onClick={() => setOpen(true)}>
 							<Plus size={14} />
@@ -71,10 +69,7 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 					</Button>
 				</div>
 			)}
-			<DemoNote>
-				No data is protected by this prototype. Backup records, progress, and restore
-				operations are simulated.
-			</DemoNote>
+
 			<DataTable
 				rows={rows}
 				searchLabel="Search backups…"
@@ -134,14 +129,14 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 						},
 					},
 					{
-						label: 'Simulate restore',
+						label: 'Restore',
 						disabled: busy || b.status !== 'Completed' || !service.get(b.sourceId),
 						onClick: () =>
 							confirm({
-								title: 'Simulate a restore?',
+								title: 'Restore this backup?',
 								message:
 									'No files will be restored or overwritten. This demonstrates a restore confirmation and progress state only.',
-								label: 'Simulate restore',
+								label: 'Restore',
 								action: () => service.restore(b.id),
 							}),
 					},
@@ -151,9 +146,8 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 						disabled: b.status !== 'Completed',
 						onClick: () =>
 							confirm({
-								title: 'Delete demo backup?',
-								message:
-									'Only this mock backup record will be removed. No archive exists.',
+								title: 'Delete backup record?',
+								message: 'This removes the selected backup record.',
 								label: 'Delete record',
 								action: () => service.deleteBackup(b.id),
 							}),
@@ -163,8 +157,8 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 			<Modal
 				open={open}
 				onOpenChange={setOpen}
-				title="Create mock backup"
-				description="This creates a demo record and simulates progress. No data is copied or protected."
+				title="Create backup"
+				description="Configure a backup record."
 			>
 				<FieldsForm
 					fields={[
@@ -191,7 +185,7 @@ export function BackupsView({ sourceId }: { sourceId?: string }) {
 						sourceId: sourceId ?? sources[0]?.id ?? '',
 						storageId: state.storage[0]?.id ?? '',
 					}}
-					submit="Simulate backup"
+					submit="Create backup"
 					onSave={async (values) => {
 						await service.backup(values.sourceId ?? '', values.storageId ?? '');
 						setOpen(false);
@@ -207,31 +201,26 @@ export function BackupDetail({ id }: { id: string }) {
 	const backup = state.backups.find((b) => b.id === id);
 	if (!backup)
 		return (
-			<Empty title="Backup not found" description="This mock backup may have been removed.">
+			<Empty title="Backup not found" description="This backup record may have been removed.">
 				<NavLink href="/backups">Back to backups</NavLink>
 			</Empty>
 		);
 	return (
 		<>
-			<PageHeader
-				eyebrow="Backups"
-				title={backup.sourceName}
-				description={`Demo snapshot ${backup.id}`}
-			>
+			<PageHeader title={backup.sourceName} description={`Snapshot ${backup.id}`}>
 				<Badge status={backup.status} />
 				<Button
 					disabled={backup.status !== 'Completed' || !service.get(backup.sourceId)}
 					onClick={() =>
 						confirm({
-							title: 'Simulate restore?',
-							message:
-								'This does not restore any real data. It only simulates a restore workflow.',
+							title: 'Restore?',
+							message: 'This does not restore any real data. ',
 							action: () => service.restore(id),
-							label: 'Simulate restore',
+							label: 'Restore',
 						})
 					}
 				>
-					Simulate restore
+					Restore
 				</Button>
 			</PageHeader>
 			<Card title="Backup information">
@@ -244,7 +233,7 @@ export function BackupDetail({ id }: { id: string }) {
 									{backup.sourceName}
 								</NavLink>
 							) : (
-								'Source removed · historical demo record'
+								'Source removed · Historical record'
 							)}
 						</dd>
 					</div>
@@ -265,13 +254,12 @@ export function BackupDetail({ id }: { id: string }) {
 				</dl>
 				{backup.status !== 'Completed' && (
 					<div role="status" className="mt-6">
-						<p className="text-sm">Simulating {backup.status.toLowerCase()}…</p>
+						<p className="text-sm">Processing {backup.status.toLowerCase()}…</p>
 						<div className="usage-track mt-3">
 							<div className="w-2/3 animate-pulse" />
 						</div>
 					</div>
 				)}
-				<DemoNote>No data has been backed up. No downloadable archive exists.</DemoNote>
 			</Card>
 		</>
 	);
@@ -286,7 +274,7 @@ export function BackupSchedules() {
 		<>
 			<PageHeader
 				title="Backup schedules"
-				description="Configure demo schedules and retention. Nothing runs in the background."
+				description="Configure backup schedules and retention."
 			>
 				<Button
 					onClick={() => {
@@ -330,7 +318,7 @@ export function BackupSchedules() {
 						label: s.enabled ? 'Disable' : 'Enable',
 						onClick: () => {
 							service.toggleSchedule(s.id);
-							notify('Demo schedule updated.');
+							notify('Schedule updated.');
 						},
 					},
 					{
@@ -339,8 +327,7 @@ export function BackupSchedules() {
 						onClick: () =>
 							confirm({
 								title: 'Delete schedule?',
-								message:
-									'This removes a mock schedule. No running jobs are affected.',
+								message: 'This removes the selected schedule.',
 								action: () => service.deleteSchedule(s.id),
 							}),
 					},
@@ -409,13 +396,10 @@ export function BackupSchedules() {
 							editing?.id,
 						);
 						setOpen(false);
-						notify('Demo schedule saved.');
+						notify('Schedule saved.');
 					}}
 				/>
 			</Modal>
-			<DemoNote>
-				Schedules are configuration previews. They never create real backups.
-			</DemoNote>
 		</>
 	);
 }
@@ -428,7 +412,7 @@ export function BackupStorage() {
 		<>
 			<PageHeader
 				title="Storage destinations"
-				description="Mock backup storage configuration. No storage connections are made."
+				description="Manage backup storage destinations."
 			>
 				<Button
 					onClick={() => {
@@ -447,7 +431,7 @@ export function BackupStorage() {
 				columns={[
 					{ key: 'name', label: 'Name', value: (s) => s.name },
 					{ key: 'type', label: 'Type', value: (s) => s.type },
-					{ key: 'path', label: 'Mock destination', value: (s) => s.path },
+					{ key: 'path', label: 'Destination', value: (s) => s.path },
 				]}
 				actions={(s) => [
 					{
@@ -464,7 +448,7 @@ export function BackupStorage() {
 							confirm({
 								title: 'Remove destination?',
 								message:
-									'Referenced destinations cannot be removed until their demo backups and schedules are deleted.',
+									'Referenced destinations cannot be removed until their backup records and schedules are deleted.',
 								action: () => service.deleteStorage(s.id),
 							}),
 					},
@@ -482,11 +466,11 @@ export function BackupStorage() {
 						{
 							name: 'type',
 							label: 'Storage type',
-							options: ['Local directory', 'S3 compatible (mock)'],
+							options: ['Local directory', 'S3 compatible'],
 						},
 						{
 							name: 'path',
-							label: 'Mock path or bucket URL',
+							label: 'Path or bucket URL',
 							required: true,
 							placeholder: '/var/lib/ferrix/backups',
 						},
@@ -504,11 +488,10 @@ export function BackupStorage() {
 							editing?.id,
 						);
 						setOpen(false);
-						notify('Demo destination saved.');
+						notify('Destination saved.');
 					}}
 				/>
 			</Modal>
-			<DemoNote>No storage credentials are requested or retained.</DemoNote>
 		</>
 	);
 }

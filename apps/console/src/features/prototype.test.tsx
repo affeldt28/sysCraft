@@ -55,7 +55,7 @@ describe('prototype interactions', () => {
 		await user.click(screen.getByRole('button', { name: 'Next' }));
 		await user.click(screen.getByRole('button', { name: 'Next' }));
 		await user.click(screen.getByRole('button', { name: 'Next' }));
-		await user.click(screen.getByRole('button', { name: 'Create mock website' }));
+		await user.click(screen.getByRole('button', { name: 'Create website' }));
 		await screen.findByText('Website created', {}, { timeout: 3000 });
 		expect(service.list('websites').find((r) => r.name === 'Wizard site')?.config.domain).toBe(
 			'wizard.example',
@@ -120,7 +120,7 @@ describe('prototype interactions', () => {
 		await user.clear(field);
 		await user.type(field, 'Studio panel');
 		await user.click(screen.getByRole('button', { name: 'Save changes' }));
-		await screen.findByText('Saved in demo state.');
+		await screen.findByText('Settings saved.');
 		expect(service.getSnapshot().settings.appName).toBe('Studio panel');
 	});
 	it('keeps theme controls synchronized across the shell and appearance settings', async () => {
@@ -169,7 +169,7 @@ describe('prototype interactions', () => {
 		await user.click(screen.getByLabelText(/Central database server/));
 		await user.type(screen.getByLabelText('Search options'), 'PostgreSQL');
 		await user.click(screen.getByRole('option', { name: /PostgreSQL/ }));
-		await user.click(screen.getByRole('button', { name: 'Create mock database' }));
+		await user.click(screen.getByRole('button', { name: 'Create database' }));
 		await screen.findByRole('heading', { name: 'Database created' }, { timeout: 3000 });
 		expect(
 			service.list('databases').find((database) => database.name === 'ui_shared'),

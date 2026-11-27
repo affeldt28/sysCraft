@@ -204,15 +204,7 @@ export function LivePages({ children }: { children: ReactNode }) {
 	if (parts[0] === 'proxy') return children;
 	if (parts[0] === 'activity') return <LiveAudit />;
 	if (parts[0] === 'settings') return <LiveSettings />;
-	return (
-		<>
-			<p className="demo-note mb-5">
-				Prototype section · All data and actions below are simulated and do not affect your
-				monitored hosts.
-			</p>
-			{children}
-		</>
-	);
+	return children;
 }
 function LiveDashboard() {
 	const query = useOverview();
@@ -221,7 +213,6 @@ function LiveDashboard() {
 		<>
 			<PageHeader
 				title="Overview"
-				eyebrow="Live infrastructure"
 				description="Actual host monitoring and Docker discovery."
 			/>
 			<State query={query} />

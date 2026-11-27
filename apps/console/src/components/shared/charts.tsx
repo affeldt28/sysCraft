@@ -61,7 +61,7 @@ export function MetricsChart({
 			<div
 				className="h-52 w-full min-w-0"
 				role="img"
-				aria-label={`${title}: deterministic simulated ${range} dataset. ${lines.map((line) => line[1]).join(', ')}.`}
+				aria-label={`${title}: ${range} resource measurements. ${lines.map((line) => line[1]).join(', ')}.`}
 			>
 				<ResponsiveContainer width="100%" height="100%" minWidth={0}>
 					<AreaChart data={data} margin={{ top: 5, right: 10, left: -26, bottom: 0 }}>

@@ -35,12 +35,10 @@ export function NavLink({
 	);
 }
 export function PageHeader({
-	eyebrow,
 	title,
 	description,
 	children,
 }: {
-	eyebrow?: string;
 	title: string;
 	description?: string;
 	children?: ReactNode;
@@ -48,7 +46,6 @@ export function PageHeader({
 	return (
 		<div className="page-heading">
 			<div>
-				{eyebrow && <p className="eyebrow">{eyebrow}</p>}
 				<h1>{title}</h1>
 				{description && <p className="text-muted-foreground mt-2 text-sm">{description}</p>}
 			</div>
@@ -159,14 +156,6 @@ export function Empty({
 			<p>{description}</p>
 			{children}
 		</div>
-	);
-}
-export function DemoNote({ children }: { children?: ReactNode }) {
-	return (
-		<p className="demo-note">
-			{children ??
-				'Prototype · Changes affect this browser session only. No infrastructure operations are performed.'}
-		</p>
 	);
 }
 export function Tabs({
@@ -283,7 +272,7 @@ export function FieldsForm({
 	initial,
 	onSave,
 	submit = 'Save changes',
-	successMessage = 'Saved in demo state.',
+	successMessage = 'Settings saved.',
 	children,
 	normalizeValues,
 }: {
@@ -380,8 +369,7 @@ export function Modal({
 				<Dialog.Content className="dialog-content">
 					<Dialog.Title className="text-lg font-semibold pr-8">{title}</Dialog.Title>
 					<Dialog.Description className="mt-2 mb-6 text-sm text-muted-foreground">
-						{description ??
-							'This action is simulated. No real resources or credentials are changed.'}
+						{description ?? 'Review the details before continuing.'}
 					</Dialog.Description>
 					<Dialog.Close asChild>
 						<button className="dialog-close" aria-label="Close dialog">
@@ -438,19 +426,14 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 	const [toast, setToast] = useState('');
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
-	async function run(
-		action: () => void | Promise<unknown>,
-		message = 'Simulation completed. No infrastructure changed.',
-	) {
+	async function run(action: () => void | Promise<unknown>, message = 'Action completed.') {
 		setBusy(true);
 		try {
 			await action();
 			setToast(message);
 			return true;
 		} catch (error) {
-			setToast(
-				error instanceof Error ? error.message : 'Simulation failed. Please try again.',
-			);
+			setToast(error instanceof Error ? error.message : 'Action failed. Please try again.');
 			return false;
 		} finally {
 			setBusy(false);
@@ -463,7 +446,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 		try {
 			await confirmation.action();
 			setConfirmation(null);
-			setToast('Simulation completed. No infrastructure changed.');
+			setToast('Action completed.');
 		} catch (error) {
 			setError(error instanceof Error ? error.message : 'Action failed.');
 		} finally {
@@ -514,7 +497,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 								disabled={busy}
 								className="bg-destructive text-white"
 							>
-								{busy ? 'Simulating…' : (confirmation?.label ?? 'Confirm')}
+								{busy ? 'Working…' : (confirmation?.label ?? 'Confirm')}
 							</Button>
 						</div>
 					</AlertDialog.Content>

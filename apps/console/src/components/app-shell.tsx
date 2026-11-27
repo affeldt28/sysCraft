@@ -128,7 +128,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<span className="workspace-avatar">F</span>
 							<div>
 								<p>Hosting control panel</p>
-								<span>{live ? 'Administrator view' : 'Demo environment'}</span>
+								<span>Administrator view</span>
 							</div>
 							<SlidersHorizontal size={13} />
 						</>
@@ -172,17 +172,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 				</nav>
 				<div className="sidebar-bottom">
 					{!compact && (
-						<>
-							<div className="flex gap-2 items-center text-xs">
-								<span className="status-dot bg-emerald-500" />
-								{live ? 'Live workspace' : 'Demo workspace'}
-							</div>
-							<p>
-								{live
-									? 'Changes are limited to verified Ferrix-managed resources.'
-									: 'All operations are simulated.'}
-							</p>
-						</>
+						<div className="flex gap-2 items-center text-xs">
+							<span className="status-dot bg-emerald-500" />
+							Hosting workspace
+						</div>
 					)}
 					<Button
 						variant="outline"
@@ -392,35 +385,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 						/>
 					</div>
 				</header>
-				<div className="prototype-banner">
-					<span className="prototype-tag">{live ? 'LIVE · HOSTING' : 'PROTOTYPE'}</span>
-					<span>
-						{live
-							? 'WordPress and database hosting, container management and server monitoring. Other sections remain labeled prototypes.'
-							: 'Explore your infrastructure. Every resource action is simulated.'}
-					</span>
-					<NavLink href="/settings/advanced">
-						{live ? 'Application settings' : 'About this demo'}
-						<ChevronRight size={12} />
-					</NavLink>
-				</div>
 				<main id="main-content" className="main-content">
 					<div className="page-content">{children}</div>
 				</main>
 				<footer className="app-footer">
 					<span>Ferrix · Control without complexity</span>
-					<span>
-						{live
-							? 'Live infrastructure · Persistent configuration'
-							: 'Mock data · Session only'}
-					</span>
+					<span>Infrastructure management</span>
 				</footer>
 			</div>
 			<Modal
 				open={search}
 				onOpenChange={setSearch}
 				title="Search workspace"
-				description="Find a page or simulated resource. Keyboard shortcut: Command or Control + K."
+				description="Find a page or resource. Keyboard shortcut: Command or Control + K."
 			>
 				<div className="search-input w-full mb-4">
 					<Search size={17} />

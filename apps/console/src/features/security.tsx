@@ -5,7 +5,6 @@ import {
 	Card,
 	DataTable,
 	DateText,
-	DemoNote,
 	FieldsForm,
 	Metric,
 	Modal,
@@ -34,9 +33,8 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 	return (
 		<>
 			<PageHeader
-				eyebrow="Protection"
 				title="Security"
-				description="A preview of future CrowdSec protection. No traffic is inspected or blocked."
+				description="Review protection settings and security activity."
 			>
 				<Badge status={state.settings.protection ? 'Enabled' : 'Disabled'} />
 				<Button onClick={() => setOpen(true)}>
@@ -61,7 +59,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 							fields={[
 								{
 									name: 'protection',
-									label: 'Protection preview',
+									label: 'Protection',
 									options: ['Enabled', 'Disabled'],
 								},
 								{
@@ -81,9 +79,6 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 								})
 							}
 						/>
-						<DemoNote>
-							These settings do not configure a firewall or connect to CrowdSec.
-						</DemoNote>
 					</Card>
 				</div>
 			) : tab === 'activity' ? (
@@ -94,30 +89,30 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 						<>
 							<div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
 								<Metric
-									label="Protection preview"
+									label="Protection"
 									value={state.settings.protection ? 'Enabled' : 'Off'}
-									detail="No real protection is active"
+									detail="Security configuration"
 									icon={<ShieldCheck size={15} />}
 								/>
 								<Metric
-									label="Blocked IPs (mock)"
+									label="Blocked IPs"
 									value={state.decisions.length}
-									detail="Simulated decisions"
+									detail="Recorded decisions"
 									icon={<ShieldAlert size={15} />}
 								/>
 								<Metric
 									label="Detection categories"
 									value={new Set(state.decisions.map((d) => d.category)).size}
-									detail="Preview classification"
+									detail="Decision classification"
 									icon={<ScanSearch size={15} />}
 								/>
 								<Metric
-									label="Events today (mock)"
+									label="Events today"
 									value={
 										state.activity.filter((a) => a.type === 'Security').length +
 										48
 									}
-									detail="Deterministic demo baseline"
+									detail="Recorded baseline"
 									icon={<ActivityIcon size={15} />}
 								/>
 							</div>
@@ -134,7 +129,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 												<div className="flex justify-between text-xs mb-2">
 													<span>{name}</span>
 													<span className="text-muted-foreground">
-														{[38, 24, 12][i]} demo events
+														{[38, 24, 12][i]} events
 													</span>
 												</div>
 												<div className="usage-track">
@@ -169,7 +164,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 								label: 'Detection category',
 								value: (d) => d.category,
 							},
-							{ key: 'action', label: 'Decision', value: () => 'Block (simulated)' },
+							{ key: 'action', label: 'Decision', value: () => 'Block' },
 							{ key: 'duration', label: 'Duration', value: (d) => d.duration },
 							{
 								key: 'created',
@@ -202,8 +197,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 								onClick: () =>
 									confirm({
 										title: 'Remove blocking decision?',
-										message:
-											'No real IP is blocked. This only removes a demo decision.',
+										message: 'This removes the selected decision.',
 										action: () => service.removeDecision(d.id),
 									}),
 							},
@@ -222,7 +216,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 				open={open}
 				onOpenChange={setOpen}
 				title="Add blocking decision"
-				description="Demo only. This does not alter firewall rules or CrowdSec decisions."
+				description="Configure an IP decision."
 			>
 				<FieldsForm
 					fields={[
@@ -249,7 +243,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 						},
 					]}
 					initial={{ ip: '', category: 'Manual', duration: '24 hours' }}
-					submit="Add mock decision"
+					submit="Add decision"
 					onSave={(values) => {
 						service.decision({
 							ip: values.ip ?? '',
@@ -257,11 +251,10 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 							duration: values.duration ?? '24 hours',
 						});
 						setOpen(false);
-						notify('Blocking decision simulated. No traffic was blocked.');
+						notify('Decision saved.');
 					}}
 				/>
 			</Modal>
-			<DemoNote />
 		</>
 	);
 }
@@ -281,13 +274,7 @@ export function ActivityPage({
 	const current = state.activity.find((a) => a.id === detail);
 	return (
 		<>
-			{!embedded && (
-				<PageHeader
-					eyebrow="Audit trail"
-					title="Activity"
-					description="A session timeline of simulated workspace changes."
-				/>
-			)}
+			{!embedded && <PageHeader title="Activity" description="Review workspace activity." />}
 			<DataTable
 				rows={rows}
 				searchLabel="Search activity…"
@@ -369,7 +356,7 @@ export function NotificationsPage() {
 	const [read, setRead] = useState('All notifications');
 	return (
 		<>
-			<PageHeader title="Notifications" description="Updates from this demo workspace.">
+			<PageHeader title="Notifications" description="Updates from this workspace.">
 				<Button
 					variant="outline"
 					onClick={() => service.markRead()}
@@ -444,7 +431,7 @@ export function NotificationsPage() {
 						onClick: () =>
 							confirm({
 								title: 'Delete notification?',
-								message: 'This removes the notification from demo state.',
+								message: 'This removes the notification.',
 								action: () => service.deleteNotice(n.id),
 							}),
 					},

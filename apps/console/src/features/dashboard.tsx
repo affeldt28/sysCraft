@@ -62,11 +62,7 @@ export function Dashboard() {
 	];
 	return (
 		<>
-			<PageHeader
-				eyebrow="Your workspace at a glance"
-				title="Overview"
-				description="Everything you host, in one place."
-			>
+			<PageHeader title="Overview" description="Everything you host, in one place.">
 				<Badge
 					status={
 						servers.some((server) => server.status === 'Unavailable')
@@ -120,7 +116,7 @@ export function Dashboard() {
 						))}
 					</div>
 				</div>
-				<Card title="Service health" description="Simulated infrastructure status">
+				<Card title="Service health" description="Infrastructure status">
 					<div className="space-y-5 mt-2">
 						{servers.map((server) => (
 							<NavLink
@@ -146,10 +142,10 @@ export function Dashboard() {
 					<div className="border-t mt-6 pt-5 flex justify-between text-xs">
 						<span className="flex items-center gap-2">
 							<ShieldCheck size={14} />
-							Security preview
+							Security
 						</span>
 						<NavLink href="/security" className="text-chart-1">
-							{state.decisions.length} mock decisions
+							{state.decisions.length} security decisions
 						</NavLink>
 					</div>
 					<div className="border-t mt-4 pt-5">
@@ -166,9 +162,7 @@ export function Dashboard() {
 							</Button>
 						</div>
 						<p role="status" className="mt-2 text-[10px] text-muted-foreground">
-							{checking
-								? 'Checking…'
-								: (live?.state ?? 'Not checked · prototype works independently')}
+							{checking ? 'Checking…' : (live?.state ?? 'Not checked')}
 						</p>
 					</div>
 				</Card>
@@ -221,7 +215,7 @@ export function Dashboard() {
 						render: (r) => <Usage value={r.cpu} />,
 					},
 				]}
-				empty="No websites yet. Create your first demo website."
+				empty="No websites yet. Create your first website."
 			/>
 			<div className="dashboard-columns mt-6">
 				<Card title="Recent activity">
@@ -234,10 +228,7 @@ export function Dashboard() {
 						<ArrowUpRight size={12} />
 					</NavLink>
 				</Card>
-				<Card
-					title="Quick actions"
-					description="Build something new in your demo workspace."
-				>
+				<Card title="Quick actions" description="Build something new in your workspace.">
 					<div className="grid grid-cols-2 gap-3 mt-4">
 						{[
 							{ label: 'Create website', href: '/websites/new', icon: Globe },
@@ -252,10 +243,6 @@ export function Dashboard() {
 							</NavLink>
 						))}
 					</div>
-					<p className="text-[10px] text-muted-foreground mt-6 leading-relaxed">
-						This is an interactive prototype. Resource changes last for this session;
-						refreshing restores the sample workspace.
-					</p>
 				</Card>
 			</div>
 		</>

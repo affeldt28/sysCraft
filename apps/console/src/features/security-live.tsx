@@ -304,9 +304,9 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 								value: (row) => row.duration,
 							},
 							{
-								key: 'simulation',
-								label: 'Simulation',
-								value: (row) => row.simulation,
+								key: 'mode',
+								label: 'Decision mode',
+								value: (row) => row.mode,
 							},
 						]}
 						rows={rows.flatMap((row) =>
@@ -319,7 +319,7 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 									origin: d.origin,
 									scenario: d.scenario,
 									duration: d.duration,
-									simulation: d.simulated ? 'Yes' : 'No',
+									mode: d.simulated ? 'Observe only' : 'Standard',
 								}),
 							),
 						)}

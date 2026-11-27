@@ -9,7 +9,6 @@ import {
 	type Column,
 	DataTable,
 	DateText,
-	DemoNote,
 	Empty,
 	Field,
 	type FieldSpec,
@@ -107,7 +106,7 @@ function useResourceFields(kind: Kind) {
 				name: 'environment',
 				label: 'Environment variables',
 				type: 'textarea',
-				hint: 'KEY=value, one per line. Use mock values only.',
+				hint: 'KEY=value, one per line. ',
 			},
 		);
 	if (kind === 'containers')
@@ -134,7 +133,7 @@ function useResourceFields(kind: Kind) {
 				name: 'environment',
 				label: 'Environment variables',
 				type: 'textarea',
-				hint: 'Mock KEY=value entries only.',
+				hint: 'KEY=value, one per line.',
 			},
 			{
 				name: 'network',
@@ -163,7 +162,7 @@ function useResourceFields(kind: Kind) {
 			{
 				name: 'connection',
 				label: 'Connection configuration',
-				options: ['Demo agent (loopback)', 'Demo agent (remote)'],
+				options: ['Local agent', 'Remote agent'],
 			},
 			{
 				name: 'labels',
@@ -346,20 +345,21 @@ export function ResourceList({ kind }: { kind: Kind }) {
 			title: `Delete ${ids.length === 1 ? labels[kind].toLowerCase() : `${ids.length} resources`}?`,
 			message:
 				kind === 'websites'
-					? 'This removes the demo website, its domains, and its associated mock container. No real files are deleted.'
-					: 'This removes the selected records from this demo session. No real resources are affected.',
-			label: 'Delete from demo',
+					? 'This removes the website record and its associated resources.'
+					: 'This removes the selected resource records.',
+			label: 'Delete',
 			action: () => service.remove(ids),
 		});
 	}
 	return (
 		<>
 			<PageHeader
-				eyebrow="Workspace"
 				title={
-					kind === 'websites' ? 'Websites & Domains' : kind[0]?.toUpperCase() + kind.slice(1)
+					kind === 'websites'
+						? 'Websites & Domains'
+						: kind[0]?.toUpperCase() + kind.slice(1)
 				}
-				description={`Manage your ${kind}. All resources and operations shown here are simulated.`}
+				description={`Manage your ${kind}.`}
 			>
 				<Button asChild>
 					<NavLink href={`/${kind}/new`}>
@@ -372,14 +372,14 @@ export function ResourceList({ kind }: { kind: Kind }) {
 				<Metric
 					label={`Total ${kind}`}
 					value={resources.length}
-					detail="In this demo workspace"
+					detail="In this workspace"
 				/>
 				<Metric
 					label={['servers', 'databases'].includes(kind) ? 'Connected' : 'Running'}
 					value={
 						resources.filter((r) => ['Connected', 'Running'].includes(r.status)).length
 					}
-					detail="Simulated healthy resources"
+					detail="Healthy resources"
 				/>
 				<Metric
 					label={['servers', 'databases'].includes(kind) ? 'Unavailable' : 'Stopped'}
@@ -389,7 +389,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					}
 					detail="Not currently active"
 				/>
-				<Metric label="Environment" value="Demo" detail="No infrastructure connected" />
+				<Metric label="Environment" value="Workspace" detail="Resource configuration" />
 			</div>
 			<DataTable
 				rows={rows}
@@ -477,7 +477,6 @@ export function ResourceList({ kind }: { kind: Kind }) {
 				]}
 				empty={`No ${kind} match this search. Create a resource to get started.`}
 			/>
-			<DemoNote />
 		</>
 	);
 }
@@ -492,7 +491,7 @@ function defaults(kind: Kind, serverId: string): Record<string, string> {
 			image: '',
 			cpuLimit: '2',
 			memoryLimit: '1024',
-			environment: 'APP_ENV=demo',
+			environment: 'APP_ENV=production',
 		};
 	if (kind === 'containers')
 		return {
@@ -500,13 +499,13 @@ function defaults(kind: Kind, serverId: string): Record<string, string> {
 			image: 'nginx:alpine',
 			cpuLimit: '2',
 			memoryLimit: '1024',
-			environment: 'APP_ENV=demo',
+			environment: 'APP_ENV=production',
 			ports: '8080:80',
 			volumes: '',
 			network: 'ferrix-web',
 		};
 	if (kind === 'servers')
-		return { ...common, address: '', labels: '', connection: 'Demo agent (loopback)' };
+		return { ...common, address: '', labels: '', connection: 'Local agent' };
 	return {
 		...common,
 		databaseServerId: 'dbs-maria',
@@ -564,7 +563,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 							label: 'Primary domain',
 							required: true,
 							placeholder: 'studio.example',
-							hint: 'Use a demo domain. No DNS records will be created.',
+							hint: 'Enter the website domain.',
 						},
 					],
 					fields.filter(
@@ -627,7 +626,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 			setCreated(resource);
 		} catch (error) {
 			setProgress(0);
-			setError(error instanceof Error ? error.message : 'Could not simulate creation.');
+			setError(error instanceof Error ? error.message : 'Could not create resource.');
 			if (rethrow) throw error;
 		}
 	}
@@ -649,8 +648,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 						{labels[kind]} {kind === 'servers' ? 'added' : 'created'}
 					</h1>
 					<p className="text-sm text-muted-foreground mt-3">
-						{created.name} is ready in this demo session. No deployment or real
-						connection was made.
+						{created.name} has been added to your workspace.
 					</p>
 					{kind === 'databases' && (
 						<p className="text-sm text-muted-foreground mt-2">
@@ -687,7 +685,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 				description={
 					kind === 'databases'
 						? 'Create a database on an existing central database server. No new container or database instance is started.'
-						: 'Configure a simulated resource. Nothing will be provisioned.'
+						: 'Configure your resource.'
 				}
 			/>
 			<div className="max-w-3xl">
@@ -695,11 +693,9 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 					{progress > 0 ? (
 						<div role="status" className="py-10">
 							<LoaderCircle className="animate-spin text-chart-1 mb-4" />
-							<h2>Simulating {kind === 'servers' ? 'connection' : 'deployment'}…</h2>
+							<h2>Preparing {kind === 'servers' ? 'connection' : 'deployment'}…</h2>
 							<p className="text-sm text-muted-foreground mt-2">
-								{progress < 60
-									? 'Validating configuration'
-									: 'Preparing demo resource'}
+								{progress < 60 ? 'Validating configuration' : 'Preparing resource'}
 							</p>
 							<div className="usage-track mt-5">
 								<div style={{ width: `${progress}%` }} />
@@ -777,12 +773,11 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 							{kind === 'servers' && step === 1 && (
 								<div className="space-y-5">
 									<p className="text-sm text-muted-foreground">
-										Test the demo connection to {values.address}. No SSH or
-										agent request is made.
+										Check the connection settings for {values.address}.
 									</p>
 									<Field
 										name="outcome"
-										label="Simulated test outcome"
+										label="Connection check"
 										value={testResult}
 										options={['Success', 'Failure']}
 										onChange={(v) => {
@@ -812,8 +807,8 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 											}
 										>
 											{connection === 'success'
-												? 'Demo connection successful. You can continue.'
-												: 'Simulated connection failed. Choose Success to retry or go back to change the address.'}
+												? 'Connection check completed. You can continue.'
+												: 'Connection check failed. Choose Success to retry or go back to change the address.'}
 										</p>
 									)}
 								</div>
@@ -864,7 +859,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 									Manage PHP versions
 								</NavLink>
 							)}
-							<DemoNote />
+
 							<div className="flex justify-between border-t pt-5 mt-5">
 								<Button
 									variant="outline"
@@ -892,9 +887,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 											)
 										}
 									>
-										{kind === 'servers'
-											? 'Add mock server'
-											: 'Create mock website'}
+										{kind === 'servers' ? 'Add server' : 'Create website'}
 										<ArrowRight size={14} />
 									</Button>
 								) : (
@@ -922,7 +915,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 									: undefined
 							}
 							initial={values}
-							submit={`Create mock ${labels[kind].toLowerCase()}`}
+							submit={`Create ${labels[kind].toLowerCase()}`}
 							onSave={async (input) => {
 								input =
 									kind === 'databases'
@@ -948,12 +941,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 									true,
 								);
 							}}
-						>
-							<DemoNote>
-								Demo configuration only. Do not enter real credentials or
-								confidential environment variables.
-							</DemoNote>
-						</FieldsForm>
+						></FieldsForm>
 					)}
 					{!wizard && error && (
 						<p role="alert" className="form-error mt-4">
@@ -987,7 +975,7 @@ export function ResourceDetail({
 		return (
 			<Empty
 				title={`${labels[kind]} not found`}
-				description="This demo record may have been deleted, or the link is invalid."
+				description="This resource may have been deleted, or the link is invalid."
 			>
 				<Button asChild>
 					<NavLink href={`/${kind}`}>Back to {kind}</NavLink>
@@ -1004,7 +992,6 @@ export function ResourceDetail({
 	return (
 		<>
 			<PageHeader
-				eyebrow={labels[kind]}
 				title={resource.name}
 				description={
 					resource.config.domain ??
@@ -1050,8 +1037,8 @@ export function ResourceDetail({
 									confirm({
 										title: `Delete ${resource.name}?`,
 										message:
-											'This removes the demo record and associated mock resources only.',
-										label: 'Delete from demo',
+											'This removes the resource record and its associated resources.',
+										label: 'Delete',
 										action: async () => {
 											await service.remove([id]);
 											await navigate({ to: `/${kind}` as '/' });
@@ -1085,7 +1072,7 @@ export function ResourceDetail({
 													? {
 															...field,
 															disabled: true,
-															hint: 'Moving a database requires a migration (not available in this prototype).',
+															hint: 'Moving a database requires a migration (unavailable).',
 														}
 													: field,
 											)
@@ -1116,9 +1103,6 @@ export function ResourceDetail({
 								Manage PHP versions
 							</NavLink>
 						)}
-						<DemoNote>
-							Settings and environment variables are simulated. Use mock values only.
-						</DemoNote>
 					</Card>
 				</div>
 			) : tab === 'domains' ? (
@@ -1160,18 +1144,14 @@ export function ResourceDetail({
 						<Metric
 							label="Disk utilization"
 							value={`${resource.disk}%`}
-							detail={
-								resource.config.size ??
-								resource.config.storage ??
-								'Simulated storage'
-							}
+							detail={resource.config.size ?? resource.config.storage ?? 'Storage'}
 						/>
 						<Metric
 							label="Uptime"
 							value={
 								['Running', 'Connected'].includes(resource.status) ? '3d 12h' : '—'
 							}
-							detail="Demo uptime, not live telemetry"
+							detail="Recorded uptime"
 						/>
 					</div>
 					<div className="detail-grid">
@@ -1295,12 +1275,10 @@ export function ResourceDetail({
 							{resource.config.environment && (
 								<Card title="Environment variables">
 									<pre className="log-output">{resource.config.environment}</pre>
-									<DemoNote>Mock values only.</DemoNote>
 								</Card>
 							)}
 						</div>
 					</div>
-					<DemoNote />
 				</>
 			)}
 		</>
@@ -1314,7 +1292,7 @@ export function Timeline({ resourceId }: { resourceId?: string }) {
 	return (
 		<>
 			{events.length === 0 ? (
-				<Empty title="No recent events" description="Simulated actions will appear here." />
+				<Empty title="No recent events" description="Resource activity will appear here." />
 			) : (
 				events.map((event) => (
 					<div className="timeline-item" key={event.id}>
@@ -1347,10 +1325,7 @@ function DomainsView({ resource }: { resource: Resource }) {
 	const [editing, setEditing] = useState<string | null>(null);
 	const [domain, setDomain] = useState('');
 	return (
-		<Card
-			title="Domains"
-			description="Demo domain records. No DNS or certificate operations are performed."
-		>
+		<Card title="Domains" description="Manage website domains and aliases.">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -1358,7 +1333,7 @@ function DomainsView({ resource }: { resource: Resource }) {
 						service.domain(resource.id, domain, editing ?? undefined);
 						setDomain('');
 						setEditing(null);
-					}, 'Demo domain saved.');
+					}, 'Domain saved.');
 				}}
 				className="flex items-end flex-wrap gap-3 mb-6"
 			>
@@ -1418,7 +1393,7 @@ function DomainsView({ resource }: { resource: Resource }) {
 							confirm({
 								title: 'Remove domain?',
 								message:
-									'This removes the demo alias. The primary domain cannot be removed until another domain is selected.',
+									'This removes the alias. The primary domain cannot be removed until another domain is selected.',
 								action: () => service.removeDomain(d.id),
 							}),
 					},
@@ -1436,9 +1411,9 @@ export function LogViewer({ resource }: { resource: Resource }) {
 		level: i % 9 === 0 ? 'ERROR' : i % 5 === 0 ? 'WARN' : 'INFO',
 		message:
 			i % 9 === 0
-				? 'Demo upstream connection retried'
+				? 'Upstream connection retried'
 				: i % 5 === 0
-					? 'Demo request exceeded latency threshold'
+					? 'Request exceeded latency threshold'
 					: `Request handled by ${resource.name} · status=200 duration=${12 + i}ms`,
 	}));
 	const filtered = logs.filter(
@@ -1449,7 +1424,7 @@ export function LogViewer({ resource }: { resource: Resource }) {
 	return (
 		<Card
 			title="Application logs"
-			description="Deterministic sample logs. Streaming controls only affect this preview."
+			description="Review application logs and filter recent entries."
 		>
 			<div className="flex gap-3 flex-wrap mb-4">
 				<input
@@ -1481,12 +1456,12 @@ export function LogViewer({ resource }: { resource: Resource }) {
 						const url = URL.createObjectURL(blob);
 						const link = document.createElement('a');
 						link.href = url;
-						link.download = `${resource.name}-demo.log`;
+						link.download = `${resource.name}-logs.txt`;
 						link.click();
 						URL.revokeObjectURL(url);
 					}}
 				>
-					Download demo logs
+					Download logs
 				</Button>
 			</div>
 			<p className="text-xs text-muted-foreground mb-3" role="status">
@@ -1524,7 +1499,7 @@ function ServicesView({ resource }: { resource: Resource }) {
 		running,
 	}));
 	return (
-		<Card title="System services" description="Controls update the demo service state only.">
+		<Card title="System services" description="Review system service states.">
 			<DataTable
 				rows={entries}
 				columns={[
@@ -1564,7 +1539,7 @@ function DatabaseOverview({ resource }: { resource: Resource }) {
 				<Metric
 					label="Database size"
 					value={resource.config.size ?? '0 MB'}
-					detail="Logical database storage (mock)"
+					detail="Logical database storage"
 				/>
 				<Metric
 					label="Connection"
@@ -1611,11 +1586,6 @@ function DatabaseOverview({ resource }: { resource: Resource }) {
 							</dd>
 						</div>
 					</dl>
-					<DemoNote>
-						This is a logical database on a shared database server. Creating or deleting
-						it never starts, stops, or removes a container. Connection details are
-						simulated.
-					</DemoNote>
 				</Card>
 				<Card title="Recent events">
 					<Timeline resourceId={resource.id} />

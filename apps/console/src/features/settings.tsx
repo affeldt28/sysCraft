@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
 	Card,
 	DataTable,
-	DemoNote,
 	FieldsForm,
 	Modal,
 	PageHeader,
@@ -28,7 +27,7 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 				<div>
 					<h2>{databaseId ? 'Database users' : 'Workspace users'}</h2>
 					<p className="text-xs text-muted-foreground mt-1">
-						Mock identities and roles. No accounts or permissions are provisioned.
+						Manage account records and roles.
 					</p>
 				</div>
 				<Button
@@ -51,7 +50,7 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 						: []),
 					{
 						key: 'role',
-						label: databaseId ? 'Privileges (mock)' : 'Role (mock)',
+						label: databaseId ? 'Privileges' : 'Role',
 						value: (a) => a.role,
 					},
 				]}
@@ -68,9 +67,8 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 						danger: true,
 						onClick: () =>
 							confirm({
-								title: 'Remove demo user?',
-								message:
-									'This only removes a mock identity. No permissions or real accounts are changed.',
+								title: 'Remove user record?',
+								message: 'This removes the selected user record.',
 								action: () => service.removeAccount(a.id),
 							}),
 					},
@@ -79,7 +77,7 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 			<Modal
 				open={open}
 				onOpenChange={setOpen}
-				title={editing ? 'Edit demo user' : 'Add demo user'}
+				title={editing ? 'Edit user record' : 'Add user record'}
 			>
 				<FieldsForm
 					key={editing?.id ?? 'new'}
@@ -93,7 +91,7 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 							? [
 									{
 										name: 'email',
-										label: 'Demo email',
+										label: 'Email',
 										type: 'email',
 										required: true,
 									},
@@ -101,7 +99,7 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 							: []),
 						{
 							name: 'role',
-							label: databaseId ? 'Mock privileges' : 'Mock role',
+							label: databaseId ? 'Privileges' : 'Role',
 							options: databaseId
 								? ['Read only', 'Read / write', 'All privileges']
 								: ['Administrator', 'Operator', 'Viewer'],
@@ -123,15 +121,9 @@ export function AccountsView({ databaseId }: { databaseId?: string }) {
 							editing?.id,
 						);
 						setOpen(false);
-						notify('Mock user saved. No real access was granted.');
+						notify('User record saved.');
 					}}
-				>
-					<DemoNote>
-						{databaseId
-							? 'Password placeholder: demo_password_not_valid. No real database credentials exist.'
-							: 'Roles are labels only. Permission enforcement is not implemented.'}
-					</DemoNote>
-				</FieldsForm>
+				></FieldsForm>
 			</Modal>
 		</>
 	);
@@ -140,15 +132,13 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 	const { state, service } = useMock();
 	const { notify, confirm } = useFeedback();
 	const [tokensOpen, setTokensOpen] = useState(false);
-	const [passwordKey, setPasswordKey] = useState(0);
 	const settings = state.settings;
 	const pages = ['general', 'appearance', 'account', 'users', 'api', 'advanced'];
 	return (
 		<>
 			<PageHeader
-				eyebrow="Workspace"
 				title="Settings"
-				description="Manage this prototype’s preferences and mock account settings."
+				description="Manage application preferences and account settings."
 			/>
 			<Tabs
 				active={`/settings/${tab}`}
@@ -170,10 +160,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 							Add placeholder
 						</Button>
 					</div>
-					<DemoNote>
-						No tokens are generated. These fixed placeholders cannot authenticate any
-						requests.
-					</DemoNote>
+
 					<DataTable
 						rows={state.tokens}
 						searchLabel="Search token placeholders…"
@@ -185,7 +172,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								value: (t) => t.value,
 								render: (t) => <code className="text-[10px]">{t.value}</code>,
 							},
-							{ key: 'scope', label: 'Mock scope', value: (t) => t.scope },
+							{ key: 'scope', label: 'Scope', value: (t) => t.scope },
 						]}
 						actions={(t) => [
 							{
@@ -194,8 +181,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								onClick: () =>
 									confirm({
 										title: 'Remove placeholder?',
-										message:
-											'This is not a real API token. Removing it changes demo state only.',
+										message: 'This removes the selected token record.',
 										action: () => service.removeToken(t.id),
 									}),
 							},
@@ -212,7 +198,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								{ name: 'label', label: 'Label', required: true },
 								{
 									name: 'scope',
-									label: 'Mock scope',
+									label: 'Scope',
 									options: ['Read only', 'Resource operator'],
 								},
 							]}
@@ -221,7 +207,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 							onSave={(values) => {
 								service.addToken(values.label ?? '', values.scope ?? '');
 								setTokensOpen(false);
-								notify('Invalid demo placeholder added.');
+								notify('Token record added.');
 							}}
 						/>
 					</Modal>
@@ -306,7 +292,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 										{ name: 'name', label: 'Display name', required: true },
 										{
 											name: 'email',
-											label: 'Demo email address',
+											label: 'Email address',
 											type: 'email',
 											required: true,
 										},
@@ -315,52 +301,8 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 									onSave={(values) => service.saveSettings(values)}
 								/>
 							</Card>
-							<Card>
-								<FieldsForm
-									key={passwordKey}
-									title="Password change preview"
-									description="Use the exact mock current password demo-current. No password is stored, sent, or changed."
-									fields={[
-										{
-											name: 'current',
-											label: 'Mock current password',
-											type: 'password',
-											required: true,
-											hint: 'Enter demo-current, never your real password.',
-										},
-										{
-											name: 'next',
-											label: 'Mock new password',
-											type: 'password',
-											required: true,
-											hint: 'Start with demo- and use at least 12 characters.',
-										},
-										{
-											name: 'confirm',
-											label: 'Confirm mock password',
-											type: 'password',
-											required: true,
-										},
-									]}
-									initial={{ current: '', next: '', confirm: '' }}
-									submit="Simulate password change"
-									onSave={(values) => {
-										if (
-											values.current !== 'demo-current' ||
-											!values.next?.startsWith('demo-') ||
-											values.next.length < 12
-										)
-											throw new Error(
-												'Use demo-current and a new mock value starting with demo- (12+ characters).',
-											);
-										if (values.next !== values.confirm)
-											throw new Error('Mock passwords do not match.');
-										setPasswordKey(passwordKey + 1);
-										notify(
-											'Password change simulated. No credential was created or stored.',
-										);
-									}}
-								/>
+							<Card title="Password">
+								<p>Password updates are unavailable for this account.</p>
 							</Card>
 						</>
 					)}
@@ -371,23 +313,21 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								fields={[
 									{
 										name: 'logRetention',
-										label: 'Demo log retention (days)',
+										label: 'Log retention (days)',
 										type: 'number',
 										min: 1,
 										required: true,
 									},
 									{
 										name: 'telemetry',
-										label: 'Usage telemetry preview',
-										options: ['Disabled', 'Enabled (mock only)'],
+										label: 'Usage telemetry',
+										options: ['Disabled', 'Enabled'],
 										hint: 'This does not enable tracking or send data.',
 									},
 								]}
 								initial={{
 									logRetention: settings.logRetention,
-									telemetry: settings.telemetry
-										? 'Enabled (mock only)'
-										: 'Disabled',
+									telemetry: settings.telemetry ? 'Enabled' : 'Disabled',
 								}}
 								onSave={(values) => {
 									if (Number(values.logRetention) < 1)
@@ -398,26 +338,21 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 									});
 								}}
 							/>
-							<DemoNote>
-								Ferrix UI prototype. Resources reset on refresh. Only theme and
-								sidebar preferences persist locally. No Docker, SSH, database,
-								backup, CrowdSec, or authentication operations are implemented.
-							</DemoNote>
+
 							<Button
 								variant="outline"
 								disabled
-								title="Export requires a real backend, which is outside this prototype."
+								title="Configuration export is unavailable."
 							>
 								Export real server configuration (unavailable)
 							</Button>
 							<p className="text-xs text-muted-foreground mt-2">
-								Requires future backend integration.
+								Configuration export is currently unavailable.
 							</p>
 						</Card>
 					)}
 				</div>
 			)}
-			<DemoNote>Account, role, and token screens are interface previews only.</DemoNote>
 		</>
 	);
 }

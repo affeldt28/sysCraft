@@ -1,16 +1,16 @@
 @import "tailwindcss";
 @font-face {
-	font-family: 'Inter Variable';
+	font-family: "Inter Variable";
 	font-style: normal;
 	font-weight: 100 900;
 	font-display: swap;
-	src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
+	src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2");
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-	--font-sans: 'Inter Variable', system-ui, sans-serif;
+	--font-sans: "Inter Variable", system-ui, sans-serif;
 	--font-heading: var(--font-sans);
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
@@ -50,7 +50,7 @@
 	--card-padding: 20px;
 	--page-gutter: 32px;
 	--background: oklch(0.96 0.002 285);
-	--foreground: oklch(0.30 0.006 285);
+	--foreground: oklch(0.3 0.006 285);
 	--card: oklch(0.97 0.002 285);
 	--card-foreground: var(--foreground);
 	--popover: oklch(0.975 0.002 285);
@@ -61,7 +61,7 @@
 	--secondary-foreground: var(--foreground);
 	--muted: oklch(0.91 0.004 285);
 	--muted-foreground: oklch(0.47 0.008 285);
-	--accent: oklch(0.90 0.006 285);
+	--accent: oklch(0.9 0.006 285);
 	--accent-foreground: var(--foreground);
 	--destructive: oklch(0.577 0.245 27.325);
 	--border: oklch(0.85 0.005 285);
@@ -88,7 +88,7 @@
 }
 .dark {
 	--background: oklch(0.27 0.026 265);
-	--foreground: oklch(0.90 0.009 265);
+	--foreground: oklch(0.9 0.009 265);
 	--card: oklch(0.315 0.028 265);
 	--card-foreground: var(--foreground);
 	--popover: oklch(0.345 0.03 265);
@@ -427,31 +427,6 @@ kbd {
 	top: 5px;
 	right: 5px;
 }
-.prototype-banner {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 10px var(--page-gutter);
-	border-bottom: 1px solid var(--border);
-	font-size: 12px;
-	background: color-mix(in srgb, var(--primary) 5%, var(--card));
-	color: var(--muted-foreground);
-}
-.prototype-tag {
-	font-size: 10px;
-	letter-spacing: 0.06em;
-	border: 1px solid var(--border);
-	border-radius: 3px;
-	padding: 2px 4px;
-	font-weight: 600;
-}
-.prototype-banner > a {
-	margin-left: auto;
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	white-space: nowrap;
-}
 .main-content {
 	padding: 28px var(--page-gutter) 40px;
 	max-width: 1540px;
@@ -486,11 +461,6 @@ kbd {
 	justify-content: space-between;
 	gap: 18px;
 	margin-bottom: var(--section-gap);
-}
-.eyebrow {
-	font-size: 12px;
-	color: var(--muted-foreground);
-	margin-bottom: 7px;
 }
 .panel {
 	border: 1px solid var(--border);
@@ -891,7 +861,9 @@ td > button {
 	gap: 14px;
 	padding: 20px;
 	color: var(--primary);
-	box-shadow: 1px 0 var(--border), 0 1px var(--border);
+	box-shadow:
+		1px 0 var(--border),
+		0 1px var(--border);
 	transition: background 120ms ease;
 }
 .hosting-tool:hover {
@@ -1027,13 +999,6 @@ td > button {
 	}
 	.main-content {
 		padding: 24px 16px;
-	}
-	.prototype-banner {
-		padding: 10px 16px;
-		font-size: 9px;
-	}
-	.prototype-banner > a {
-		display: none;
 	}
 	.page-heading {
 		align-items: flex-start;

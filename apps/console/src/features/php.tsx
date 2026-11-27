@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
 	Badge,
 	DataTable,
-	DemoNote,
 	FieldsForm,
 	Metric,
 	Modal,
@@ -57,7 +56,6 @@ export function PhpPage() {
 	return (
 		<>
 			<PageHeader
-				eyebrow="Runtimes"
 				title="PHP versions"
 				description="Manage PHP installations and defaults across your servers."
 			>
@@ -103,11 +101,7 @@ export function PhpPage() {
 					detail="One default per configured server"
 				/>
 			</div>
-			<DemoNote>
-				Installation and removal are simulated. Defaults apply to new websites only;
-				existing sites keep their selected PHP version. This catalog is demo data, not a
-				security-support recommendation.
-			</DemoNote>
+
 			<DataTable
 				rows={rows}
 				searchLabel="Search PHP versions or servers…"
@@ -210,7 +204,7 @@ export function PhpPage() {
 									onClick: () => {
 										void run(
 											() => service.installPhp(row.server.id, row.version),
-											`PHP ${row.version} installation simulated on ${row.server.name}.`,
+											`PHP ${row.version} configuration saved for ${row.server.name}.`,
 										);
 									},
 								},
@@ -240,8 +234,8 @@ export function PhpPage() {
 									onClick: () =>
 										confirm({
 											title: `Remove PHP ${row.version}?`,
-											message: `This removes the mock installation from ${row.server.name}. No packages or websites will be changed.`,
-											label: 'Simulate removal',
+											message: `This removes the PHP configuration from ${row.server.name}. No packages or websites will be changed.`,
+											label: 'Remove configuration',
 											action: () =>
 												service.removePhp(row.installation?.id ?? ''),
 										}),
@@ -253,7 +247,7 @@ export function PhpPage() {
 				open={open}
 				onOpenChange={setOpen}
 				title="Install PHP version"
-				description="Select a server and a demo version. No server packages are installed."
+				description="Select a server and PHP version."
 			>
 				<FieldsForm
 					fields={(values) => [
@@ -275,7 +269,7 @@ export function PhpPage() {
 									value: '',
 									label: available(values.serverId ?? '').length
 										? 'Select a version'
-										: 'All demo versions are installed',
+										: 'All versions are configured',
 								},
 								...available(values.serverId ?? '').map((version) => ({
 									value: version,
@@ -293,13 +287,11 @@ export function PhpPage() {
 						serverId: initialServer,
 						version: available(initialServer)[0] ?? '',
 					}}
-					submit="Simulate installation"
+					submit="Save configuration"
 					onSave={async (values) => {
 						await service.installPhp(values.serverId ?? '', values.version ?? '');
 						setOpen(false);
-						notify(
-							'PHP installation simulated. The version is available in website forms.',
-						);
+						notify('PHP configuration saved.');
 					}}
 				/>
 			</Modal>
