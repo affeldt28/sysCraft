@@ -1,0 +1,235 @@
+#!/bin/sh
+# Ferrix host bootstrap. Application code, builds and migrations run in containers.
+set +x
+set -eu
+umask 077
+
+installer_repository=affeldt28/ferrix
+installer_root=/srv/ferrix/installer
+installer_config=/srv/ferrix/config
+installer_temp=''
+installer_terminal_state=''
+
+log() { printf '%s\n' "[ferrix] $*"; }
+die() { printf '%s\n' "[ferrix] $*" >&2; exit 1; }
+cleanup() {
+  if [ -n "$installer_terminal_state" ]; then stty "$installer_terminal_state" <&3 || true; fi
+  if [ -n "$installer_temp" ]; then rm -rf -- "$installer_temp"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --show-error --silent --location --proto '=https' --tlsv1.2 \
+      --retry 3 --connect-timeout 15 --max-time 300 "$1" --output "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget --quiet --https-only --timeout=300 --tries=3 --output-document="$2" "$1"
+  else
+    die 'Install curl or wget, then run the installer again.'
+  fi
+}
+
+terminal() {
+  [ "${FERRIX_NONINTERACTIVE:-0}" != 1 ] || die 'Set FERRIX_PUBLIC_URL, FERRIX_ADMIN_EMAIL and FERRIX_ADMIN_PASSWORD_FILE for an unattended first installation.'
+  if ! ( : </dev/tty ) 2>/dev/null; then die 'No terminal available. Use the unattended installation variables documented in README.md.'; fi
+  exec 3<>/dev/tty
+}
+
+prepare_directories() {
+  for installer_directory in /srv/ferrix "$installer_config" /srv/ferrix/agent /srv/ferrix/agent/run /srv/ferrix/backups /srv/ferrix/console "$installer_root" "$installer_root/releases" /srv/ferrix/caddy /srv/ferrix/caddy/data /srv/ferrix/caddy/config; do
+    [ ! -L "$installer_directory" ] || die "Refusing a symlink at $installer_directory."
+    mkdir -p "$installer_directory"
+    chmod 700 "$installer_directory"
+  done
+  # Preserve the database directory's ownership and permissions on repeat installs.
+  [ ! -L /srv/ferrix/postgres ] || die 'Refusing a symlink at /srv/ferrix/postgres.'
+  # PostgreSQL 18 creates its private PGDATA below this mount root and drops UID.
+  # Allow traversal of a new root; the database's own directory remains mode 700.
+  if [ ! -d /srv/ferrix/postgres ]; then mkdir /srv/ferrix/postgres; chmod 711 /srv/ferrix/postgres; fi
+}
+
+docker_packages() {
+  [ "${FERRIX_INSTALL_DOCKER:-1}" = 1 ] || die 'Docker is missing. Install Docker Engine and its Compose plugin, then retry.'
+  [ -r /etc/os-release ] || die 'Install Docker Engine and its Compose plugin before installing Ferrix on this distribution.'
+  installer_distribution=$(. /etc/os-release; printf '%s' "$ID")
+  installer_codename=$(. /etc/os-release; printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")
+  case "$installer_distribution" in ubuntu|debian) ;; *) die 'Automatic Docker installation supports Ubuntu and Debian. Install Docker Engine and Compose manually on this distribution.';; esac
+  [ -n "$installer_codename" ] || die 'Cannot determine the distribution codename.'
+  for installer_package in docker.io docker-compose podman-docker containerd runc; do
+    if dpkg-query -W -f='${Status}' "$installer_package" 2>/dev/null | grep -q 'install ok installed'; then
+      die "Existing package $installer_package conflicts with Docker CE. Resolve it using Docker's installation guide; no packages were removed."
+    fi
+  done
+  log "Installing Docker Engine and Compose from Docker's official $installer_distribution repository."
+  apt-get update
+  apt-get install -y ca-certificates curl tar gzip util-linux
+  install -m 0755 -d /etc/apt/keyrings
+  download "https://download.docker.com/linux/$installer_distribution/gpg" /etc/apt/keyrings/docker.asc
+  chmod 644 /etc/apt/keyrings/docker.asc
+  installer_architecture=$(dpkg --print-architecture)
+  cat >/etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/$installer_distribution
+Suites: $installer_codename
+Components: stable
+Architectures: $installer_architecture
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+  apt-get update
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+check_docker() {
+  if ! command -v docker >/dev/null 2>&1; then docker_packages; fi
+  case "${DOCKER_HOST:-unix:///var/run/docker.sock}" in unix:///var/run/docker.sock) ;; *) die 'Use the local Docker Engine at /var/run/docker.sock, not a remote daemon.';; esac
+  installer_endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+  [ "$installer_endpoint" = unix:///var/run/docker.sock ] || die 'The selected Docker context is not the local Engine at /var/run/docker.sock.'
+  if ! docker info >/dev/null 2>&1; then
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+      systemctl enable --now docker
+    elif command -v service >/dev/null 2>&1; then
+      service docker start
+    else
+      die 'Start the local Docker daemon, then run the installer again.'
+    fi
+  fi
+  docker info >/dev/null 2>&1 || die 'The local Docker daemon is unavailable.'
+  if ! docker compose version >/dev/null 2>&1 || ! docker buildx version >/dev/null 2>&1; then
+    if [ "${FERRIX_INSTALL_DOCKER:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1 && dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed'; then
+      apt-get update
+      apt-get install -y docker-buildx-plugin docker-compose-plugin
+    else
+      die 'Install Docker Buildx and the Compose plugin, then retry.'
+    fi
+  fi
+  installer_compose_version=$(docker compose version --short | sed 's/^v//')
+  installer_compose_major=${installer_compose_version%%.*}
+  installer_compose_rest=${installer_compose_version#*.}
+  installer_compose_minor=${installer_compose_rest%%.*}
+  case "$installer_compose_major" in ''|*[!0-9]*) die 'Cannot determine the Compose version.';; esac
+  case "$installer_compose_minor" in ''|*[!0-9]*) die 'Cannot determine the Compose version.';; esac
+  if [ "$installer_compose_major" -lt 2 ] || { [ "$installer_compose_major" -eq 2 ] && [ "$installer_compose_minor" -lt 20 ]; }; then die 'Docker Compose 2.20 or newer is required.'; fi
+}
+
+configuration() {
+  FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL:-$(cat "$installer_config/public-url" 2>/dev/null || true)}
+  FERRIX_ADMIN_EMAIL=${FERRIX_ADMIN_EMAIL:-$(cat "$installer_config/admin-email" 2>/dev/null || true)}
+  FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-$(cat "$installer_config/admin-name" 2>/dev/null || true)}
+  FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-Administrator}
+  FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-$(cat "$installer_config/https-proxy" 2>/dev/null || true)}
+  FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-caddy}
+  if [ -z "$FERRIX_PUBLIC_URL" ]; then terminal; printf 'Public HTTPS URL (https://panel.example.com): ' >&3; IFS= read -r FERRIX_PUBLIC_URL <&3; fi
+  if [ -z "$FERRIX_ADMIN_EMAIL" ]; then terminal; printf 'Administrator email: ' >&3; IFS= read -r FERRIX_ADMIN_EMAIL <&3; fi
+  FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL%/}
+  printf '%s\n' "$FERRIX_PUBLIC_URL" | grep -Eq '^https://(\[[a-fA-F0-9:]+\]|[A-Za-z0-9][A-Za-z0-9.-]*)(:[0-9]{1,5})?$' || die 'FERRIX_PUBLIC_URL must be an HTTPS origin without a path, query, or credentials.'
+  printf '%s\n' "$FERRIX_ADMIN_EMAIL" | grep -Eq '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' || die 'Set a valid FERRIX_ADMIN_EMAIL.'
+  case "$FERRIX_HTTPS_PROXY" in caddy|external) ;; *) die 'FERRIX_HTTPS_PROXY must be caddy or external.';; esac
+  if [ "$FERRIX_HTTPS_PROXY" = caddy ]; then
+    case "${FERRIX_PUBLIC_URL#https://}" in *:*) die 'For custom HTTPS ports or IPv6 origins, use FERRIX_HTTPS_PROXY=external.';; esac
+  fi
+  export FERRIX_PUBLIC_URL FERRIX_ADMIN_EMAIL FERRIX_ADMIN_NAME FERRIX_HTTPS_PROXY
+  printf '%s\n' "$FERRIX_PUBLIC_URL" >"$installer_config/public-url"
+  printf '%s\n' "$FERRIX_ADMIN_EMAIL" >"$installer_config/admin-email"
+  printf '%s\n' "$FERRIX_ADMIN_NAME" >"$installer_config/admin-name"
+  printf '%s\n' "$FERRIX_HTTPS_PROXY" >"$installer_config/https-proxy"
+}
+
+password() {
+  installer_password=''
+  if [ -f "$installer_config/install-complete" ]; then return; fi
+  if [ -n "${FERRIX_ADMIN_PASSWORD_FILE:-}" ]; then
+    [ -f "$FERRIX_ADMIN_PASSWORD_FILE" ] || die 'FERRIX_ADMIN_PASSWORD_FILE must name a readable file.'
+    installer_password=$(cat "$FERRIX_ADMIN_PASSWORD_FILE")
+  else
+    terminal
+    installer_terminal_state=$(stty -g <&3)
+    stty -echo <&3
+    printf 'Initial administrator password (12–128 characters): ' >&3
+    IFS= read -r installer_password <&3
+    printf '\nConfirm password: ' >&3
+    IFS= read -r installer_confirmation <&3
+    printf '\n' >&3
+    stty "$installer_terminal_state" <&3
+    installer_terminal_state=''
+    [ "$installer_password" = "$installer_confirmation" ] || die 'Passwords do not match.'
+    unset installer_confirmation
+  fi
+  [ "${#installer_password}" -ge 12 ] && [ "${#installer_password}" -le 128 ] || die 'Use a 12–128 character administrator password.'
+  installer_newline='
+'
+  installer_carriage_return=$(printf '\r')
+  case "$installer_password" in *"$installer_newline"*|*"$installer_carriage_return"*) die 'The password must be a single line.';; esac
+}
+
+launcher() {
+  if [ -e /usr/local/bin/ferrix ] || [ -L /usr/local/bin/ferrix ]; then
+    [ ! -L /usr/local/bin/ferrix ] && grep -q '^# Ferrix installer launcher$' /usr/local/bin/ferrix || die 'Refusing to replace an unrelated /usr/local/bin/ferrix command.'
+  fi
+  mkdir -p /usr/local/bin
+  cat >"$installer_temp/ferrix" <<'EOF'
+#!/bin/sh
+# Ferrix installer launcher
+set -eu
+FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL:-$(cat /srv/ferrix/config/public-url)}
+FERRIX_ADMIN_EMAIL=${FERRIX_ADMIN_EMAIL:-$(cat /srv/ferrix/config/admin-email)}
+FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-$(cat /srv/ferrix/config/admin-name)}
+FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-$(cat /srv/ferrix/config/https-proxy)}
+export FERRIX_PUBLIC_URL FERRIX_ADMIN_EMAIL FERRIX_ADMIN_NAME FERRIX_HTTPS_PROXY
+exec sh /srv/ferrix/installer/current/ferrix "$@"
+EOF
+  install -m 0755 "$installer_temp/ferrix" /usr/local/bin/ferrix
+}
+
+main() {
+  case "${1:-}" in
+    -h|--help) printf '%s\n' 'Usage: sudo sh install.sh [--non-interactive]' 'Variables: FERRIX_REF (main), FERRIX_PUBLIC_URL, FERRIX_ADMIN_EMAIL, FERRIX_ADMIN_NAME,' 'FERRIX_ADMIN_PASSWORD_FILE, FERRIX_HTTPS_PROXY (caddy|external), FERRIX_INSTALL_DOCKER (1|0).'; return;;
+    --non-interactive) FERRIX_NONINTERACTIVE=1;;
+    '') ;;
+    *) die 'Unknown option. Use --help.';;
+  esac
+  [ "$(uname -s)" = Linux ] || die 'Run this installer on the target Linux server.'
+  [ "$(id -u)" = 0 ] || die 'Run the installer as root (sudo sh install.sh).'
+  case "$(uname -m)" in x86_64|aarch64|arm64) ;; *) die 'The container toolchain requires an amd64 or arm64 server.';; esac
+  prepare_directories
+  command -v flock >/dev/null 2>&1 || die 'Install util-linux (flock), then retry.'
+  exec 9>"$installer_root/install.lock"
+  flock -n 9 || die 'Another Ferrix installation is running.'
+  installer_temp=$(mktemp -d /tmp/ferrix-install.XXXXXX)
+  configuration
+  password
+  check_docker
+  command -v tar >/dev/null 2>&1 || die 'Install tar, then retry.'
+  command -v gzip >/dev/null 2>&1 || die 'Install gzip, then retry.'
+  installer_ref=${FERRIX_REF:-main}
+  case "$installer_ref" in ''|-*|/*|*..*|*[!a-zA-Z0-9._/-]*) die 'FERRIX_REF must be a Git branch, tag, or commit.';; esac
+  installer_release=$(mktemp -d "$installer_root/releases/release.XXXXXX")
+  log "Downloading $installer_repository ($installer_ref)."
+  download "https://codeload.github.com/$installer_repository/tar.gz/$installer_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and FERRIX_REF.'
+  tar -xzf "$installer_temp/source.tar.gz" -C "$installer_release" --strip-components=1
+  for installer_file in install.sh Dockerfile ferrix ops/production/compose.yaml ops/production/Caddyfile ops/containers/healthcheck.ts; do
+    [ -f "$installer_release/$installer_file" ] || die "The archive is missing $installer_file.";
+  done
+  printf '%s\n' "$installer_ref" >"$installer_release/source-ref"
+  log 'Building containers, provisioning PostgreSQL and the administrator, and waiting for readiness.'
+  printf '%s' "$installer_password" | sh "$installer_release/ferrix" setup
+  unset installer_password
+  if [ -L "$installer_root/current" ]; then
+    installer_previous=$(readlink "$installer_root/current")
+    ln -sfn "$installer_previous" "$installer_root/previous"
+  elif [ -e "$installer_root/current" ]; then die "$installer_root/current must be an installer-managed symlink."; fi
+  ln -s "$installer_release" "$installer_root/current.next.$$"
+  mv -Tf "$installer_root/current.next.$$" "$installer_root/current"
+  launcher
+  printf '%s\n' "$installer_ref" >"$installer_config/install-complete"
+  log "Ferrix is running. Open $FERRIX_PUBLIC_URL and sign in as $FERRIX_ADMIN_EMAIL."
+  if [ "$FERRIX_HTTPS_PROXY" = caddy ]; then
+    log 'Caddy obtains the HTTPS certificate automatically; DNS must point here and ports 80/443 must be reachable.'
+  else
+    log 'Configure your existing HTTPS proxy to forward to 127.0.0.1:3000.'
+  fi
+  log 'Manage the installation with: sudo ferrix logs | sudo ferrix up | sudo ferrix down'
+}
+
+main "$@"

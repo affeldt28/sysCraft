@@ -20,6 +20,15 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 try {
 	if (!(await pool.query('SELECT id FROM "user" LIMIT 1')).rowCount)
 		await run('other/setup-admin.ts', readFileSync(0, 'utf8'));
+	await pool.query(
+		'INSERT INTO servers (id, name, hostname, endpoint_ref) VALUES ($1, $2, $3, $4) ON CONFLICT (endpoint_ref) DO NOTHING',
+		[
+			crypto.randomUUID(),
+			'Local server',
+			new URL(process.env.BETTER_AUTH_URL ?? '').hostname,
+			'local',
+		],
+	);
 } finally {
 	await pool.end();
 }

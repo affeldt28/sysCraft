@@ -40,7 +40,13 @@ services:
       postgres:
         condition: service_healthy
       agent:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, bun, ops/containers/healthcheck.ts, console]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
   agent:
     image: ferrix:local
     init: true
@@ -50,6 +56,34 @@ services:
       - /srv/ferrix:/srv/ferrix
       - /srv/ferrix/agent/run:/run/ferrix
       - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: [CMD, bun, --env-file=/srv/ferrix/config/agent.env, ops/containers/healthcheck.ts, agent]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+  caddy:
+    profiles: [edge]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      FERRIX_PUBLIC_URL: ${FERRIX_PUBLIC_URL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/ferrix/caddy/data:/data
+      - /srv/ferrix/caddy/config:/config
+    depends_on:
+      console:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:2019/config/]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   postgres:
     image: postgres:18
     restart: unless-stopped

@@ -1,5 +1,11 @@
 # Container deployment
 
+For a server without a checkout, use the downloadable `install.sh` and the
+[README installation routine](../README.md#install-on-a-server). It creates data
+directories, downloads the source, prepares Docker on Ubuntu/Debian, provisions the
+database and administrator, and waits for the containers to become healthy.
+The installer also enables the optional Caddy HTTPS profile by default.
+
 Install Docker Engine and Docker Compose on the deployment host. Bun, Node and
 Rust run inside the image; do not install or launch them on the host for Ferrix.
 The host shell launcher invokes Docker only.
@@ -55,3 +61,23 @@ Development uses `sh ferrix dev` (Compose Watch). Source is copied/synchronized
 into the container; dependencies and build caches stay inside its writable layer.
 For checks use `sh ferrix lint`, `sh ferrix check-types`, `sh ferrix test`, or
 `sh ferrix build`. Existing direct Bun/Cargo scripts are internal container commands.
+
+For a checkout-based installation, set `FERRIX_HTTPS_PROXY=caddy` before setup to
+enable the containerized panel HTTPS proxy. Otherwise the default is an external
+HTTPS proxy forwarding to `127.0.0.1:3000`. Caddy stores certificates and state in
+`/srv/ferrix/caddy`; it needs the configured hostname pointing at this server and
+ports 80/443 available. It does not replace the managed website routing service.
+
+Automatic Docker package setup follows Docker's official
+[Ubuntu](https://docs.docker.com/engine/install/ubuntu/#install-using-the-apt-repository)
+and [Debian](https://docs.docker.com/engine/install/debian/#install-using-the-apt-repository)
+instructions. Existing Docker packages, daemon configuration, volumes and other
+application containers are preserved. Conflicting package installations require
+operator resolution rather than automatic removal.
+
+Validate the installer from a checkout with `sh ops/testing/install.sh`. This builds
+the production image and runs fresh/repeat installation, HTTPS readiness and
+shutdown checks against a privileged, disposable Docker-in-Docker daemon. It
+publishes no host ports and uses temporary Docker volumes rather than the host's
+`/srv/ferrix`. Downloads use a local source archive; image builds are checked
+separately before the installation flow. All test code runs in containers.

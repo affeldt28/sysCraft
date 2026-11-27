@@ -25,6 +25,114 @@ See the [backend setup and security guide](docs/backend-foundation.md) for live 
 initial administrator provisioning, migrations, agent APIs, development integration
 checks and deployment boundaries.
 
+## Install on a server
+
+Use a Linux **amd64 or arm64** server with root/sudo access. The installer can
+install Docker Engine, Buildx and Compose on a fresh **Ubuntu or Debian** server
+using Docker's official package repository. On other Linux distributions, install
+Docker Engine, Buildx and the Compose plugin first (Compose 2.20 or newer).
+
+Point a public hostname, such as `panel.example.com`, at the server before starting.
+The default installation starts a Caddy container for HTTPS; ports **80 and 443**
+must be available and reachable. If you already have an HTTPS reverse proxy, use
+the external-proxy option below instead.
+
+Download and run the installer directly from this repository:
+
+```sh
+installer_script="$(mktemp)"
+curl -fsSL https://raw.githubusercontent.com/affeldt28/ferrix/main/install.sh -o "$installer_script" && sudo sh "$installer_script"
+```
+
+Or use wget:
+
+```sh
+installer_script="$(mktemp)"
+wget -qO "$installer_script" https://raw.githubusercontent.com/affeldt28/ferrix/main/install.sh && sudo sh "$installer_script"
+```
+
+The script prompts for the public HTTPS URL, administrator email and initial
+password. It reads prompts from the terminal, so `curl … | sudo sh` also works.
+It then:
+
+1. Creates private service directories under `/srv/ferrix`.
+2. Checks or installs Docker, downloads the source archive, and builds the images.
+3. Generates persistent secrets, starts PostgreSQL, applies migrations and creates
+   the initial administrator and local server registration.
+4. Starts the agent and console, waits for readiness, then starts Caddy for HTTPS.
+5. Installs the `ferrix` management command and records the active source release.
+
+Open the URL you entered and sign in. Caddy obtains and renews the certificate
+automatically once DNS and network access are correct. PostgreSQL is not exposed;
+the console's direct port is bound to `127.0.0.1:3000`. Caddy configures HTTPS for
+the control panel; hosted websites continue to use Ferrix's hosting proxy.
+All application code, dependency installation, builds and migrations run inside
+containers. The host runs only the installer, Docker and shell orchestration.
+
+| Host directory | Contents |
+| --- | --- |
+| `/srv/ferrix/postgres` | PostgreSQL data |
+| `/srv/ferrix/agent` | Agent journal, Unix socket and deployment controller state |
+| `/srv/ferrix/config` | Private secrets and installation settings |
+| `/srv/ferrix/caddy` | HTTPS certificates and proxy state |
+| `/srv/ferrix/backups` | Backup repositories |
+| `/srv/ferrix/console` | Console development data when used |
+| `/srv/ferrix/installer` | Downloaded source releases and the active release link |
+
+Managed website, database and GitHub deployment data is created under its own
+`/srv/ferrix/<service>` directory when provisioned.
+
+For an existing reverse proxy, run the downloaded script with:
+
+```sh
+sudo env FERRIX_HTTPS_PROXY=external sh "$installer_script"
+```
+
+Choose that option on the first installation if ports 80/443 are already in use. Configure your
+proxy to forward the HTTPS origin to `127.0.0.1:3000`; no Caddy ports are published
+by this option on a fresh installation.
+
+For an unattended installation, create a private, single-line password file and set:
+
+```sh
+sudo env \
+  FERRIX_PUBLIC_URL=https://panel.example.com \
+  FERRIX_ADMIN_EMAIL=admin@example.com \
+  FERRIX_ADMIN_NAME=Administrator \
+  FERRIX_ADMIN_PASSWORD_FILE=/root/ferrix-admin-password \
+  sh "$installer_script" --non-interactive
+```
+
+The password file must contain 12–128 characters; it is read into memory and sent
+to the setup container through stdin, never saved to the installation settings.
+The operator-provided password file is left in place. Use `FERRIX_REF=<tag-or-commit>`
+to select a source revision (default `main`), and download `install.sh` from the
+same revision for a pinned installation. `FERRIX_INSTALL_DOCKER=0` disables
+automatic Docker installation.
+Remove the downloaded script when finished with `rm -f "$installer_script"`.
+
+### Manage and update
+
+```sh
+sudo ferrix logs
+sudo ferrix down
+sudo ferrix up
+```
+
+Rerun the installer to download and deploy an update, including migrations. It
+reuses saved settings, secrets, database data and existing administrator accounts;
+successful repeat installations do not ask for another password. Back up
+`/srv/ferrix` before upgrades. Existing named volumes are not migrated automatically.
+Source releases are retained under `/srv/ferrix/installer/releases`; `current` is
+updated only after the new stack passes readiness checks, and `previous` records
+the earlier source release. This is not an automatic database rollback mechanism.
+
+If installation fails, keep the service data and retry after resolving the reported
+error. A retry of a first installation may ask for the initial password again; it
+never resets an existing administrator. The source-level setup command remains
+available as `sh ferrix setup` for operators deploying from a checkout. See the
+[container deployment guide](docs/production-deployment.md) for that workflow.
+
 ## Start development
 
 ```sh

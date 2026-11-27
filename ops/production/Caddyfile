@@ -1,0 +1,4 @@
+{$FERRIX_PUBLIC_URL} {
+	encode zstd gzip
+	reverse_proxy console:3000
+}
