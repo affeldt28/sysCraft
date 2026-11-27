@@ -342,6 +342,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     .map(|name| (name.to_string(), "f".repeat(64)))
     .collect();
     let spec = ferrix_agent::hosting::WebsiteSpec {
+        github_token: None,
         managed_database: None,
         server_id: server.clone(),
         title: "Security fixture".into(),

@@ -1,5 +1,9 @@
 # Ferrix
 
+GitHub App deployments support static builds and managed Docker Compose applications.
+See [GitHub deployments](docs/github-deployments.md) for account setup, repository
+access, push deployment and persistent storage.
+
 A lightweight, open-source server and web hosting control panel. Phase 5 adds
 WordPress provisioning, shared MariaDB and HTTP routing, persistent website data,
 runtime configuration, WP-CLI management and real website lifecycle operations.

@@ -35,11 +35,16 @@ pub struct Runtime {
     pub cpu_cores: f64,
     pub memory_mib: u32,
     pub restart_policy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<crate::github::Configuration>,
 }
 impl Runtime {
     fn validate(&self) -> Result<(), ApiError> {
+        if self.r#type != "wordpress" {
+            return crate::github::validate_runtime(self);
+        }
         let p = &self.php;
-        if self.r#type != "wordpress"
+        if self.github.is_some()
             || self.version_policy != "stable"
             || !["8.3", "8.4"].contains(&p.version.as_str())
             || !(32..=2048).contains(&p.memory_mib)
@@ -72,6 +77,8 @@ pub struct Secrets {
 #[serde(deny_unknown_fields)]
 pub struct WebsiteSpec {
     #[serde(default)]
+    pub github_token: Option<String>,
+    #[serde(default)]
     pub managed_database: Option<crate::database_websites::ManagedWebsiteDatabase>,
     pub server_id: String,
     pub title: String,
@@ -92,7 +99,7 @@ fn hex(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn hostname(value: &str) -> bool {
+pub(crate) fn hostname(value: &str) -> bool {
     value.len() <= 253
         && value.contains('.')
         && value.split('.').all(|label| {
@@ -108,6 +115,9 @@ fn hostname(value: &str) -> bool {
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
         self.runtime.validate()?;
+        if self.runtime.r#type != "wordpress" {
+            return crate::github::validate(self, op);
+        }
         if let Some(binding) = &self.managed_database {
             binding.validate(&op.resource_id)?;
             if self.purge_database {
@@ -192,6 +202,8 @@ impl WebsiteSpec {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WebsiteRecord {
     #[serde(default)]
+    pub deployment: Option<Value>,
+    #[serde(default)]
     pub managed_database: Option<crate::database_websites::WebsiteDatabaseReference>,
     pub server_id: String,
     pub hostnames: Vec<String>,
@@ -234,7 +246,7 @@ pub(crate) fn child(
         request,
     }
 }
-async fn step(store: &Store, op: &Operation, name: &str) -> Result<(), ApiError> {
+pub(crate) async fn step(store: &Store, op: &Operation, name: &str) -> Result<(), ApiError> {
     let mut j = store.journal.lock().await;
     let site = j
         .websites
@@ -697,6 +709,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             j.websites.insert(
                 op.resource_id.clone(),
                 WebsiteRecord {
+                    deployment: None,
                     managed_database: spec.managed_database.as_ref().map(|b| b.reference()),
                     server_id: spec.server_id.clone(),
                     hostnames: spec.hostnames.clone(),
@@ -719,6 +732,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }
         }
         store.save(&j).await?;
+    }
+    if spec.runtime.r#type != "wordpress" {
+        return crate::github::execute(store, op, spec).await;
     }
     if spec.command == "deploy" {
         let shared = &spec.server_id;
@@ -1365,6 +1381,9 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     let site = j.websites.get(id).cloned().ok_or(ApiError::NotFound)?;
     let resources = j.resources.clone();
     drop(j);
+    if site.runtime.r#type != "wordpress" {
+        return crate::github::observe(store, id, &site).await;
+    }
     let app = resources.get(&component(id, "wordpress"));
     let mut status = if site.deleted {
         "deleted"
@@ -1484,7 +1503,7 @@ pub async fn diagnostics(store: &Store, id: &str) -> Value {
         .get(id)
         .map(|s| s.steps.clone())
         .unwrap_or_default();
-    let next = [
+    let wordpress_steps = [
         "shared_database",
         "shared_http_proxy",
         "private_storage_network",
@@ -1492,10 +1511,28 @@ pub async fn diagnostics(store: &Store, id: &str) -> Value {
         "wordpress_runtime",
         "wordpress_installation",
         "hostname_route",
-    ]
-    .into_iter()
-    .find(|step| !steps.iter().any(|s| s == step))
-    .unwrap_or("verification");
+    ];
+    let github_steps = [
+        "repository_checkout",
+        "build_configuration",
+        "container_build",
+        "application_runtime",
+        "hostname_route",
+    ];
+    let expected = if j
+        .websites
+        .get(id)
+        .is_some_and(|site| site.runtime.github.is_some())
+    {
+        github_steps.as_slice()
+    } else {
+        wordpress_steps.as_slice()
+    };
+    let next = expected
+        .iter()
+        .copied()
+        .find(|step| !steps.iter().any(|s| s == step))
+        .unwrap_or("verification");
     let components = j
         .resources
         .values()
@@ -1580,6 +1617,7 @@ mod validation_tests {
         assert!(old.websites.is_empty());
         let s = spec();
         let record = WebsiteRecord {
+            deployment: None,
             managed_database: None,
             server_id: s.server_id,
             hostnames: s.hostnames,

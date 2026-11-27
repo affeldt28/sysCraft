@@ -38,6 +38,30 @@ vi.mock('@/components/shared/ui', () => ({
 
 import { HostedWebsite } from './website-hosting';
 
+it('shows GitHub deployment controls and queues a redeploy without WordPress actions', async () => {
+	mocks.site.runtime = {
+		...(mocks.site.runtime as object),
+		type: 'github-static',
+		github: {
+			repository: 'owner/private-site',
+			branch: 'main',
+			root: '.',
+			build_command: 'npm ci && npm run build',
+			output: 'dist',
+			auto_deploy: true,
+		},
+	};
+	wrap('overview');
+	fireEvent.click(await screen.findByRole('button', { name: 'Deploy latest commit' }));
+	await waitFor(() => expect(mocks.command).toHaveBeenCalledOnce());
+	expect(mocks.command.mock.calls[0]?.[0].data).toMatchObject({
+		command: 'redeploy',
+		purgeData: false,
+		purgeDatabase: false,
+	});
+	expect(screen.queryByText('WordPress administrator')).toBeNull();
+});
+
 const wrap = (tab: string) =>
 	render(
 		<QueryClientProvider

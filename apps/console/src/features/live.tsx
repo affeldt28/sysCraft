@@ -44,6 +44,7 @@ import {
 	OperationPanel,
 	useOwnership,
 } from './docker-management';
+import { GithubSettings } from './github';
 import { LiveSecurity } from './security-live';
 import { LiveSecurityNotifications } from './security-notifications';
 import { CreateHostedWebsite, HostedWebsite, HostedWebsites } from './website-hosting';
@@ -800,6 +801,7 @@ function LiveSettings() {
 					Sign out
 				</Button>
 			</Card>
+			<GithubSettings />
 			{query.error && <p role="alert">Settings are unavailable.</p>}
 		</>
 	);

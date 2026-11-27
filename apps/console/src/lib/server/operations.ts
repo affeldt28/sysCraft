@@ -255,6 +255,7 @@ export async function tick() {
 	globals.__ferrixWorkerBusy = true;
 	try {
 		await initializeDatabase();
+		await (await import('./github')).drainGithubPushes();
 		await (await import('./backups')).scheduleBackups();
 		(await import('./security-sync')).scheduleSecuritySync();
 		const owner = crypto.randomUUID();

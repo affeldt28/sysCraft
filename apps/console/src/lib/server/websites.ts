@@ -166,6 +166,9 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 		host = await server(input.serverId),
 		identity = enrollments(process.env)[host.endpointRef]?.identity;
 	if (!identity) throw new ControlError('agent_unavailable');
+	const githubToken = input.runtime.github
+		? await (await import('./github')).repositoryToken(input.runtime.github)
+		: null;
 	const created = await database().db.transaction(async (tx) => {
 		await tx.execute((await import('drizzle-orm')).sql`SELECT pg_advisory_xact_lock(4711823)`);
 		const [duplicate] = await tx
@@ -225,6 +228,7 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 			.values({
 				id,
 				name: input.name,
+				type: input.runtime.type,
 				title: input.title,
 				description: input.description,
 				primaryDomain: input.hostname,
@@ -235,9 +239,9 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 				creationFingerprint: hash,
 				encryptedSecrets: seal({
 					database_password: randomBytes(32).toString('hex'),
-					admin_password: input.adminPassword,
-					admin_username: input.adminUsername,
-					admin_email: input.adminEmail,
+					admin_password: input.adminPassword ?? '',
+					admin_username: input.adminUsername ?? '',
+					admin_email: input.adminEmail ?? '',
 					language: input.language,
 					salts,
 				}),
@@ -272,7 +276,11 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 					spec: {
 						...websiteBody(row!, identity, hosts, infra, operationId, 'deploy').request
 							.spec,
-						managed_database: await managedWebsiteDatabase(tx, row!, true),
+						github_token: githubToken,
+						managed_database:
+							input.runtime.type === 'wordpress'
+								? await managedWebsiteDatabase(tx, row!, true)
+								: null,
 					},
 				},
 			}),
@@ -340,6 +348,15 @@ async function enqueueWebsite(
 		host = await server(row.serverId),
 		identity = enrollments(process.env)[host.endpointRef]?.identity;
 	if (!identity) throw new ControlError('agent_unavailable');
+	if (row.runtime.type !== 'wordpress' && (command === 'wordpress' || options?.purgeDatabase))
+		throw new ControlError('validation_error');
+	if (options?.runtime && options.runtime.type !== row.runtime.type)
+		throw new ControlError('validation_error');
+	const github = (options?.runtime ?? row.runtime).github;
+	const githubToken =
+		github && ['deploy', 'configure'].includes(command)
+			? await (await import('./github')).repositoryToken(github)
+			: null;
 	const input = { id, command, options },
 		hash = fingerprint(input);
 	const result = await database().db.transaction(async (tx) => {
@@ -393,7 +410,8 @@ async function enqueueWebsite(
 			command,
 			options,
 		);
-		const managed = await managedWebsiteDatabase(tx, row);
+		const managed =
+			row.runtime.type === 'wordpress' ? await managedWebsiteDatabase(tx, row) : null;
 
 		if (managed) {
 			const [instanceBusy] = await tx
@@ -408,7 +426,7 @@ async function enqueueWebsite(
 			if (instanceBusy) throw new ControlError('conflict');
 		}
 		if (managed && options?.purgeDatabase) throw new ControlError('validation_error');
-		Object.assign(body.request.spec, { managed_database: managed });
+		Object.assign(body.request.spec, { managed_database: managed, github_token: githubToken });
 		const [operation] = await tx
 			.insert(operations)
 			.values({
@@ -487,7 +505,7 @@ export async function commandWebsite(value: WebsiteCommand, actor: string) {
 	}
 	return enqueueWebsite(
 		input.id,
-		input.command === 'retry' ? 'deploy' : input.command,
+		['retry', 'redeploy'].includes(input.command) ? 'deploy' : input.command,
 		input.idempotencyKey,
 		actor,
 		input,

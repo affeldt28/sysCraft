@@ -15,6 +15,7 @@ import { unwrap } from '@/lib/providers';
 import { addWebsite, getWebsite, getWebsites, mutateWebsite } from '@/lib/websites.functions';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
+import { CreateGithubWebsite } from './github';
 import { WebsiteSecurity } from './website-security';
 
 const defaults: WebsiteRuntime = {
@@ -200,7 +201,7 @@ export function HostedWebsites() {
 		<>
 			<PageHeader
 				title="Websites & Domains"
-				description="WordPress hosting on your connected servers."
+				description="WordPress and GitHub deployments on your connected servers."
 				children={
 					<NavLink href="/websites/new" className="button-primary">
 						Create website
@@ -267,7 +268,12 @@ export function HostedWebsites() {
 					{
 						key: 'runtime',
 						label: 'Runtime',
-						value: (r) => `WordPress / PHP ${r.runtime.php.version}`,
+						value: (r) =>
+							r.runtime.type === 'wordpress'
+								? `WordPress / PHP ${r.runtime.php.version}`
+								: r.runtime.type === 'github-static'
+									? 'GitHub · Static'
+									: 'GitHub · Compose',
 					},
 					{ key: 'server', label: 'Server', value: (r) => r.serverId },
 					{
@@ -319,12 +325,13 @@ export function HostedWebsites() {
 						render: (r) => new Date(r.createdAt).toLocaleDateString(),
 					},
 				]}
-				empty="No websites yet. Create your first WordPress website."
+				empty="No websites yet. Create a WordPress or GitHub website."
 			/>
 		</>
 	);
 }
 export function CreateHostedWebsite() {
+	const [deploymentType, setDeploymentType] = useState<WebsiteRuntime['type']>('wordpress');
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const [ready, setReady] = useState(false);
@@ -381,10 +388,18 @@ export function CreateHostedWebsite() {
 			/>
 		</Field>
 	);
+	if (deploymentType !== 'wordpress')
+		return (
+			<CreateGithubWebsite
+				type={deploymentType}
+				defaults={defaults}
+				onBack={() => setDeploymentType('wordpress')}
+			/>
+		);
 	return (
 		<>
 			<PageHeader
-				title="Create WordPress website"
+				title="Create website"
 				description="A website uses shared database and HTTP services, with its own files and database account."
 			/>
 			<Card>
@@ -411,14 +426,30 @@ export function CreateHostedWebsite() {
 					<fieldset disabled={!ready || create.isPending} className="space-y-4">
 						{stage === 0 && (
 							<div className="space-y-3">
+								<Field label="Website type">
+									<SearchableSelect
+										value={deploymentType}
+										onChange={(event) =>
+											setDeploymentType(
+												event.target.value as WebsiteRuntime['type'],
+											)
+										}
+									>
+										<option value="wordpress">WordPress</option>
+										<option value="github-static">GitHub · Static build</option>
+										<option value="github-compose">
+											GitHub · Docker Compose
+										</option>
+									</SearchableSelect>
+								</Field>
 								<h2 className="font-semibold">WordPress</h2>
 								<p>
 									Available · Managed WordPress with persistent files and a
 									database on shared MariaDB.
 								</p>
 								<p className="text-muted-foreground">
-									PHP applications and static websites are planned. Docker
-									applications are available through Containers.
+									Choose GitHub to deploy a static build or a Docker Compose
+									application.
 								</p>
 							</div>
 						)}
@@ -589,6 +620,161 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			</>
 		);
 	const busy = command.isPending || ['Pending', 'Running'].includes(site.provisioningStatus);
+	if (site.runtime.github) {
+		const github = site.runtime.github;
+		return (
+			<>
+				<PageHeader
+					title={site.name}
+					description={`${site.primaryDomain} · ${site.runtime.type === 'github-static' ? 'GitHub static site' : 'GitHub Compose application'}`}
+				>
+					<Button
+						disabled={busy || site.observedState === 'deleted'}
+						onClick={() => command.mutate({ command: 'redeploy' })}
+					>
+						Deploy latest commit
+					</Button>
+					{(['start', 'stop', 'restart'] as const).map((action) => (
+						<Button
+							key={action}
+							variant="outline"
+							disabled={busy || site.observedState === 'deleted'}
+							onClick={() => command.mutate({ command: action })}
+						>
+							{action[0]!.toUpperCase() + action.slice(1)}
+						</Button>
+					))}
+				</PageHeader>
+				{(query.error || command.error) && (
+					<p className="form-error" role="alert">
+						{query.error?.message ?? command.error?.message}
+					</p>
+				)}
+				<div className="detail-grid">
+					<Card title="GitHub deployment">
+						<dl className="key-values">
+							<div>
+								<dt>Repository</dt>
+								<dd>
+									<a
+										className="underline"
+										href={`https://github.com/${github.repository}`}
+										target="_blank"
+										rel="noreferrer"
+									>
+										{github.repository}
+									</a>
+								</dd>
+							</div>
+							<div>
+								<dt>Branch</dt>
+								<dd>{github.branch}</dd>
+							</div>
+							<div>
+								<dt>Deployed commit</dt>
+								<dd>
+									{observation?.deployment?.commit?.slice(0, 12) ||
+										'Not deployed'}
+								</dd>
+							</div>
+							<div>
+								<dt>Automatic deployment</dt>
+								<dd>{github.auto_deploy ? 'On push' : 'Manual'}</dd>
+							</div>
+							<div>
+								<dt>Project directory</dt>
+								<dd>{github.root}</dd>
+							</div>
+							<div>
+								<dt>Status</dt>
+								<dd>
+									{site.observedState} · {site.provisioningStatus}
+								</dd>
+							</div>
+							{site.runtime.type === 'github-static' ? (
+								<>
+									<div>
+										<dt>Build command</dt>
+										<dd>{github.build_command}</dd>
+									</div>
+									<div>
+										<dt>Output directory</dt>
+										<dd>{github.output}</dd>
+									</div>
+								</>
+							) : (
+								<>
+									<div>
+										<dt>Compose file</dt>
+										<dd>{github.compose_file}</dd>
+									</div>
+									<div>
+										<dt>HTTP service</dt>
+										<dd>
+											{github.service}:{github.port}
+										</dd>
+									</div>
+								</>
+							)}
+						</dl>
+					</Card>
+					<Card title="Persistent storage">
+						<p className="break-all">/srv/ferrix/github-{id}</p>
+						<p className="text-sm text-muted-foreground mt-3">
+							Website files and Compose data remain when containers are rebuilt.
+							GitHub credentials are not passed to builds or applications.
+						</p>
+						<NavLink href="/settings" className="underline inline-block mt-4">
+							Manage GitHub App access
+						</NavLink>
+					</Card>
+				</div>
+				<OperationPanel resourceId={id} />
+				{observation?.container_id && (
+					<DockerLogs serverId={site.serverId} id={observation.container_id} />
+				)}
+				<Card title="Delete website">
+					<div className="space-y-4">
+						<label className="flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={purgeData}
+								onChange={(event) => setPurgeData(event.target.checked)}
+							/>
+							Also delete repository files, builds and application data
+						</label>
+						<label className="flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={ack}
+								onChange={(event) => setAck(event.target.checked)}
+							/>
+							I understand there is no automatic recovery point
+						</label>
+						<label className="form-field">
+							<span>Type the website name to confirm</span>
+							<input
+								value={confirmation}
+								onChange={(event) => setConfirmation(event.target.value)}
+							/>
+						</label>
+						<Button
+							variant="outline"
+							disabled={
+								busy ||
+								confirmation !== site.name ||
+								(purgeData && !ack) ||
+								site.observedState === 'deleted'
+							}
+							onClick={() => command.mutate({ command: 'delete', purgeData })}
+						>
+							Delete website
+						</Button>
+					</div>
+				</Card>
+			</>
+		);
+	}
 	const wp = observation?.wordpress;
 	const list = (kind: 'plugins' | 'themes') =>
 		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
