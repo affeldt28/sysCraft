@@ -33,19 +33,14 @@ export function BrandLogo({
 		>
 			<img
 				className={cn(
+					'block',
 					size,
-					theme === 'auto' ? 'block dark:hidden' : theme === 'light' ? 'block' : 'hidden',
+					theme === 'auto' &&
+						(iconOnly
+							? 'dark:[content:url(/brand/icon-dark.svg)]'
+							: 'dark:[content:url(/brand/logo-dark.svg)]'),
 				)}
-				src={`/brand/${asset}-light.svg`}
-				alt=""
-				aria-hidden="true"
-			/>
-			<img
-				className={cn(
-					size,
-					theme === 'auto' ? 'hidden dark:block' : theme === 'dark' ? 'block' : 'hidden',
-				)}
-				src={`/brand/${asset}-dark.svg`}
+				src={`/brand/${asset}-${theme === 'dark' ? 'dark' : 'light'}.svg`}
 				alt=""
 				aria-hidden="true"
 			/>

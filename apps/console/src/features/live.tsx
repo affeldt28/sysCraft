@@ -138,7 +138,6 @@ export function LivePages({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (state) => state.location.pathname });
 	if (mode === 'demo') return children;
 	const parts = path.split('/').filter(Boolean);
-	if (path === '/') return <LiveDashboard />;
 	if (parts[0] === 'notifications') return <LiveSecurityNotifications />;
 	if (parts[0] === 'security') return <LiveSecurity tab={parts[1] ?? 'overview'} />;
 	if (parts[0] === 'servers')
@@ -203,12 +202,11 @@ export function LivePages({ children }: { children: ReactNode }) {
 				}
 			/>
 		);
-	if (parts[0] === 'proxy') return children;
 	if (parts[0] === 'activity') return <LiveAudit />;
 	if (parts[0] === 'settings') return <LiveSettings />;
 	return children;
 }
-function LiveDashboard() {
+export function LiveDashboard() {
 	const query = useOverview();
 	const rows = query.data?.servers ?? [];
 	return (

@@ -22,7 +22,12 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
 			await page.setViewportSize({ width, height: 1000 });
 			await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
 			await page.goto('/login');
-			await expect(page.getByRole('img', { name: 'sysCraft', exact: true })).toBeVisible();
+			const logo = page.getByRole('img', { name: 'sysCraft', exact: true }).locator('img');
+			await expect(logo).toHaveCount(1);
+			await expect(logo).toBeVisible();
+			const content = await logo.evaluate((image) => getComputedStyle(image).content);
+			if (theme === 'dark') expect(content).toContain('/brand/logo-dark.svg');
+			else expect(content).toBe('normal');
 			await page.context().addCookies(cookies);
 			await page.goto('/');
 			await expect(
@@ -80,3 +85,28 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
 		});
 	}
 }
+
+test('navigates from live Overview to Reverse proxy with a styled table', async ({ page }) => {
+	await page.context().addCookies(cookies);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+	await page.evaluate(() => {
+		const main = document.querySelector('main')!;
+		const observer = new MutationObserver(() => {
+			if (main.textContent?.includes('Resource utilization')) {
+				main.dataset.dashboardFlash = 'true';
+			}
+		});
+		observer.observe(main, { childList: true, subtree: true, characterData: true });
+	});
+	await page
+		.getByRole('navigation', { name: 'Main navigation' })
+		.getByRole('link', { name: 'Reverse proxy' })
+		.click();
+	await expect(page.getByRole('heading', { name: 'Reverse proxies' })).toBeVisible();
+	const table = page.getByRole('table');
+	await expect(table).toHaveCSS('border-collapse', 'collapse');
+	await expect(table.getByRole('columnheader').first()).toHaveCSS('padding-inline-start', '16px');
+	await expect(table.locator('thead')).toHaveCSS('border-bottom-width', '1px');
+	expect(await page.locator('main').getAttribute('data-dashboard-flash')).toBeNull();
+});
