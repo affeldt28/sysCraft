@@ -9,7 +9,7 @@ use crate::{
 use bollard::Docker;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const IMAGE: &str = "traefik:v3.7.15";
 const DIRECTORY: &str = "/etc/traefik/dynamic";
@@ -145,14 +145,40 @@ pub fn hostname(value: &str) -> bool {
         })
 }
 
+pub(crate) fn eligible_acme_hostname(value: &str) -> bool {
+    let suffix = value.rsplit('.').next().unwrap_or_default();
+    hostname(value)
+        && suffix
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_lowercase)
+        && ![
+            "localhost",
+            "local",
+            "test",
+            "invalid",
+            "example",
+            "onion",
+            "internal",
+        ]
+        .contains(&suffix)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Router {
     rule: String,
     entry_points: Vec<String>,
     service: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tls: Option<RouterTls>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     middlewares: Vec<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RouterTls {
+    cert_resolver: &'static str,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +224,7 @@ impl Dynamic {
                             .join(" || "),
                         entry_points: vec!["web".into()],
                         service: key.clone(),
+                        tls: None,
                         middlewares: vec![],
                     },
                 )]),
@@ -213,6 +240,32 @@ impl Dynamic {
                 )]),
             },
         })
+    }
+    fn with_tls(
+        mut self,
+        id: &str,
+        hosts: &[String],
+        tls_hosts: &BTreeSet<String>,
+    ) -> Result<Self, ApiError> {
+        let key = format!("site-{id}");
+        for hostname in tls_hosts {
+            if !hosts.contains(hostname) || !eligible_acme_hostname(hostname) {
+                return Err(ApiError::Validation);
+            }
+            self.http.routers.insert(
+                format!("{key}-tls-{hostname}"),
+                Router {
+                    rule: format!("Host(`{hostname}`)"),
+                    entry_points: vec!["websecure".into()],
+                    service: key.clone(),
+                    tls: Some(RouterTls {
+                        cert_resolver: "syscraft",
+                    }),
+                    middlewares: vec![],
+                },
+            );
+        }
+        Ok(self)
     }
 }
 
@@ -372,6 +425,7 @@ pub(crate) fn effective(actual: &Value, expected: &Value) -> bool {
                             && actual["rule"] == value["rule"]
                             && actual["service"] == value["service"]
                             && actual["entryPoints"] == value["entryPoints"]
+                            && actual["tls"]["certResolver"] == value["tls"]["certResolver"]
                     } else {
                         actual["loadBalancer"]["servers"] == value["loadBalancer"]["servers"]
                     }
@@ -379,11 +433,30 @@ pub(crate) fn effective(actual: &Value, expected: &Value) -> bool {
         })
     })
 }
-async fn wait_effective(docker: &Docker, proxy: &Owned, expected: &Value) -> Result<(), ApiError> {
+async fn wait_effective(
+    docker: &Docker,
+    proxy: &Owned,
+    id: &str,
+    expected: &Value,
+) -> Result<(), ApiError> {
+    let routers = expected["http"]["routers"]
+        .as_object()
+        .ok_or(ApiError::Internal)?;
+    let tls_prefix = format!("site-{id}-tls-");
     for _ in 0..24 {
         if api(docker, proxy, "/api/rawdata")
             .await
-            .is_ok_and(|actual| effective(&actual, expected))
+            .is_ok_and(|actual| {
+                effective(&actual, expected)
+                    && actual["routers"].as_object().is_some_and(|observed| {
+                        observed.keys().all(|name| {
+                            !name.starts_with(&tls_prefix)
+                                || name
+                                    .strip_suffix("@file")
+                                    .is_none_or(|key| routers.contains_key(key))
+                        })
+                    })
+            })
         {
             return Ok(());
         }
@@ -398,7 +471,15 @@ pub async fn apply_website(
     id: &str,
     hosts: &[String],
 ) -> Result<(), ApiError> {
-    write_website_routes(store, server, id, hosts, false).await
+    let tls_hosts = store
+        .journal
+        .lock()
+        .await
+        .websites
+        .get(id)
+        .map(|site| site.tls_hosts.clone())
+        .unwrap_or_default();
+    write_website_routes(store, server, id, hosts, &tls_hosts, false).await
 }
 
 pub async fn edit_website_routes(
@@ -406,8 +487,9 @@ pub async fn edit_website_routes(
     server: &str,
     id: &str,
     hosts: &[String],
+    tls_hosts: &BTreeSet<String>,
 ) -> Result<(), ApiError> {
-    write_website_routes(store, server, id, hosts, true).await
+    write_website_routes(store, server, id, hosts, tls_hosts, true).await
 }
 
 async fn write_website_routes(
@@ -415,9 +497,10 @@ async fn write_website_routes(
     server: &str,
     id: &str,
     hosts: &[String],
+    tls_hosts: &BTreeSet<String>,
     require_existing_route: bool,
 ) -> Result<(), ApiError> {
-    let mut dynamic = Dynamic::website(id, hosts)?;
+    let mut dynamic = Dynamic::website(id, hosts)?.with_tls(id, hosts, tls_hosts)?;
     if let Some(security) = store
         .journal
         .lock()
@@ -447,6 +530,9 @@ async fn write_website_routes(
     let docker = connect()?;
     let proxy = own(store, &component(server, "proxy"), "container").await?;
     let observed = verify(&docker, &proxy, store).await?;
+    if !tls_hosts.is_empty() && observed_acme_environment(&observed).is_none() {
+        return Err(ApiError::Conflict);
+    }
     let managed_api = observed["Args"].as_array().is_some_and(|args| {
         args.iter()
             .any(|a| a == "--entrypoints.traefik.address=127.0.0.1:9000")
@@ -473,6 +559,7 @@ async fn write_website_routes(
     if current["routers"].as_object().is_some_and(|routers| {
         routers.iter().any(|(key, router)| {
             key != &format!("site-{id}@file")
+                && !key.starts_with(&format!("site-{id}-tls-"))
                 && hosts.iter().any(|host| {
                     router["rule"]
                         .as_str()
@@ -510,7 +597,10 @@ async fn write_website_routes(
     file_command(&docker, &proxy, "mv", &[&pending, &name])
         .await
         .map_err(|_| ApiError::Internal)?;
-    if wait_effective(&docker, &proxy, &expected).await.is_err() {
+    if wait_effective(&docker, &proxy, id, &expected)
+        .await
+        .is_err()
+    {
         if existed {
             file_command(&docker, &proxy, "mv", &[&backup, &name])
                 .await
@@ -518,6 +608,7 @@ async fn write_website_routes(
             wait_effective(
                 &docker,
                 &proxy,
+                id,
                 previous.as_ref().ok_or(ApiError::Internal)?,
             )
             .await
@@ -601,7 +692,7 @@ pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
         None
     };
     let routers: Vec<Value> = raw.as_ref().and_then(|v| v["routers"].as_object()).map(|items| items.iter()
-        .filter(|(key,_)| key.ends_with("@file")).map(|(name,v)| json!({"name":name,"rule":v["rule"],"status":v["status"],"service":v["service"],"entry_points":v["entryPoints"],"errors":v["error"]})).collect()).unwrap_or_default();
+        .filter(|(key,_)| key.ends_with("@file")).map(|(name,v)| json!({"name":name,"rule":v["rule"],"status":v["status"],"service":v["service"],"entry_points":v["entryPoints"],"cert_resolver":v["tls"]["certResolver"],"errors":v["error"]})).collect()).unwrap_or_default();
     Ok(
         json!({"installed":true,"resource_id":id,"docker_id":proxy.docker_id,"status":if running {"running"} else {"stopped"},
         "image":observed["Config"]["Image"],"version":version.as_ref().map(|v| &v["Version"]),
@@ -730,6 +821,41 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+    #[test]
+    fn acme_routes_are_scoped_to_explicit_hostnames() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let hosts = ["www.example.com".into(), "alias.example.com".into()];
+        let dynamic = Dynamic::website(&id, &hosts)
+            .unwrap()
+            .with_tls(&id, &hosts, &BTreeSet::from([hosts[1].clone()]))
+            .unwrap();
+        let config = serde_json::to_value(dynamic).unwrap();
+        let base = format!("site-{id}");
+        let tls = format!("{base}-tls-{}", hosts[1]);
+        assert_eq!(
+            config["http"]["routers"][&base]["entryPoints"],
+            json!(["web"])
+        );
+        assert_eq!(
+            config["http"]["routers"][&tls],
+            json!({
+                "entryPoints": ["websecure"], "rule": "Host(`alias.example.com`)",
+                "service": base, "tls": {"certResolver": "syscraft"}
+            })
+        );
+        assert!(
+            Dynamic::website(&id, &hosts)
+                .unwrap()
+                .with_tls(
+                    &id,
+                    &hosts,
+                    &BTreeSet::from(["unassigned.example.com".into()])
+                )
+                .is_err()
+        );
+        assert!(!eligible_acme_hostname("site.localhost"));
+        assert!(!eligible_acme_hostname("192.0.2.1"));
     }
     #[test]
     fn acme_static_settings_use_private_storage_and_fixed_challenge_ports() {

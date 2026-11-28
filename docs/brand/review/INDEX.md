@@ -164,3 +164,12 @@ The form shows staging selected before submission.
 
 - [Light desktop ACME installer](screenshots/syscraft-acme-installer-light.png)
 - [Dark mobile ACME installer with focus](screenshots/syscraft-acme-installer-dark.png)
+
+## Domain TLS eligibility
+
+Captured against real WordPress and Traefik with the disposable HTTP-only
+development hostname. The browser check confirmed that this hostname does not
+offer a certificate request.
+
+- [Light desktop Domains view](screenshots/syscraft-domain-tls-light.png)
+- [Dark mobile Domains view with focus](screenshots/syscraft-domain-tls-dark.png)

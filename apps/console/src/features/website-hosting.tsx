@@ -20,6 +20,7 @@ import {
 	getWebsiteRouting,
 	getWebsites,
 	inspectWebsiteDns,
+	inspectWebsiteTls,
 	mutateWebsite,
 } from '@/lib/websites.functions';
 import { DockerLogs } from './docker-logs';
@@ -973,50 +974,64 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							</Button>
 						</form>
 					)}
-					{site.domains.map((domain) => (
-						<DomainDns
-							key={domain.hostname}
-							siteId={id}
-							domain={domain}
-							routeStatus={
-								routing.error
-									? undefined
-									: routing.data?.find((row) => row.hostname === domain.hostname)
-											?.status
-							}
-							routingPending={routing.isPending}
-							onRemove={
-								!domain.primary &&
-								site.lastDeploymentAt &&
-								site.desiredState !== 'deleted'
-									? () =>
-											command.mutate({
-												command: 'domain',
-												domainChange: {
-													action: 'remove',
-													hostname: domain.hostname,
-												},
-											})
-									: undefined
-							}
-							onPromote={
-								!domain.primary &&
-								site.observedState === 'running' &&
-								site.lastDeploymentAt
-									? () =>
-											command.mutate({
-												command: 'domain',
-												domainChange: {
-													action: 'promote',
-													hostname: domain.hostname,
-												},
-											})
-									: undefined
-							}
-							routeChangePending={busy}
-						/>
-					))}
-					<p className="mt-4 text-sm">HTTPS and redirect management are unavailable.</p>
+					{site.domains.map((domain) => {
+						const observed = routing.error
+							? undefined
+							: routing.data?.find((row) => row.hostname === domain.hostname);
+						return (
+							<DomainDns
+								key={domain.hostname}
+								siteId={id}
+								domain={domain}
+								routeStatus={observed?.status}
+								routingPending={routing.isPending}
+								tls={observed?.tls}
+								canRequestCertificate={
+									observed?.canRequestCertificate &&
+									Boolean(site.lastDeploymentAt) &&
+									site.desiredState !== 'deleted'
+								}
+								onTlsChange={(action) =>
+									command.mutate({
+										command: 'domain',
+										domainChange: { action, hostname: domain.hostname },
+									})
+								}
+								onRemove={
+									!domain.primary &&
+									site.lastDeploymentAt &&
+									site.desiredState !== 'deleted'
+										? () =>
+												command.mutate({
+													command: 'domain',
+													domainChange: {
+														action: 'remove',
+														hostname: domain.hostname,
+													},
+												})
+										: undefined
+								}
+								onPromote={
+									!domain.primary &&
+									site.observedState === 'running' &&
+									site.lastDeploymentAt
+										? () =>
+												command.mutate({
+													command: 'domain',
+													domainChange: {
+														action: 'promote',
+														hostname: domain.hostname,
+													},
+												})
+										: undefined
+								}
+								routeChangePending={busy}
+							/>
+						);
+					})}
+					<p className="mt-4 text-sm">
+						HTTP stays available while Traefik handles certificate requests.
+					</p>
 					<OperationPanel serverId={site.serverId} resourceId={id} />
 				</Card>
 			)}
@@ -1298,6 +1313,9 @@ function DomainDns({
 	routingPending,
 	onRemove,
 	onPromote,
+	tls,
+	canRequestCertificate,
+	onTlsChange,
 	routeChangePending,
 }: {
 	siteId: string;
@@ -1306,6 +1324,9 @@ function DomainDns({
 	routingPending: boolean;
 	onRemove?: () => void;
 	onPromote?: () => void;
+	tls?: 'configured' | 'degraded' | null;
+	canRequestCertificate?: boolean;
+	onTlsChange: (action: 'request_certificate' | 'disable_tls') => void;
 	routeChangePending: boolean;
 }) {
 	const client = useQueryClient();
@@ -1315,6 +1336,12 @@ function DomainDns({
 				await inspectWebsiteDns({ data: { websiteId: siteId, hostname: domain.hostname } }),
 			),
 		onSuccess: () => client.invalidateQueries({ queryKey: ['website', siteId] }),
+	});
+	const certificate = useMutation({
+		mutationFn: async () =>
+			unwrap(
+				await inspectWebsiteTls({ data: { websiteId: siteId, hostname: domain.hostname } }),
+			),
 	});
 	const result = inspection.data ?? domain.dnsInspection;
 	return (
@@ -1335,6 +1362,64 @@ function DomainDns({
 			>
 				{inspection.isPending ? 'Checking DNS…' : 'Inspect DNS'}
 			</Button>
+			{tls && (
+				<p className="text-sm">
+					{tls === 'configured' ? 'ACME route configured.' : 'HTTPS router degraded.'}
+				</p>
+			)}
+			{canRequestCertificate && (
+				<Button
+					className="ml-2"
+					variant="outline"
+					disabled={routeChangePending}
+					onClick={() => onTlsChange('request_certificate')}
+				>
+					Request certificate
+				</Button>
+			)}
+			{tls && (
+				<Button
+					className="ml-2"
+					variant="outline"
+					disabled={routeChangePending}
+					onClick={() => onTlsChange('disable_tls')}
+				>
+					Disable TLS route
+				</Button>
+			)}
+			{tls === 'configured' && (
+				<div className="space-y-2 py-2 text-sm">
+					<Button
+						variant="outline"
+						disabled={certificate.isPending}
+						onClick={() => certificate.mutate()}
+					>
+						{certificate.isPending ? 'Checking certificate…' : 'Inspect certificate'}
+					</Button>
+					{certificate.error && <p role="alert">{certificate.error.message}</p>}
+					{certificate.data && (
+						<>
+							<p>Checked {new Date(certificate.data.checkedAt).toLocaleString()}</p>
+							{certificate.data.endpoints.length === 0 && (
+								<p>No matching public endpoint was available to check.</p>
+							)}
+							{certificate.data.endpoints.map((endpoint) => (
+								<p key={endpoint.address} className="break-words">
+									{endpoint.address} · {endpoint.status}
+									{endpoint.expiresAt &&
+										` · Expires ${new Date(endpoint.expiresAt).toLocaleString()}`}
+								</p>
+							))}
+							{certificate.data.omitted > 0 && (
+								<p>
+									{certificate.data.omitted} additional endpoints were not
+									checked.
+								</p>
+							)}
+						</>
+					)}
+				</div>
+			)}
 			{onPromote && (
 				<Button
 					className="ml-2"

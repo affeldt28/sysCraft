@@ -28,6 +28,7 @@ import {
 	websites,
 } from './db/schema';
 import { inspectDns } from './domain-dns';
+import { inspectServedTls } from './domain-tls';
 import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
@@ -168,16 +169,49 @@ export async function websiteRouting(id: string, requestId: string) {
 	const routerName = `site-${id}`;
 	const router = proxy.routers?.find((candidate) => candidate.name === `${routerName}@file`);
 	const hostRules = new Set(router?.rule?.split(' || ') ?? []);
+	const resolverAvailable = proxy.observation === 'available' && Boolean(proxy.acme_environment);
 	return domains.map(({ hostname }) => {
-		if (proxy.status !== 'running') return { hostname, status: proxy.status };
-		if (proxy.observation !== 'available') return { hostname, status: 'unavailable' as const };
+		const tlsRouter = proxy.routers?.find(
+			(candidate) => candidate.name === `${routerName}-tls-${hostname}@file`,
+		);
+		const tls =
+			tlsRouter?.cert_resolver === 'syscraft' &&
+			tlsRouter.status === 'enabled' &&
+			tlsRouter.service === routerName &&
+			tlsRouter.rule === `Host(\`${hostname}\`)` &&
+			tlsRouter.entry_points?.includes('websecure')
+				? ('configured' as const)
+				: tlsRouter
+					? ('degraded' as const)
+					: null;
+		const domain = {
+			hostname,
+			tls,
+			canRequestCertificate:
+				resolverAvailable &&
+				!tlsRouter &&
+				!['localhost', 'local', 'test', 'invalid', 'example', 'onion', 'internal'].includes(
+					hostname.split('.').at(-1) ?? '',
+				),
+		};
+		if (proxy.status !== 'running') return { ...domain, status: proxy.status };
+		if (proxy.observation !== 'available') return { ...domain, status: 'unavailable' as const };
 		if (!router || !hostRules.has(`Host(\`${hostname}\`)`))
-			return { hostname, status: 'missing' as const };
-		if (router.status !== 'enabled') return { hostname, status: 'disabled' as const };
+			return { ...domain, status: 'missing' as const };
+		if (router.status !== 'enabled') return { ...domain, status: 'disabled' as const };
 		if (router.service !== routerName || !router.entry_points?.includes('web'))
-			return { hostname, status: 'mismatched' as const };
-		return { hostname, status: 'enabled' as const };
+			return { ...domain, status: 'mismatched' as const };
+		return { ...domain, status: 'enabled' as const };
 	});
+}
+
+export async function inspectWebsiteCertificate(id: string, hostname: string, requestId: string) {
+	const routing = await websiteRouting(id, requestId);
+	if (!routing.some((domain) => domain.hostname === hostname && domain.tls === 'configured'))
+		throw new ControlError('validation_error');
+	const host = await server((await website(id)).serverId);
+	const dns = await inspectDns(hostname, host.hostname);
+	return inspectServedTls(hostname, dns.matchedAddresses);
 }
 
 export async function inspectWebsiteDomain(websiteId: string, hostname: string) {
@@ -472,7 +506,10 @@ async function enqueueWebsite(
 				if (!reservation) throw new ControlError('conflict');
 			} else if (
 				!domains.some(
-					(domain) => !domain.primary && domain.hostname === domainChange.hostname,
+					(domain) =>
+						domain.hostname === domainChange.hostname &&
+						(!domain.primary ||
+							['request_certificate', 'disable_tls'].includes(domainChange.action)),
 				)
 			) {
 				throw new ControlError('validation_error');

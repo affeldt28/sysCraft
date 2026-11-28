@@ -740,7 +740,14 @@ async function finishDomainReservation(
 	const { domain_change: change } = (
 		unseal(payload) as {
 			request: {
-				spec: { domain_change: { action: 'add' | 'remove' | 'promote'; hostname: string } };
+				spec: {
+					domain_change: {
+						action: NonNullable<
+							import('@syscraft/api-contract').WebsiteCommand['domainChange']
+						>['action'];
+						hostname: string;
+					};
+				};
 			};
 		}
 	).request.spec;

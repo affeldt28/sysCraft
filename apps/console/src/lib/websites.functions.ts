@@ -50,3 +50,15 @@ export const getWebsiteRouting = createServerFn({ method: 'GET' })
 			(await import('./server/websites')).websiteRouting(data, requestId),
 		),
 	);
+
+export const inspectWebsiteTls = createServerFn({ method: 'POST' })
+	.validator(z.object({ websiteId: z.uuid(), hostname: websiteHostnameSchema }).strict())
+	.handler(({ data }) =>
+		run('website.certificate.inspect', async (_, requestId) =>
+			(await import('./server/websites')).inspectWebsiteCertificate(
+				data.websiteId,
+				data.hostname,
+				requestId,
+			),
+		),
+	);

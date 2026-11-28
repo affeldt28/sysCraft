@@ -79,6 +79,8 @@ pub enum DomainChange {
     Add { hostname: String },
     Remove { hostname: String },
     Promote { hostname: String },
+    RequestCertificate { hostname: String },
+    DisableTls { hostname: String },
 }
 impl DomainChange {
     fn apply(&self, current: &[String]) -> Result<Vec<String>, ApiError> {
@@ -101,6 +103,8 @@ impl DomainChange {
                 let promoted = hosts.remove(position);
                 hosts.insert(0, promoted);
             }
+            Self::RequestCertificate { hostname: name } | Self::DisableTls { hostname: name }
+                if hosts.contains(name) => {}
             _ => return Err(ApiError::Validation),
         }
         Ok(hosts)
@@ -255,6 +259,8 @@ pub struct WebsiteRecord {
     pub managed_database: Option<crate::database_websites::WebsiteDatabaseReference>,
     pub server_id: String,
     pub hostnames: Vec<String>,
+    #[serde(default)]
+    pub tls_hosts: std::collections::BTreeSet<String>,
     pub runtime: Runtime,
     pub steps: Vec<String>,
     pub desired: String,
@@ -851,6 +857,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     managed_database: spec.managed_database.as_ref().map(|b| b.reference()),
                     server_id: spec.server_id.clone(),
                     hostnames: spec.hostnames.clone(),
+                    tls_hosts: Default::default(),
                     runtime: spec.runtime.clone(),
                     steps: vec![],
                     desired: "running".into(),
@@ -872,7 +879,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         store.save(&j).await?;
     }
     if let Some(change) = &spec.domain_change {
-        let hosts = {
+        let (hosts, mut tls_hosts) = {
             let journal = store.journal.lock().await;
             let site = journal
                 .websites
@@ -889,20 +896,45 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }) {
                 return Err(ApiError::Conflict);
             }
-            hosts
+            (hosts, site.tls_hosts.clone())
         };
+        match change {
+            DomainChange::RequestCertificate { hostname } => {
+                if !crate::proxy::eligible_acme_hostname(hostname)
+                    || !tls_hosts.insert(hostname.clone())
+                {
+                    return Err(ApiError::Validation);
+                }
+            }
+            DomainChange::DisableTls { hostname } => {
+                if !tls_hosts.remove(hostname) {
+                    return Err(ApiError::Validation);
+                }
+            }
+            DomainChange::Remove { hostname } => {
+                tls_hosts.remove(hostname);
+            }
+            _ => {}
+        }
         if matches!(change, DomainChange::Promote { .. }) {
             crate::proxy::edit_website_routes(
                 store,
                 &spec.server_id,
                 &op.resource_id,
                 &spec.hostnames,
+                &tls_hosts,
             )
             .await?;
             change_wordpress_origin(&docker, store, op, spec, &hosts[0], routing_http_port).await?;
         } else {
-            crate::proxy::edit_website_routes(store, &spec.server_id, &op.resource_id, &hosts)
-                .await?;
+            crate::proxy::edit_website_routes(
+                store,
+                &spec.server_id,
+                &op.resource_id,
+                &hosts,
+                &tls_hosts,
+            )
+            .await?;
         }
         let mut journal = store.journal.lock().await;
         let site = journal
@@ -910,12 +942,14 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .get_mut(&op.resource_id)
             .ok_or(ApiError::Internal)?;
         let previous = std::mem::replace(&mut site.hostnames, hosts);
+        let previous_tls = std::mem::replace(&mut site.tls_hosts, tls_hosts);
         if store.save(&journal).await.is_err() {
-            journal
+            let site = journal
                 .websites
                 .get_mut(&op.resource_id)
-                .ok_or(ApiError::Internal)?
-                .hostnames = previous;
+                .ok_or(ApiError::Internal)?;
+            site.hostnames = previous;
+            site.tls_hosts = previous_tls;
             return Err(ApiError::Internal);
         }
         return Ok(());
@@ -1809,6 +1843,7 @@ mod validation_tests {
             managed_database: None,
             server_id: s.server_id,
             hostnames: s.hostnames,
+            tls_hosts: Default::default(),
             runtime: s.runtime,
             steps: vec![],
             desired: "running".into(),

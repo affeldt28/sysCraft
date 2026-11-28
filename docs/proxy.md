@@ -32,7 +32,7 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 ### Remaining Phase 6 milestones
 
 - Domain/route entities and Docker application backends.
-- Explicit migration of existing static configuration and per-domain TLS activation.
+- Explicit migration of existing static configuration and verified HTTPS activation for WordPress.
 - Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
 - Controlled reusable middleware and managed domain redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
@@ -100,5 +100,21 @@ inside the agent-owned certificate volume.
 The proxy summary reports the resolver configuration observed in Docker.
 HTTP-only installations continue to work. An installed proxy retains its
 static configuration until there is an explicit migration workflow.
-Per-domain TLS activation is required before Traefik can request a certificate
-for a hosted site. [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/tls/certificate-resolvers/acme/)
+A managed HTTPS router opts a hostname into certificate requests. [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/tls/certificate-resolvers/acme/)
+
+
+### Request a certificate for a WordPress hostname
+
+On a deployed WordPress site, use **Request certificate** beside an assigned
+public hostname. The signed domain operation adds a separate websecure
+router using the managed resolver. The agent verifies the router through
+Traefik and persists the hostname in its journal so route rewrites preserve it.
+The route inherits the site’s applicable security middleware. **Disable TLS
+route** removes the router and leaves ACME storage under Traefik’s control.
+
+**Inspect certificate** performs a bounded, trusted TLS handshake on port 443
+for public IP addresses shared by the domain and the configured server endpoint.
+It reports trust and expiration per endpoint. Scheduled renewal monitoring and
+automated ACME acceptance remain open. HTTP remains
+available while Traefik handles the request, and WordPress continues using
+its configured HTTP canonical URL.

@@ -142,8 +142,12 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 		});
 		expect(await websiteRouting(created.id, 'route-request')).toEqual(
 			expect.arrayContaining([
-				{ hostname: input.hostname, status: 'enabled' },
-				{ hostname: input.developmentHostname, status: 'missing' },
+				expect.objectContaining({ hostname: input.hostname, status: 'enabled', tls: null }),
+				expect.objectContaining({
+					hostname: input.developmentHostname,
+					status: 'missing',
+					canRequestCertificate: false,
+				}),
 			]),
 		);
 		expect((await createWebsite(input, 'admin')).id).toBe(created.id);

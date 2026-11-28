@@ -156,7 +156,7 @@ export const websiteCommandSchema = z
 		]),
 		domainChange: z
 			.object({
-				action: z.enum(['add', 'remove', 'promote']),
+				action: z.enum(['add', 'remove', 'promote', 'request_certificate', 'disable_tls']),
 				hostname: websiteHostnameSchema,
 			})
 			.strict()
