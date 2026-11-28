@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ResourceDetail } from '@/features/resources';
+import { HostedWebsite } from '@/features/website-hosting';
 export const Route = createFileRoute('/websites/$websiteId/domains')({ component: Page });
 function Page() {
 	const { websiteId } = Route.useParams();
-	return <ResourceDetail kind="websites" id={websiteId} tab="domains" />;
+	return <HostedWebsite id={websiteId} tab="domains" />;
 }

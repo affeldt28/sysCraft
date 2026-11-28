@@ -1,5 +1,5 @@
 {
-	"id": "b6f2009b-bb06-468f-b886-befb30394b51",
+	"id": "8c773739-b1e8-4aa9-ab69-91c24146aeb3",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -3778,6 +3778,12 @@
 					"primaryKey": false,
 					"notNull": true,
 					"default": false
+				},
+				"dns_inspection": {
+					"name": "dns_inspection",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {},

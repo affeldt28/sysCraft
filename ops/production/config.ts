@@ -46,7 +46,6 @@ export async function prepareProduction(
 		throw new Error('Agent socket must be an absolute path');
 	const app = {
 		NODE_ENV: 'production',
-		SYSCRAFT_MODE: 'live',
 		SYSCRAFT_DEV_MANAGED: '0',
 		DATABASE_URL: `postgresql://syscraft_control:${password}@${source.SYSCRAFT_CONTAINER === '1' ? 'postgres:5432' : `127.0.0.1:${port}`}/syscraft`,
 		BETTER_AUTH_URL: url.origin,

@@ -1,9 +1,8 @@
 # Architecture
 
-The browser talks only to TanStack Start. Live server functions validate administrator
+The browser talks only to TanStack Start. Server functions validate administrator
 sessions, authorize requests, validate input, use Drizzle/PostgreSQL for application state,
-and query operator-enrolled Rust agents. Demo mode uses the original in-memory services.
-No failed live request falls back to simulated data.
+and query operator-enrolled Rust agents.
 
 The Rust agent is the infrastructure boundary. It exposes a versioned, authenticated,
 API over a restricted Unix socket. Read requests use bearer authentication; mutations
@@ -20,12 +19,10 @@ Production migrations and initial administrator setup are explicit commands. Man
 
 `packages/api-contract` provides the v1 runtime schemas and TypeScript wire types.
 `apps/core` contains Rust shared domain types. TanStack Query supplies foreground
-refresh, bounded caching and invalidation. Container providers implement the same
-interface for real queries and explicitly simulated previews/tests.
+refresh, bounded caching and invalidation. Container queries read data through the enrolled agent.
 
 See [the backend foundation guide](backend-foundation.md) for API endpoints, schema,
 transport enrollment, security boundaries, setup, testing and current limitations.
-The [prototype guide](ui-prototype.md) describes the original demo workflows.
 
 See [Docker management](docker-management.md) for the persistent operation worker,
 agent journal, reconciliation, resource ownership and live log streaming.

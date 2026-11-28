@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ResourceDetail } from '@/features/resources';
+import { LiveContainerPage } from '@/features/live';
 export const Route = createFileRoute('/containers/$containerId/')({ component: Page });
 function Page() {
 	const { containerId } = Route.useParams();
-	return <ResourceDetail kind="containers" id={containerId} tab="overview" />;
+	return <LiveContainerPage encoded={containerId} tab="overview" />;
 }

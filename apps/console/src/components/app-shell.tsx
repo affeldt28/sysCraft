@@ -14,14 +14,12 @@ import {
 	Settings,
 	Shield,
 	SlidersHorizontal,
-	Terminal,
 } from '@/components/ui/icons';
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
 import { useSecurityNotifications } from '@/features/security-notifications';
 import { authClient } from '@/lib/auth-client';
 import { getPreferences } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
-import { useMock } from '@/lib/mock/context';
 import { unwrap } from '@/lib/providers';
 import { BrandLogo } from './brand-logo';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
@@ -35,7 +33,6 @@ import {
 	BreadcrumbSeparator,
 } from './ui/breadcrumb';
 import { Button } from './ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Separator } from './ui/separator';
 import {
 	Sidebar,
@@ -50,7 +47,6 @@ const navigation = [
 	{ label: 'Overview', href: '/', icon: LayoutDashboard },
 	{ label: 'Websites & Domains', href: '/websites', icon: Globe },
 	{ label: 'Databases', href: '/databases', icon: Database },
-	{ label: 'PHP versions', href: '/php', icon: Terminal },
 	{ label: 'Backups', href: '/backups', icon: Archive },
 	{ label: 'Containers', href: '/containers', icon: Box },
 	{ label: 'Servers', href: '/servers', icon: Server },
@@ -61,49 +57,35 @@ const navigation = [
 	{ label: 'Settings', href: '/settings', icon: Settings },
 ];
 const navigationGroups = [
-	{ label: 'Hosting', items: navigation.slice(0, 5) },
-	{ label: 'Server management', items: navigation.slice(5, 9) },
-	{ label: 'Administration', items: navigation.slice(9) },
+	{ label: 'Hosting', items: navigation.slice(0, 4) },
+	{ label: 'Server management', items: navigation.slice(4, 8) },
+	{ label: 'Administration', items: navigation.slice(8) },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-	const { state, service } = useMock();
-	const { mode, user } = useRuntime();
-	const live = mode === 'live';
+	const { user } = useRuntime();
 	const preferences = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
-		enabled: live,
 		staleTime: 60000,
 	});
 	const navigate = useNavigate();
-	const instanceName = live ? preferences.data?.appName : state.settings.appName;
+	const instanceName = preferences.data?.appName;
 	const pathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? '/' });
 	const [mobile, setMobile] = useState(false);
 	const [search, setSearch] = useState(false);
 	const [query, setQuery] = useState('');
-	const [notes, setNotes] = useState(false);
-	const collapsed = state.settings.collapsed;
-	const securityNotifications = useSecurityNotifications(live);
-	const notifications = live
-		? (securityNotifications.query.data ?? []).map((note) => ({
-				...note,
-				href: '/security/servers',
-			}))
-		: state.notifications;
-	const markRead = (id?: string) => {
-		if (live) securityNotifications.read.mutate(id);
-		else service.markRead(id);
-	};
-	const unread = notifications.filter((note) => !note.read).length;
+	const [collapsed, setCollapsed] = useState(false);
+	const securityNotifications = useSecurityNotifications();
+	const unread = (securityNotifications.query.data ?? []).filter((note) => !note.read).length;
 	useEffect(() => {
 		try {
 			const stored = localStorage.getItem('syscraft-sidebar');
-			if (stored === 'collapsed') service.saveSettings({ collapsed: true });
+			if (stored === 'collapsed') setCollapsed(true);
 		} catch {
 			/* Browser storage is optional. */
 		}
-	}, [service]);
+	}, []);
 	useEffect(() => {
 		function shortcut(event: KeyboardEvent) {
 			if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
@@ -115,7 +97,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 		return () => document.removeEventListener('keydown', shortcut);
 	}, []);
 	function collapse(value: boolean) {
-		service.saveSettings({ collapsed: value });
+		setCollapsed(value);
 		try {
 			localStorage.setItem('syscraft-sidebar', value ? 'collapsed' : 'expanded');
 		} catch {
@@ -213,18 +195,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const crumbs = segments.length
 		? segments.map((segment, index) => ({
 				href: `/${segments.slice(0, index + 1).join('/')}`,
-				label:
-					service.get(segment)?.name ??
-					(segment === 'php' ? 'PHP versions' : segment.replaceAll('-', ' ')),
+				label: segment.replaceAll('-', ' '),
 			}))
 		: [{ href: '/', label: 'Overview' }];
-	const results = (live ? [] : state.resources)
-		.filter((r) =>
-			`${r.name} ${r.kind} ${Object.values(r.config).join(' ')}`
-				.toLowerCase()
-				.includes(query.toLowerCase()),
-		)
-		.slice(0, 8);
 	const sectionResults = navigation.filter((n) =>
 		n.label.toLowerCase().includes(query.toLowerCase()),
 	);
@@ -275,93 +248,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 							aria-label="Open global search"
 						>
 							<Search size={15} />
-							<span>Search anything…</span>
+							<span>Search pages…</span>
 							<kbd className="ml-3.5 rounded-[3px] border px-1 py-0.5 text-xs tracking-normal">
 								⌘ K
 							</kbd>
 						</Button>
 						<ThemeToggle />
-						{!live && (
-							<Popover open={notes} onOpenChange={setNotes}>
-								<PopoverTrigger asChild>
-									<Button
-										variant="outline"
-										size="icon"
-										aria-label={`Notifications, ${unread} unread`}
-										className="relative"
-									>
-										<Bell size={16} />
-										{unread > 0 && (
-											<span className="absolute top-1.5 right-1.5 size-1.25 rounded-full bg-chart-1" />
-										)}
-									</Button>
-								</PopoverTrigger>
-								<PopoverContent
-									aria-label="Notifications"
-									data-slot="notification-popover"
-									className="z-70 w-[min(370px,calc(100vw-24px))] rounded-lg border bg-popover text-popover-foreground shadow-soft"
-									align="end"
-									sideOffset={10}
-								>
-									<div className="flex justify-between items-center p-4 border-b">
-										<h2>Notifications</h2>
-										<button
-											className="text-xs text-muted-foreground hover:text-foreground"
-											onClick={() => markRead()}
-										>
-											Mark all read
-										</button>
-									</div>
-									{notifications.slice(0, 4).map((note) => (
-										<NavLink
-											key={note.id}
-											href={note.href}
-											onClick={() => {
-												markRead(note.id);
-												setNotes(false);
-											}}
-											className="flex items-baseline gap-3 px-[18px] py-[15px] hover:bg-muted"
-										>
-											<span
-												className={`inline-block size-1.25 shrink-0 rounded-full ${note.read ? 'bg-muted-foreground' : 'bg-chart-1'}`}
-											/>
-											<div>
-												<p className="text-sm font-medium">{note.title}</p>
-												<p className="text-xs text-muted-foreground mt-1">
-													{note.message}
-												</p>
-											</div>
-										</NavLink>
-									))}
-									{notifications.length === 0 && (
-										<Empty
-											title="You're all caught up"
-											description={
-												securityNotifications.query.isError && live
-													? 'Notifications unavailable.'
-													: 'No notifications to show.'
-											}
-										/>
-									)}
-									<NavLink
-										href="/notifications"
-										onClick={() => setNotes(false)}
-										className="block text-center p-3 text-xs border-t"
-									>
-										View all notifications
-									</NavLink>
-								</PopoverContent>
-							</Popover>
-						)}
 						<Actions
 							label="Open user menu"
 							trigger={
 								<Avatar>
 									<AvatarFallback>
-										{(live
-											? (user?.name ?? 'Administrator')
-											: state.settings.name
-										)
+										{(user?.name ?? 'Administrator')
 											.split(' ')
 											.map((n) => n[0])
 											.join('')
@@ -370,20 +268,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 								</Avatar>
 							}
 							items={[
-								...(live
-									? [
-											{
-												label: 'Sign out',
-												onClick: () => {
-													void authClient
-														.signOut()
-														.then(() =>
-															window.location.assign('/login'),
-														);
-												},
-											},
-										]
-									: []),
+								{
+									label: 'Sign out',
+									onClick: () => {
+										void authClient
+											.signOut()
+											.then(() => window.location.assign('/login'));
+									},
+								},
 								{
 									label: 'Profile settings',
 									onClick: () => {
@@ -417,14 +309,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 				open={search}
 				onOpenChange={setSearch}
 				title="Search workspace"
-				description="Find a page or resource. Keyboard shortcut: Command or Control + K."
+				description="Find a page. Keyboard shortcut: Command or Control + K."
 			>
 				<InputGroup className="w-full mb-4">
 					<Search size={17} />
 					<InputGroupInput
 						autoFocus
-						aria-label="Search all pages and resources"
-						placeholder="Search websites, servers, settings…"
+						aria-label="Search pages"
+						placeholder="Search pages…"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 					/>
@@ -437,20 +329,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<span className="ml-auto text-xs text-muted-foreground">Page</span>
 						</NavLink>
 					))}
-					{results.map((resource) => (
-						<NavLink
-							key={resource.id}
-							href={`/${resource.kind}/${resource.id}`}
-							onClick={() => setSearch(false)}
-						>
-							<Server size={16} />
-							<span>{resource.name}</span>
-							<span className="ml-auto text-xs text-muted-foreground capitalize">
-								{resource.kind}
-							</span>
-						</NavLink>
-					))}
-					{results.length === 0 && sectionResults.length === 0 && <Empty />}
+					{sectionResults.length === 0 && <Empty />}
 				</div>
 			</Modal>
 		</SidebarProvider>

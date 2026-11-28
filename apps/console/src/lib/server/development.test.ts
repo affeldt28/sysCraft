@@ -20,7 +20,7 @@ it('prepares persistent private dev secrets without external database configurat
 		expect(first.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY).not.toBe(first.env.BETTER_AUTH_SECRET);
 		expect((await stat(join(directory, 'database-encryption-key'))).mode & 0o777).toBe(0o600);
 		expect(first.env.BETTER_AUTH_SECRET).not.toBe(first.env.SYSCRAFT_AGENT_TOKEN);
-		expect(first.env.SYSCRAFT_MODE).toBe('live');
+		expect(managedDevelopment(first.env)).toBe(true);
 		expect(first.env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3014');
 		expect((await stat(join(directory, 'secrets.json'))).mode & 0o777).toBe(0o600);
 		expect(

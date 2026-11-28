@@ -18,7 +18,6 @@ const root = resolve('../..');
 const env = {
 	...process.env,
 	NODE_ENV: 'development',
-	SYSCRAFT_MODE: 'live',
 	SYSCRAFT_DEV_MANAGED: '0',
 	SYSCRAFT_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
 	SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),

@@ -1,2 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-export const Route = createFileRoute('/containers/$containerId/volumes')({ component: () => null });
+import { LiveContainerPage } from '@/features/live';
+export const Route = createFileRoute('/containers/$containerId/volumes')({ component: Page });
+function Page() {
+	const { containerId } = Route.useParams();
+	return <LiveContainerPage encoded={containerId} tab="volumes" />;
+}

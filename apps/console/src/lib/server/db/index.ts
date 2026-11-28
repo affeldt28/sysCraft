@@ -43,7 +43,7 @@ export function database() {
 	if (state.__sysCraftDatabase?.key === key) return state.__sysCraftDatabase.value;
 	if (state.__sysCraftDatabase)
 		throw new Error('Restart the server after changing database configuration');
-	if (!dev && !process.env.DATABASE_URL) throw new Error('DATABASE_URL is required in live mode');
+	if (!dev && !process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
 	const value = dev
 		? createDevelopmentDatabase(process.env.SYSCRAFT_DEV_DATABASE!)
 		: createDatabase(process.env.DATABASE_URL!);

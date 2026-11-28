@@ -1,6 +1,3 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { SettingsPage } from '@/features/settings';
-export const Route = createFileRoute('/settings/account')({ component: Page });
-function Page() {
-	return <SettingsPage tab="account" />;
-}
+import { LiveSettings } from '@/features/live';
+export const Route = createFileRoute('/settings/account')({ component: LiveSettings });

@@ -14,6 +14,7 @@ import {
 	unique,
 	uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type { inspectDns } from '../domain-dns';
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 export const user = pgTable('user', {
@@ -223,6 +224,7 @@ export const websiteDomains = pgTable('website_domains', {
 		.notNull()
 		.references(() => websites.id),
 	primary: boolean('primary').notNull().default(false),
+	dnsInspection: jsonb('dns_inspection').$type<Awaited<ReturnType<typeof inspectDns>>>(),
 });
 export const websiteComponents = pgTable('website_components', {
 	id: text('id').primaryKey(),

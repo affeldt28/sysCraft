@@ -11,8 +11,6 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      SYSCRAFT_MODE: demo
     steps:
       - uses: actions/checkout@v6
       - name: Start isolated container worker
@@ -49,7 +47,7 @@ jobs:
       - name: Verify managed database and shared WordPress lifecycles
         run: sh ops/testing/ci-worker.sh run bash ops/testing/database-instances.sh
       - name: Install browser test runtime
-        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bunx playwright install --with-deps chromium'
+        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun x playwright install --with-deps chromium'
       - name: Verify isolated administrator and monitoring workflows
         env:
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
@@ -61,8 +59,13 @@ jobs:
         run: sh ops/testing/ci-worker.sh stop
 
   hosting-browser:
+    name: Real browser acceptance (${{ matrix.workflow }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [wordpress, postgres]
     env:
       SYSCRAFT_CI_DATABASE: syscraft_hosting_e2e
       SYSCRAFT_CI_DATABASE_PASSWORD: isolated-hosting-ci-password
@@ -70,11 +73,15 @@ jobs:
       - uses: actions/checkout@v6
       - name: Start isolated container worker
         run: sh ops/testing/ci-worker.sh start
+      - name: Check canonical identity
+        run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
       - name: Install browser test runtime
-        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bunx playwright install --with-deps chromium'
-      - name: Verify real WordPress hosting through the browser
+        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun x playwright install --with-deps chromium'
+      - name: Verify the selected workflow through the browser
         env:
           SYSCRAFT_TEST_BROWSER_HOSTING: '1'
+          SYSCRAFT_TEST_HOSTING_BROWSER_ONLY: ${{ matrix.workflow == 'wordpress' && '1' || '0' }}
+          SYSCRAFT_TEST_DATABASE_BROWSER_ONLY: ${{ matrix.workflow == 'postgres' && '1' || '0' }}
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-hosting-ci-password@127.0.0.1:5432/syscraft_hosting_e2e
         run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
       - name: Remove isolated worker

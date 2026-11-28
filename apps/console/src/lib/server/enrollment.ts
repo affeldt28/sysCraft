@@ -55,7 +55,9 @@ export const registrationSchema = z
 			.trim()
 			.min(1)
 			.max(253)
-			.regex(/^[a-zA-Z0-9._-]+$/),
+			.refine(
+				(value) => /^[a-zA-Z0-9._-]+$/.test(value) || z.ipv6().safeParse(value).success,
+			),
 		endpointRef: reference,
 	})
 	.strict();

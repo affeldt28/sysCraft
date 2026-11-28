@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ResourceDetail } from '@/features/resources';
+import { DatabaseHosting } from '@/features/database-hosting';
 export const Route = createFileRoute('/databases/$databaseId/')({ component: Page });
 function Page() {
 	const { databaseId } = Route.useParams();
-	return <ResourceDetail kind="databases" id={databaseId} tab="overview" />;
+	return <DatabaseHosting databaseId={databaseId} />;
 }

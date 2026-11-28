@@ -1,10 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useState } from 'react';
-import type { DataMode } from './runtime';
 export const RuntimeContext = createContext<{
-	mode: DataMode;
 	user: { id: string; name: string; email: string } | null;
-}>({ mode: 'demo', user: null });
+}>({ user: null });
 export function useRuntime() {
 	return useContext(RuntimeContext);
 }
@@ -12,7 +10,7 @@ export function RuntimeProvider({
 	value,
 	children,
 }: {
-	value: { mode: DataMode; user: { id: string; name: string; email: string } | null };
+	value: { user: { id: string; name: string; email: string } | null };
 	children: ReactNode;
 }) {
 	const [client] = useState(

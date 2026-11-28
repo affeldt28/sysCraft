@@ -456,3 +456,6 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/git,node,rust,linux,macos,turbo,dotenv,windows,visualstudiocode,python
+
+# The console's source library is covered by the generic Python lib/ rule above.
+!/apps/console/src/lib/

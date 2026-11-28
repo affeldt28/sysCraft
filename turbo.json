@@ -57,8 +57,5 @@
 		"RUST_LOG",
 		"CARGO_HOME",
 		"RUSTUP_HOME"
-	],
-	"globalEnv": [
-		"SYSCRAFT_MODE"
 	]
 }

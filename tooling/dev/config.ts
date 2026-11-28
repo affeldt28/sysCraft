@@ -44,7 +44,6 @@ export async function prepareDevelopment(
 	const socket = resolve(outputDirectory, 'agent.sock');
 	const env = {
 		NODE_ENV: 'development',
-		SYSCRAFT_MODE: sourceEnv.SYSCRAFT_MODE === 'demo' ? 'demo' : 'live',
 		SYSCRAFT_DEV_MANAGED: '1',
 		SYSCRAFT_DEV_DATABASE: resolve(outputDirectory, 'database'),
 		BETTER_AUTH_SECRET: secrets.auth,

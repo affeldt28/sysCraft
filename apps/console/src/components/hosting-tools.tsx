@@ -1,4 +1,4 @@
-import { Activity, Archive, Globe, Settings, Shield, Terminal } from '@/components/ui/icons';
+import { Activity, Globe, Settings, Shield, Terminal } from '@/components/ui/icons';
 import { NavLink } from './shared/ui';
 
 const tools = [
@@ -22,19 +22,15 @@ const tools = [
 		icon: Settings,
 	},
 	{ label: 'Logs', description: 'Requests and diagnostics', page: 'logs', icon: Activity },
-	{ label: 'Backups', description: 'Recovery and schedules', page: 'backups', icon: Archive },
 ];
 
-export function HostingTools({ id, live = false }: { id: string; live?: boolean }) {
-	const available = tools.filter((tool) =>
-		live ? tool.page !== 'backups' : !['wordpress', 'security'].includes(tool.page),
-	);
+export function HostingTools({ id }: { id: string }) {
 	return (
 		<section
 			className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] overflow-hidden rounded-lg border bg-card md:mb-6"
 			aria-label="Website management tools"
 		>
-			{available.map((tool) => (
+			{tools.map((tool) => (
 				<NavLink
 					key={tool.page}
 					href={`/websites/${id}/${tool.page}`}

@@ -1,25 +1,11 @@
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-import { MockService } from './mock/service';
-import {
-	AgentContainerProvider,
-	containerProvider,
-	keys,
-	MockContainerProvider,
-	unwrap,
-} from './providers';
+import { keys, unwrap } from './providers';
 
-it('selects explicit providers and never substitutes demo data for a failure', async () => {
-	const mock = containerProvider('demo', 'srv-1', new MockService());
-	expect(mock).toBeInstanceOf(MockContainerProvider);
-	expect(containerProvider('live', 'srv-1')).toBeInstanceOf(AgentContainerProvider);
-	expect(() => containerProvider('demo', 'srv-1')).toThrow();
-	expect(
-		(await mock.list()).every((container) => container.labels['syscraft.demo'] === 'true'),
-	).toBe(true);
+it('surfaces infrastructure failures with their request IDs', () => {
 	expect(() =>
 		unwrap({ data: null, error: { code: 'agent_unavailable', requestId: 'request-test' } }),
-	).toThrow('agent unavailable');
+	).toThrow('agent unavailable · Request request-test');
 });
 it('caches identical query keys, isolates servers and invalidates after updates', async () => {
 	const client = new QueryClient({

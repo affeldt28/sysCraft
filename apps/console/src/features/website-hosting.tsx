@@ -14,7 +14,14 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
-import { addWebsite, getWebsite, getWebsites, mutateWebsite } from '@/lib/websites.functions';
+import {
+	addWebsite,
+	getWebsite,
+	getWebsiteRouting,
+	getWebsites,
+	inspectWebsiteDns,
+	mutateWebsite,
+} from '@/lib/websites.functions';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 import { CreateGithubWebsite } from './github';
@@ -587,6 +594,12 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			refetchInterval: 5000,
 		}),
 		cache = useQueryClient();
+	const routing = useQuery({
+		queryKey: ['website-routing', id],
+		queryFn: async () => unwrap(await getWebsiteRouting({ data: id })),
+		enabled: tab === 'domains',
+		refetchInterval: 15000,
+	});
 	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
 	const [ack, setAck] = useState(false),
 		[purgeData, setPurgeData] = useState(false),
@@ -852,7 +865,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				)}
 			{tab === 'overview' && (
 				<div className="mb-5">
-					<HostingTools id={id} live />
+					<HostingTools id={id} />
 					<WebsiteUsage
 						serverId={site.serverId}
 						containerId={observation?.container_id}
@@ -924,16 +937,29 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			) : null}
 			{tab === 'domains' && (
 				<Card title="Hostname routes">
-					{site.domains.map((domain) => (
-						<p key={domain.hostname}>
-							{domain.hostname} {domain.primary ? '· Primary' : ''} · HTTP port{' '}
-							{observation?.http_port ?? 8080}
-						</p>
-					))}
-					<p className="text-sm mt-4">
-						Point DNS at the hosting server. Development .localhost names resolve
-						locally. HTTPS, redirects and DNS automation are planned for a later phase.
+					<p className="mb-3 text-sm">
+						{observation?.http_port
+							? `Observed HTTP port ${observation.http_port}`
+							: 'HTTP port unavailable'}
 					</p>
+					{routing.error && (
+						<p role="alert">Unable to observe Traefik: {routing.error.message}</p>
+					)}
+					{site.domains.map((domain) => (
+						<DomainDns
+							key={domain.hostname}
+							siteId={id}
+							domain={domain}
+							routeStatus={
+								routing.error
+									? undefined
+									: routing.data?.find((row) => row.hostname === domain.hostname)
+											?.status
+							}
+							routingPending={routing.isPending}
+						/>
+					))}
+					<p className="mt-4 text-sm">HTTPS and redirect management are unavailable.</p>
 				</Card>
 			)}
 			{tab === 'wordpress' && (
@@ -1187,5 +1213,104 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				</div>
 			)}
 		</>
+	);
+}
+
+type WebsiteDomain = NonNullable<Awaited<ReturnType<typeof getWebsite>>['data']>['domains'][number];
+const dnsStatus = {
+	resolved: 'Resolved',
+	no_data: 'No records',
+	not_found: 'DNS name not found',
+	timeout: 'Resolver timed out',
+	unavailable: 'Resolver unavailable',
+};
+const routeLabels = {
+	enabled: 'Enabled in Traefik',
+	disabled: 'Router disabled',
+	missing: 'Hostname missing from managed router',
+	mismatched: 'Managed router configuration differs',
+	stopped: 'Traefik stopped',
+	not_installed: 'Traefik is not installed',
+	unavailable: 'Routing observation unavailable',
+};
+function DomainDns({
+	siteId,
+	domain,
+	routeStatus,
+	routingPending,
+}: {
+	siteId: string;
+	domain: WebsiteDomain;
+	routeStatus?: keyof typeof routeLabels;
+	routingPending: boolean;
+}) {
+	const client = useQueryClient();
+	const inspection = useMutation({
+		mutationFn: async () =>
+			unwrap(
+				await inspectWebsiteDns({ data: { websiteId: siteId, hostname: domain.hostname } }),
+			),
+		onSuccess: () => client.invalidateQueries({ queryKey: ['website', siteId] }),
+	});
+	const result = inspection.data ?? domain.dnsInspection;
+	return (
+		<section className="space-y-2 border-t py-3">
+			<h3 className="break-all font-medium">
+				{domain.hostname}
+				{domain.primary ? ' · Primary' : ''}
+			</h3>
+			<p className="text-sm">
+				{routingPending
+					? 'Checking local routing…'
+					: routeLabels[routeStatus ?? 'unavailable']}
+			</p>
+			<Button
+				variant="outline"
+				disabled={inspection.isPending}
+				onClick={() => inspection.mutate()}
+			>
+				{inspection.isPending ? 'Checking DNS…' : 'Inspect DNS'}
+			</Button>
+			{inspection.error && <p role="alert">{inspection.error.message}</p>}
+			{result && (
+				<div className="space-y-2 break-words text-sm">
+					<p>
+						Checked{' '}
+						<time dateTime={result.checkedAt}>
+							{new Date(result.checkedAt).toLocaleString()}
+						</time>
+					</p>
+					<dl className="grid gap-1">
+						{(['a', 'aaaa', 'cname'] as const).map((key) => (
+							<div key={key}>
+								<dt className="inline font-medium">{key.toUpperCase()} </dt>
+								<dd className="inline">
+									{result.observed[key].records.join(', ') ||
+										dnsStatus[result.observed[key].status]}
+								</dd>
+							</div>
+						))}
+					</dl>
+					<p>Expected endpoint {result.expected.endpoint}</p>
+					<p>
+						Expected addresses {result.expected.addresses.join(', ') || 'unavailable'}
+					</p>
+					{(['a', 'aaaa'] as const).map((key) => {
+						const record = result.expected[key];
+						return record && record.status !== 'resolved' ? (
+							<p key={key}>
+								Endpoint {key.toUpperCase()} lookup · {dnsStatus[record.status]}
+							</p>
+						) : null;
+					})}
+					<p>
+						Matching addresses {result.matchedAddresses.join(', ') || 'none observed'}
+					</p>
+					<p className="text-muted-foreground">
+						DNS records describe resolution. Domain ownership is unverified.
+					</p>
+				</div>
+			)}
+		</section>
 	);
 }

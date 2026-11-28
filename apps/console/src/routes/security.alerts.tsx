@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { SecurityPage } from '@/features/security';
-export const Route = createFileRoute('/security/alerts')({ component: Page });
-function Page() {
-	return <SecurityPage tab="alerts" />;
-}
+import { LiveSecurity } from '@/features/security-live';
+export const Route = createFileRoute('/security/alerts')({
+	component: () => <LiveSecurity tab="alerts" />,
+});

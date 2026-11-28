@@ -50,7 +50,7 @@ if [[ "${SYSCRAFT_TEST_BROWSER_HOSTING:-}" == "1" ]]; then
  image="${SYSCRAFT_TEST_AGENT_IMAGE:-}"
  if [[ -z "$image" ]]; then image="$(docker build --quiet "$directory/build")"; else docker image inspect "$image" >/dev/null; fi
  specs=(e2e/hosting.spec.ts e2e/databases.spec.ts)
- if [[ "${SYSCRAFT_TEST_SECURITY_BROWSER:-}" == "1" ]]; then specs=(e2e/hosting.spec.ts); fi
+ if [[ "${SYSCRAFT_TEST_SECURITY_BROWSER:-}" == "1" || "${SYSCRAFT_TEST_HOSTING_BROWSER_ONLY:-}" == "1" ]]; then specs=(e2e/hosting.spec.ts); fi
  if [[ "${SYSCRAFT_TEST_DATABASE_BROWSER_ONLY:-}" == "1" ]]; then specs=(e2e/databases.spec.ts); fi
  result=0
  SYSCRAFT_TEST_AGENT_ID_FILE="$directory/browser-agent.id" SYSCRAFT_TEST_AGENT_IMAGE="$image" SYSCRAFT_TEST_ENGINE_CONTAINER="$container" SYSCRAFT_TEST_DOCKER_SOCKET="$directory/docker.sock" bun run test:e2e "${specs[@]}" || result=$?

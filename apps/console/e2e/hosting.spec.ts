@@ -78,6 +78,22 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	});
 	await expect(page.getByRole('link', { name: 'Open website', exact: true })).toBeVisible();
 	const siteUrl = page.url();
+	await page.getByRole('link', { name: 'Domains', exact: true }).click();
+	const domainsUrl = page.url();
+	await expect(page.getByText('Enabled in Traefik', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Inspect DNS', exact: true }).click();
+	await expect(
+		page.getByText('Expected endpoint hosting-test.local', { exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByText('DNS records describe resolution. Domain ownership is unverified.'),
+	).toBeVisible();
+	await page.reload();
+	await expect(page).toHaveURL(domainsUrl);
+	await expect(
+		page.getByText('Expected endpoint hosting-test.local', { exact: true }),
+	).toBeVisible();
+	await page.goto(siteUrl);
 	if (process.env.SYSCRAFT_TEST_SECURITY_BROWSER === '1') await verifySecurityFlow(page, siteUrl);
 	await page.goto('/proxy');
 	await expect(page.getByRole('heading', { name: 'Reverse proxies', exact: true })).toBeVisible();

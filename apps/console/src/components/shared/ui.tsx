@@ -39,8 +39,6 @@ import {
 	TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { useMock } from '@/lib/mock/context';
-import { delay } from '@/lib/mock/service';
 import { cn } from '@/lib/utils';
 import { type Confirmation, Feedback } from './feedback-context';
 
@@ -339,7 +337,6 @@ export function FieldsForm({
 		setError('');
 		setSaved(false);
 		try {
-			await delay(350);
 			await onSave(values);
 			setSaved(true);
 		} catch (error) {
@@ -810,30 +807,5 @@ export function DataTable<T extends { id: string }>({
 				</div>
 			</div>
 		</div>
-	);
-}
-export function DateText({ value }: { value: string }) {
-	const { state } = useMock();
-	const date = new Date(value);
-	const locale = state.settings.language === 'Deutsch' ? 'de-DE' : 'en-GB';
-	const day =
-		state.settings.dateFormat === 'YYYY-MM-DD'
-			? date.toISOString().slice(0, 10)
-			: new Intl.DateTimeFormat(locale, {
-					timeZone: 'UTC',
-					day: '2-digit',
-					month: 'short',
-					year: 'numeric',
-				}).format(date);
-	const time = new Intl.DateTimeFormat(locale, {
-		timeZone: 'UTC',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: state.settings.timeFormat === '12 hour',
-	}).format(date);
-	return (
-		<time dateTime={value}>
-			{day} · {time}
-		</time>
 	);
 }

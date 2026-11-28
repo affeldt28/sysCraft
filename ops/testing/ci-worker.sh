@@ -30,8 +30,9 @@ case "${1:-}" in
     ;;
   run)
     shift
-    docker exec --env SYSCRAFT_MODE --env SYSCRAFT_TEST_DATABASE_URL \
+    docker exec --env SYSCRAFT_TEST_DATABASE_URL \
       --env SYSCRAFT_TEST_AGENT_PID_FILE --env SYSCRAFT_TEST_BROWSER_HOSTING \
+      --env SYSCRAFT_TEST_HOSTING_BROWSER_ONLY --env SYSCRAFT_TEST_DATABASE_BROWSER_ONLY \
       --env SYSCRAFT_RESTIC_BIN --env SYSCRAFT_TEST_MINIO_BIN \
       --env SYSCRAFT_TEST_BACKUP_TOOLS syscraft-ci-worker \
       sh -c 'set -a; . /tmp/syscraft-ci.env; set +a; exec "$@"' sh "$@"

@@ -1,4 +1,8 @@
-import { websiteCommandSchema, websiteCreateSchema } from '@syscraft/api-contract';
+import {
+	websiteCommandSchema,
+	websiteCreateSchema,
+	websiteHostnameSchema,
+} from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
@@ -28,5 +32,21 @@ export const mutateWebsite = createServerFn({ method: 'POST' })
 	.handler(({ data }) =>
 		run('website.command', async (actor) =>
 			(await import('./server/websites')).commandWebsite(data, actor),
+		),
+	);
+
+export const inspectWebsiteDns = createServerFn({ method: 'POST' })
+	.validator(z.object({ websiteId: z.uuid(), hostname: websiteHostnameSchema }).strict())
+	.handler(({ data }) =>
+		run('website.domain.inspect', async () =>
+			(await import('./server/websites')).inspectWebsiteDomain(data.websiteId, data.hostname),
+		),
+	);
+
+export const getWebsiteRouting = createServerFn({ method: 'GET' })
+	.validator(z.uuid())
+	.handler(({ data }) =>
+		run('website.routing.read', async (_, requestId) =>
+			(await import('./server/websites')).websiteRouting(data, requestId),
 		),
 	);

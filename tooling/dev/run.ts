@@ -61,57 +61,52 @@ if (kind === 'web') {
 		void shutdown();
 	});
 } else if (kind === 'agent') {
-	if (config?.env.SYSCRAFT_MODE === 'demo') {
-		process.stdout.write('Demo mode: agent is not required.\n');
-		setInterval(() => undefined, 60000);
-	} else {
-		const { request } = await import('node:http');
-		const { unlink } = await import('node:fs/promises');
-		// Remove only a stale managed socket. Refuse to disturb an active agent.
-		if (config) {
-			const active = await new Promise<boolean>((resolve) => {
-				const req = request(
-					{ socketPath: config.env.SYSCRAFT_AGENT_SOCKET, path: '/health', timeout: 500 },
-					(response) => {
-						response.resume();
-						resolve(true);
-					},
-				);
-				req.on('error', () => resolve(false));
-				req.on('timeout', () => {
-					req.destroy();
+	const { request } = await import('node:http');
+	const { unlink } = await import('node:fs/promises');
+	// Remove only a stale managed socket. Refuse to disturb an active agent.
+	if (config) {
+		const active = await new Promise<boolean>((resolve) => {
+			const req = request(
+				{ socketPath: config.env.SYSCRAFT_AGENT_SOCKET, path: '/health', timeout: 500 },
+				(response) => {
+					response.resume();
 					resolve(true);
-				});
-				req.end();
-			});
-			if (active) throw new Error('A development agent is already running');
-			await unlink(config.env.SYSCRAFT_AGENT_SOCKET).catch((error) => {
-				if (error.code !== 'ENOENT') throw error;
-			});
-		}
-		// rustup may have just been installed, before the shell has loaded its PATH.
-		const cargoBin = resolve(process.env.CARGO_HOME || resolve(homedir(), '.cargo'), 'bin');
-		if (existsSync(resolve(cargoBin, 'cargo')))
-			env.PATH = `${env.PATH ?? ''}${process.platform === 'win32' ? ';' : ':'}${cargoBin}`;
-		const start = () => launch('cargo', ['run', '-p', 'syscraft-agent', '--locked']);
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let restarting = false;
-		async function restart() {
-			if (stopping || restarting) return;
-			restarting = true;
-			stopChild();
-			if (child?.exitCode === null)
-				await new Promise<void>((resolve) => child?.once('exit', () => resolve()));
-			if (!stopping) start();
-			restarting = false;
-		}
-		start();
-		for (const path of ['apps/agent', 'apps/core', 'apps/database', 'Cargo.toml', 'Cargo.lock'])
-			watchers.push(
-				watch(resolve(root, path), { recursive: path.startsWith('apps/') }, () => {
-					clearTimeout(timer);
-					timer = setTimeout(() => void restart(), 200);
-				}),
+				},
 			);
+			req.on('error', () => resolve(false));
+			req.on('timeout', () => {
+				req.destroy();
+				resolve(true);
+			});
+			req.end();
+		});
+		if (active) throw new Error('A development agent is already running');
+		await unlink(config.env.SYSCRAFT_AGENT_SOCKET).catch((error) => {
+			if (error.code !== 'ENOENT') throw error;
+		});
 	}
+	// rustup may have just been installed, before the shell has loaded its PATH.
+	const cargoBin = resolve(process.env.CARGO_HOME || resolve(homedir(), '.cargo'), 'bin');
+	if (existsSync(resolve(cargoBin, 'cargo')))
+		env.PATH = `${env.PATH ?? ''}${process.platform === 'win32' ? ';' : ':'}${cargoBin}`;
+	const start = () => launch('cargo', ['run', '-p', 'syscraft-agent', '--locked']);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let restarting = false;
+	async function restart() {
+		if (stopping || restarting) return;
+		restarting = true;
+		stopChild();
+		if (child?.exitCode === null)
+			await new Promise<void>((resolve) => child?.once('exit', () => resolve()));
+		if (!stopping) start();
+		restarting = false;
+	}
+	start();
+	for (const path of ['apps/agent', 'apps/core', 'apps/database', 'Cargo.toml', 'Cargo.lock'])
+		watchers.push(
+			watch(resolve(root, path), { recursive: path.startsWith('apps/') }, () => {
+				clearTimeout(timer);
+				timer = setTimeout(() => void restart(), 200);
+			}),
+		);
 } else throw new Error('Expected web or agent development target');

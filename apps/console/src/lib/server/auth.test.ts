@@ -5,14 +5,11 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { hashPassword } from 'better-auth/crypto';
 import { drizzle } from 'drizzle-orm/pglite';
 import { expect, it } from 'vitest';
-import { dataMode, isAdministrator } from '../runtime';
+import { isAdministrator } from '../runtime';
 import { authOptions } from './auth';
 import * as schema from './db/schema';
 
-it('validates explicit modes, production cookies, secrets and admin authorization', () => {
-	expect(dataMode({ NODE_ENV: 'production' })).toBe('live');
-	expect(dataMode({ SYSCRAFT_MODE: 'demo' })).toBe('demo');
-	expect(() => dataMode({ SYSCRAFT_MODE: 'invalid' })).toThrow();
+it('validates production cookies, secrets and admin authorization', () => {
 	expect(isAdministrator({ user: { role: 'member' } })).toBe(false);
 	expect(isAdministrator(null)).toBe(false);
 	expect(() => authOptions({})).toThrow();

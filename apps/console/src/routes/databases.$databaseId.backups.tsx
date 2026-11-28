@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ResourceDetail } from '@/features/resources';
+import { BackupHosting } from '@/features/backup-hosting';
 export const Route = createFileRoute('/databases/$databaseId/backups')({ component: Page });
 function Page() {
 	const { databaseId } = Route.useParams();
-	return <ResourceDetail kind="databases" id={databaseId} tab="backups" />;
+	return <BackupHosting resourceId={databaseId} />;
 }

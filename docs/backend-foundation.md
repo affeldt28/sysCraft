@@ -2,13 +2,8 @@
 
 # Phase 3 — persistent, read-only infrastructure monitoring
 
-SysCraft has two explicit data modes. `SYSCRAFT_MODE=demo` preserves the click prototype
-without PostgreSQL or an agent. `SYSCRAFT_MODE=live` enables administrator login,
-persistent registration/settings/auditing, real host monitoring and Docker discovery.
-Development defaults to demo; production defaults to live. There is no fallback from
-live failures to demo data. Websites, databases, PHP installations, backups, security,
-and notifications remain clearly labeled prototypes. Their simulated operations have
-no backend implementation.
+SysCraft requires administrator authentication and persistent state. It uses enrolled
+agents for host monitoring and Docker discovery.
 
 ## Containerized local development
 
@@ -52,7 +47,7 @@ not the default deployment flow.
 1. Copy `.env.example` to `.env`. Generate **independent** database, authentication,
    and agent secrets with `openssl rand -hex 32`; do not use example/test passwords.
 2. Set `SYSCRAFT_POSTGRES_PASSWORD`, a matching `DATABASE_URL` (URL-encode its password),
-   `BETTER_AUTH_SECRET`, `SYSCRAFT_AGENT_TOKEN`, and `SYSCRAFT_MODE=live`. Keep the web
+   `BETTER_AUTH_SECRET` and `SYSCRAFT_AGENT_TOKEN`. Keep the web
    and agent socket path, identity and token consistent.
 3. With a development Docker engine running, start only the dependency:
 
@@ -253,7 +248,7 @@ are marked stale, unavailable agents/Docker are explicit, and absent measurement
 never presented as zero. System information is cached in the control plane for five minutes, with its own update timestamp; metrics refresh every 30 seconds. The agent caches host collection rather than doing it per UI refresh.
 
 The web exposes `/health` and `/ready`. Readiness checks the migrated PostgreSQL server
-table in live mode; missing database/migrations produce a safe 503. Deployment health
+table; missing database/migrations produce a safe 503. Deployment health
 checks do not imply Docker is available. Error codes cover unauthorized, forbidden,
 validation, not-found, agent/Docker unavailable, timeout and internal failure, with a
 correlation ID in response headers. Server logs record operation, result and duration.

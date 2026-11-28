@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ResourceDetail } from '@/features/resources';
+import { LiveServer } from '@/features/live';
 export const Route = createFileRoute('/servers/$serverId/')({ component: Page });
 function Page() {
 	const { serverId } = Route.useParams();
-	return <ResourceDetail kind="servers" id={serverId} tab="overview" />;
+	return <LiveServer id={serverId} tab="overview" />;
 }

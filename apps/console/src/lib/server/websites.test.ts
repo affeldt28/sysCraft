@@ -14,10 +14,24 @@ vi.mock('./operations', async (original) => ({
 	ensureWorker: vi.fn(),
 }));
 
+vi.mock('./agent', async (original) => ({
+	...(await original<typeof import('./agent')>()),
+	agentQuery: vi.fn(),
+}));
+vi.mock('./domain-dns', () => ({ inspectDns: vi.fn() }));
+
+import { agentQuery } from './agent';
 import { createDatabaseInstance } from './databases';
 import { closeDatabase, database, initializeDatabase } from './db';
 import { databaseInstances, operations, servers, user, websites } from './db/schema';
-import { createWebsite, wordpressRuntime } from './websites';
+import { inspectDns } from './domain-dns';
+import {
+	createWebsite,
+	inspectWebsiteDomain,
+	websiteDetails,
+	websiteRouting,
+	wordpressRuntime,
+} from './websites';
 
 it('validates controlled runtimes, domain names and PHP resource combinations', () => {
 	expect(websiteRuntimeSchema.safeParse(wordpressRuntime.defaultConfiguration).success).toBe(
@@ -57,6 +71,7 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 			description: '',
 			serverId: host!.id,
 			hostname: 'example.localhost',
+			developmentHostname: 'development.localhost',
 			runtime: wordpressRuntime.defaultConfiguration,
 			adminUsername: 'site-owner',
 			adminEmail: 'owner@example.test',
@@ -91,6 +106,46 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 			.set({ observedState: 'ready' })
 			.where(eq(databaseInstances.id, instanceJob.resourceId));
 		const created = await createWebsite(input, 'admin');
+		const recorded = {
+			checkedAt: new Date().toISOString(),
+			observed: {
+				a: { records: ['192.0.2.1'], status: 'resolved' as const },
+				aaaa: { records: [], status: 'no_data' as const },
+				cname: { records: [], status: 'no_data' as const },
+			},
+			expected: { endpoint: 'localhost', addresses: [], a: null, aaaa: null },
+			matchedAddresses: [],
+		};
+		await expect(inspectWebsiteDomain(created.id, 'unassigned.example')).rejects.toMatchObject({
+			code: 'not_found',
+		});
+		expect(inspectDns).not.toHaveBeenCalled();
+		vi.mocked(inspectDns).mockResolvedValueOnce(recorded);
+		expect(await inspectWebsiteDomain(created.id, input.hostname)).toEqual(recorded);
+		expect(inspectDns).toHaveBeenCalledWith(input.hostname, host!.hostname);
+		expect(
+			(await websiteDetails(created.id)).domains.find((domain) => domain.primary)
+				?.dnsInspection,
+		).toEqual(recorded);
+		vi.mocked(agentQuery).mockResolvedValueOnce({
+			status: 'running',
+			observation: 'available',
+			routers: [
+				{
+					name: `site-${created.id}@file`,
+					rule: 'Host(`example.localhost`)',
+					status: 'enabled',
+					service: `site-${created.id}`,
+					entry_points: ['web'],
+				},
+			],
+		});
+		expect(await websiteRouting(created.id, 'route-request')).toEqual(
+			expect.arrayContaining([
+				{ hostname: input.hostname, status: 'enabled' },
+				{ hostname: input.developmentHostname, status: 'missing' },
+			]),
+		);
 		expect((await createWebsite(input, 'admin')).id).toBe(created.id);
 		const jobs = await database()
 			.db.select()

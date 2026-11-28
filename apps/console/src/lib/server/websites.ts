@@ -1,6 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
 import {
+	proxyObservationSchema,
 	type WebsiteCommand,
 	type WebsiteCreate,
 	type WebsiteRuntime,
@@ -26,6 +27,7 @@ import {
 	websiteDomains,
 	websites,
 } from './db/schema';
+import { inspectDns } from './domain-dns';
 import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
@@ -150,6 +152,57 @@ export async function websiteDetails(id: string) {
 			.where(eq(websiteComponents.websiteId, id)),
 	};
 }
+export async function websiteRouting(id: string, requestId: string) {
+	const site = await website(id);
+	const host = await server(site.serverId);
+	const domains = await database()
+		.db.select({ hostname: websiteDomains.hostname })
+		.from(websiteDomains)
+		.where(eq(websiteDomains.websiteId, id));
+	const proxy = await agentQuery(
+		host.endpointRef,
+		`/api/v1/proxy/${host.id}`,
+		proxyObservationSchema,
+		requestId,
+	);
+	const routerName = `site-${id}`;
+	const router = proxy.routers?.find((candidate) => candidate.name === `${routerName}@file`);
+	const hostRules = new Set(router?.rule?.split(' || ') ?? []);
+	return domains.map(({ hostname }) => {
+		if (proxy.status !== 'running') return { hostname, status: proxy.status };
+		if (proxy.observation !== 'available') return { hostname, status: 'unavailable' as const };
+		if (!router || !hostRules.has(`Host(\`${hostname}\`)`))
+			return { hostname, status: 'missing' as const };
+		if (router.status !== 'enabled') return { hostname, status: 'disabled' as const };
+		if (router.service !== routerName || !router.entry_points?.includes('web'))
+			return { hostname, status: 'mismatched' as const };
+		return { hostname, status: 'enabled' as const };
+	});
+}
+
+export async function inspectWebsiteDomain(websiteId: string, hostname: string) {
+	const db = database().db;
+	const match = and(
+		eq(websiteDomains.websiteId, websiteId),
+		eq(websiteDomains.hostname, hostname),
+	);
+	const [registered] = await db
+		.select({ endpoint: servers.hostname })
+		.from(websiteDomains)
+		.innerJoin(websites, eq(websites.id, websiteDomains.websiteId))
+		.innerJoin(servers, eq(servers.id, websites.serverId))
+		.where(match);
+	if (!registered) throw new ControlError('not_found');
+	const inspection = await inspectDns(hostname, registered.endpoint);
+	const [updated] = await db
+		.update(websiteDomains)
+		.set({ dnsInspection: inspection })
+		.where(match)
+		.returning();
+	if (!updated) throw new ControlError('not_found');
+	return inspection;
+}
+
 export function decodeWebsiteSecrets(value: string) {
 	return unseal(value) as {
 		database_password: string;

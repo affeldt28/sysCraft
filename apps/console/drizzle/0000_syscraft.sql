@@ -427,7 +427,8 @@ CREATE TABLE "website_components" (
 CREATE TABLE "website_domains" (
 	"hostname" text PRIMARY KEY NOT NULL,
 	"website_id" text NOT NULL,
-	"primary" boolean DEFAULT false NOT NULL
+	"primary" boolean DEFAULT false NOT NULL,
+	"dns_inspection" jsonb
 );
 --> statement-breakpoint
 CREATE TABLE "websites" (

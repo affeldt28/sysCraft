@@ -2,7 +2,7 @@
 
 The live Containers area now deploys and manages containers, images, persistent volumes
 and bridge networks across enrolled servers. Existing resources remain external and
-read-only. Demo mode continues to use simulated actions.
+read-only.
 
 ## Operations and UI
 

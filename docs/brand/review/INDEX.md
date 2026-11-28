@@ -140,3 +140,11 @@ Actual isolated application states; both themes and all requested widths.
 | dark | 390 | navigation-drawer | [View](screenshots/dark-390-navigation-drawer.png) |
 | dark | 390 | search-dialog | [View](screenshots/dark-390-search-dialog.png) |
 | dark | 390 | user-menu | [View](screenshots/dark-390-user-menu.png) |
+
+
+## Authenticated route review
+
+Captured from the disposable console with PostgreSQL and administrator authentication.
+
+- [Light desktop appearance settings](screenshots/syscraft-authenticated-settings-light.png)
+- [Dark mobile navigation with keyboard focus](screenshots/syscraft-authenticated-navigation-dark.png)

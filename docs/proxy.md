@@ -31,9 +31,9 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 
 ### Remaining Phase 6 milestones
 
-- Domain/route entities, IDNA admission, multiple-domain editing and Docker application backends.
+- Domain/route entities, multiple-domain editing and Docker application backends.
 - Explicit migration of existing static configuration, ACME resolver settings and persistent certificate storage.
-- DNS A/AAAA/CNAME inspection, production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
+- Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
 - Controlled reusable middleware, canonical WordPress URL updates and domain redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
 
@@ -56,3 +56,19 @@ Phase 7 database management remains outside this work.
 - Browser acceptance passes against real Traefik 3.7.15: proxy overview/details, measured version and hostname route, plus WordPress provisioning, plugin controls, runtime recreation, lifecycle and retained-data deletion.
 - Direct proxy installation and an installed HTTP binding that differs from the development fallback are verified in the real-Docker suite.
 - Interrupted proxy mutations remain conservative: uncertain outcomes require inspection rather than replaying changes or adopting resources. Broader proxy reconciliation belongs to the reliability milestone.
+
+### Inspecting DNS
+
+Open a website’s Domains tab and select **Inspect DNS** for a configured hostname.
+SysCraft queries A, AAAA and CNAME records from the console’s DNS resolver and
+stores the timestamped result. Domain admission converts internationalized names to canonical ASCII.
+The configured server hostname or IP supplies the
+expected addresses. Internal-only server names may have no usable DNS answer.
+Resolver failures and missing records are reported by record type. A matching
+address indicates DNS resolution to the configured endpoint. The Domains tab also
+reports whether the managed Traefik HTTP router advertises each hostname. Domain
+ownership and public reachability require independent verification.
+
+DNS observations add a nullable field to the generated fresh-install baseline.
+Use a fresh database for this pre-release schema. Existing data is never reset
+automatically.

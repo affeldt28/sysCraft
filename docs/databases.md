@@ -2,7 +2,7 @@
 
 ## Current status
 
-SysCraft manages private MariaDB 11.8 and PostgreSQL 18 instances, logical databases, application accounts, engine-specific grants, credentials, resource limits and application dependencies through the existing persistent operation system. Live database pages replace the prototype in live mode; demo mode remains simulated.
+SysCraft manages private MariaDB 11.8 and PostgreSQL 18 instances, logical databases, application accounts, engine-specific grants, credentials, resource limits and application dependencies through the existing persistent operation system.
 
 Existing WordPress databases, accounts, encrypted credentials and shared MariaDB containers remain unchanged. New WordPress websites resolve a ready managed MariaDB instance on the selected server and receive their own database and account. Deploy a compatible instance first; a missing instance stops admission rather than silently creating another shared server. Phase 6's domain, middleware and ACME milestones also remain pending.
 

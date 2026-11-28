@@ -1,7 +1,5 @@
 import type { SystemMetrics } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMatches } from '@tanstack/react-router';
-import { type ReactNode } from 'react';
 import {
 	Area,
 	AreaChart,
@@ -34,22 +32,10 @@ import {
 	updatePreferences,
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
-import { containerProvider, keys, unwrap } from '@/lib/providers';
-import { BackupHosting } from './backup-hosting';
-import { DatabaseHosting } from './database-hosting';
+import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
 import { DockerLogs } from './docker-logs';
-import {
-	DeployContainer,
-	DockerInventory,
-	LifecycleControls,
-	ManagedContainerList,
-	OperationPanel,
-	useOwnership,
-} from './docker-management';
+import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
 import { GithubSettings } from './github';
-import { LiveSecurity } from './security-live';
-import { LiveSecurityNotifications } from './security-notifications';
-import { CreateHostedWebsite, HostedWebsite, HostedWebsites } from './website-hosting';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
@@ -133,80 +119,6 @@ function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
 		</div>
 	);
 }
-export function LivePages({ children }: { children: ReactNode }) {
-	const { mode } = useRuntime();
-	// Follow the same committed matches as Outlet while the next route is loading.
-	const path = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? '/' });
-	if (mode === 'demo') return children;
-	const parts = path.split('/').filter(Boolean);
-	if (parts[0] === 'notifications') return <LiveSecurityNotifications />;
-	if (parts[0] === 'security') return <LiveSecurity tab={parts[1] ?? 'overview'} />;
-	if (parts[0] === 'servers')
-		return parts[1] === 'new' ? (
-			<RegisterServer />
-		) : parts[1] ? (
-			<LiveServer id={parts[1]} tab={parts[2] ?? 'overview'} />
-		) : (
-			<LiveServers />
-		);
-	if (parts[0] === 'containers' && ['images', 'volumes', 'networks'].includes(parts[1] ?? ''))
-		return <DockerInventory kind={parts[1] as 'images' | 'volumes' | 'networks'} />;
-	if (parts[0] === 'containers')
-		return parts[1] === 'new' ? (
-			<DeployContainer />
-		) : parts[1] ? (
-			<LiveContainerPage encoded={parts[1]} tab={parts[2] ?? 'overview'} />
-		) : (
-			<ManagedContainerList />
-		);
-	if (parts[0] === 'backups')
-		return (
-			<BackupHosting
-				section={parts[1]}
-				backupId={
-					parts[1] &&
-					![
-						'storage',
-						'schedules',
-						'new',
-						'history',
-						'verification',
-						'settings',
-					].includes(parts[1])
-						? parts[1]
-						: undefined
-				}
-			/>
-		);
-	if (['websites', 'databases'].includes(parts[0] ?? '') && parts[2] === 'backups')
-		return <BackupHosting resourceId={parts[1]} />;
-	if (parts[0] === 'websites')
-		return parts[1] === 'new' ? (
-			<CreateHostedWebsite />
-		) : parts[1] ? (
-			<HostedWebsite id={parts[1]} tab={parts[2] ?? 'overview'} />
-		) : (
-			<HostedWebsites />
-		);
-	if (parts[0] === 'databases')
-		return (
-			<DatabaseHosting
-				instances={parts[1] === 'instances'}
-				instanceId={parts[1] === 'instances' && parts[2] !== 'new' ? parts[2] : undefined}
-				databaseId={parts[1] !== 'instances' && parts[1] !== 'new' ? parts[1] : undefined}
-				create={
-					parts[1] === 'new'
-						? 'database'
-						: parts[1] === 'instances' && parts[2] === 'new'
-							? 'instance'
-							: undefined
-				}
-			/>
-		);
-	if (parts[0] === 'activity') return <LiveAudit />;
-	if (parts[0] === 'settings') return <LiveSettings />;
-	return children;
-}
 export function LiveDashboard() {
 	const query = useOverview();
 	const rows = query.data?.servers ?? [];
@@ -288,7 +200,7 @@ export function LiveDashboard() {
 		</>
 	);
 }
-function LiveServers() {
+export function LiveServers() {
 	const query = useOverview();
 	return (
 		<>
@@ -335,7 +247,7 @@ function LiveServers() {
 		</>
 	);
 }
-function RegisterServer() {
+export function RegisterServer() {
 	const client = useQueryClient();
 	const query = useQuery({
 		queryKey: ['preferences'],
@@ -382,7 +294,7 @@ function RegisterServer() {
 		</>
 	);
 }
-function LiveServer({ id, tab }: { id: string; tab: string }) {
+export function LiveServer({ id, tab }: { id: string; tab: string }) {
 	const query = useQuery({
 		queryKey: keys.server(id),
 		queryFn: async () => unwrap(await getLiveServer({ data: id })),
@@ -578,9 +490,9 @@ function LiveServer({ id, tab }: { id: string; tab: string }) {
 		</>
 	);
 }
-function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
+export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 	const [serverId = '', id = ''] = encoded.split('~');
-	const provider = containerProvider('live', serverId);
+	const provider = new AgentContainerProvider(serverId);
 	const ownership = useOwnership(serverId);
 	const resourceId = ownership.data?.find(
 		(row) => row.kind === 'container' && row.dockerId === id,
@@ -774,7 +686,7 @@ function AuditTable({ events }: { events: Events }) {
 		</Card>
 	);
 }
-function LiveAudit() {
+export function LiveAudit() {
 	const query = useOverview();
 	return (
 		<>
@@ -785,7 +697,7 @@ function LiveAudit() {
 		</>
 	);
 }
-function LiveSettings() {
+export function LiveSettings() {
 	const { user } = useRuntime();
 	const client = useQueryClient();
 	const query = useQuery({
