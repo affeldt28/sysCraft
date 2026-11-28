@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useMatches, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
 	Activity,
@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	});
 	const navigate = useNavigate();
 	const instanceName = live ? preferences.data?.appName : state.settings.appName;
-	const pathname = useRouterState({ select: (s) => s.location.pathname });
+	const pathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? '/' });
 	const [mobile, setMobile] = useState(false);
 	const [search, setSearch] = useState(false);
 	const [query, setQuery] = useState('');

@@ -1,6 +1,6 @@
 import type { SystemMetrics } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouterState } from '@tanstack/react-router';
+import { useMatches } from '@tanstack/react-router';
 import { type ReactNode } from 'react';
 import {
 	Area,
@@ -135,7 +135,8 @@ function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
 }
 export function LivePages({ children }: { children: ReactNode }) {
 	const { mode } = useRuntime();
-	const path = useRouterState({ select: (state) => state.location.pathname });
+	// Follow the same committed matches as Outlet while the next route is loading.
+	const path = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? '/' });
 	if (mode === 'demo') return children;
 	const parts = path.split('/').filter(Boolean);
 	if (parts[0] === 'notifications') return <LiveSecurityNotifications />;

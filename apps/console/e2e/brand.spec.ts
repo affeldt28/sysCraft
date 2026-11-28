@@ -110,3 +110,36 @@ test('navigates from live Overview to Reverse proxy with a styled table', async 
 	await expect(table.locator('thead')).toHaveCSS('border-bottom-width', '1px');
 	expect(await page.locator('main').getAttribute('data-dashboard-flash')).toBeNull();
 });
+
+test('keeps live Security mounted until the Proxy route replaces it', async ({ page }) => {
+	await page.context().addCookies(cookies);
+	await page.goto('/security');
+	const main = page.locator('main');
+	await expect(main.getByRole('heading', { name: 'Security', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Use (light|dark) theme/ })).toBeEnabled();
+	await expect(main.getByText('Security activity', { exact: true })).toHaveCount(0);
+
+	await page.evaluate(() => {
+		const main = document.querySelector('main')!;
+		const observer = new MutationObserver(() => {
+			if (main.textContent?.includes('Security activity')) {
+				main.dataset.demoFlash = 'true';
+			}
+		});
+		observer.observe(main, { childList: true, subtree: true, characterData: true });
+	});
+	let delayedRequests = 0;
+	await page.route('**/_serverFn/**', async (route) => {
+		delayedRequests++;
+		await new Promise((resolve) => setTimeout(resolve, 350));
+		await route.continue();
+	});
+	await page
+		.getByRole('navigation', { name: 'Main navigation' })
+		.getByRole('link', { name: 'Reverse proxy' })
+		.click();
+	await expect(main.getByRole('heading', { name: 'Reverse proxies' })).toBeVisible();
+	await expect(main.getByRole('table')).toBeVisible();
+	expect(delayedRequests).toBeGreaterThan(0);
+	expect(await main.getAttribute('data-demo-flash')).toBeNull();
+});
