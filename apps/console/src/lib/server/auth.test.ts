@@ -30,10 +30,7 @@ it('authenticates a provisioned administrator, rejects signup and invalid sessio
 	const pg = new PGlite();
 	try {
 		await pg.exec(
-			await readFile(
-				new URL('../../../drizzle/0000_odd_moon_knight.sql', import.meta.url),
-				'utf8',
-			),
+			await readFile(new URL('../../../drizzle/0000_syscraft.sql', import.meta.url), 'utf8'),
 		);
 		const db = drizzle(pg, { schema });
 		await db.insert(schema.user).values({

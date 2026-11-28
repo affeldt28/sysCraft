@@ -75,6 +75,12 @@ or maintainability.
 
 Fresh installations must remain functional.
 
+During pre-release development, maintain one generated fresh-install database
+baseline from `apps/console/src/lib/server/db/schema.ts`. Run `db:generate` inside
+the development container; it replaces the baseline rather than adding upgrade
+history. Preserve constraints and test repeated initialization. Never reset
+existing databases automatically.
+
 Never delete existing user data without explicit
 authorization.
 

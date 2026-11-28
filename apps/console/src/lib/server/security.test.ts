@@ -69,7 +69,7 @@ it('rejects contradictory shared protection and request-limit settings before qu
 		true,
 	);
 });
-it('migrates existing metadata and prevents multiple installations or implicit external management', async () => {
+it('initializes security metadata and prevents multiple installations or implicit external management', async () => {
 	const pg = new PGlite();
 	try {
 		const dir = new URL('../../../drizzle/', import.meta.url);

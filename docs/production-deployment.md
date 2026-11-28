@@ -52,8 +52,10 @@ privileged Docker management access. System metrics describe the agent's contain
 namespace; this packaging does not install a host metrics process.
 
 Use `sh syscraft logs`, `sh syscraft down`, and `sh syscraft up` for normal operations.
-Rerun `sh syscraft setup` for upgrades with migrations; secrets and existing users
-are preserved. Back up `/var/lib/syscraft` securely before upgrades, including secrets
+Rerun `sh syscraft setup` for repeat setup when the schema is unchanged; secrets
+and existing users are preserved. Pre-release schema changes replace a single
+fresh-install baseline and require a deliberately selected fresh database, with
+no automatic reset or upgrade chain. Back up `/var/lib/syscraft` securely before changes, including secrets
 and database recovery material. Stopping or rebuilding containers preserves these
 bind mounts. Do not replace existing database directories with empty directories.
 

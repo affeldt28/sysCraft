@@ -51,7 +51,7 @@ await run(
 	],
 	password,
 );
-await run('bun', ['other/migrate.ts']);
+await run('bun', ['other/initialize-db.ts']);
 const pool = new Pool({ connectionString: config.app.DATABASE_URL });
 try {
 	const users = await pool.query('SELECT id FROM "user" LIMIT 1');
@@ -82,5 +82,5 @@ await writeFile(
 	{ mode: 0o600 },
 );
 process.stdout.write(
-	'Production database, migrations, administrator and private runtime configuration are ready.\nStart the web and agent services with their generated app.env and agent.env files.\n',
+	'Production schema, administrator and private runtime configuration are ready.\nStart the web and agent services with their generated app.env and agent.env files.\n',
 );

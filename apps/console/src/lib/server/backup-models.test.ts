@@ -10,7 +10,7 @@ import {
 	servers,
 } from './db/schema';
 
-it('adds backup metadata without changing existing resources and enforces repository server boundaries', async () => {
+it('initializes backup metadata and enforces repository server boundaries', async () => {
 	const pg = new PGlite();
 	try {
 		const folder = new URL('../../../drizzle/', import.meta.url);

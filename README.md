@@ -66,7 +66,7 @@ It then:
 1. Creates private configuration in `/etc/syscraft`, runtime sockets in
    `/run/syscraft` and persistent service directories under `/var/lib/syscraft`.
 2. Checks or installs Docker, downloads the source archive, and builds the images.
-3. Generates persistent secrets, starts PostgreSQL, applies migrations and creates
+3. Generates persistent secrets, starts PostgreSQL, initializes the schema and creates
    the initial administrator and local server registration.
 4. Starts the agent and console, waits for readiness, then starts Caddy for HTTPS.
 5. Installs the `syscraft` management command and records the active source release.
@@ -129,7 +129,10 @@ sudo syscraft down
 sudo syscraft up
 ```
 
-Rerun the installer to download and deploy an update, including migrations. It
+Rerun the installer to download and deploy an update. This pre-release project
+maintains one fresh-install schema baseline, without an upgrade migration chain.
+Schema-changing updates require a deliberately selected fresh database; the
+installer does not reset existing data. When the schema is unchanged, it
 reuses saved settings, secrets, database data and existing administrator accounts;
 successful repeat installations do not ask for another password. Back up
 `/var/lib/syscraft` before upgrades. Existing named volumes are not migrated automatically.
@@ -155,7 +158,7 @@ Private secrets and PGlite storage persist in `/var/lib/syscraft/console/develop
 No host Bun, Node or Rust installation is required. On the
 first visit, create your own administrator; later visits show login. Your account,
 sessions, server registration and settings survive restarts. Production still uses
-PostgreSQL and explicit migrations.
+PostgreSQL and explicit schema initialization.
 
 For the standalone UI prototype, run the internal `SYSCRAFT_MODE=demo bun run --filter web dev`
 command inside the development container.

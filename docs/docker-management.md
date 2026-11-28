@@ -54,7 +54,7 @@ synchronized. The gateway example permits POST only to the operation endpoint.
 
 ## Persistence and recovery
 
-Migration `0001_reflective_dazzler` adds `docker_resources` and
+The fresh-install schema baseline defines `docker_resources` and
 `infrastructure_operations`. Ownership stores server identity, resource/project IDs,
 actual Docker ID, name, resolved digest and deletion timestamp. Operation records store
 actor, status/progress, safe error, timestamps, idempotency key, keyed request fingerprint,

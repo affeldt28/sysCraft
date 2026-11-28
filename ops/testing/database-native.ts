@@ -164,14 +164,14 @@ try {
 	const postgresPort = await port(postgres, '5432/tcp');
 	await command(
 		'bun',
-		['other/migrate.ts'],
+		['other/initialize-db.ts'],
 		{
 			...process.env,
 			DATABASE_URL: `postgresql://postgres:${admin}@127.0.0.1:${postgresPort}/syscraft_metadata_test`,
 		},
 		resolve(root, 'apps/console'),
 	);
-	process.stdout.write('Additive metadata migrations passed against disposable PostgreSQL.\n');
+	process.stdout.write('Fresh schema initialization passed against disposable PostgreSQL.\n');
 	const output = await command(
 		'cargo',
 		[

@@ -1,4 +1,3 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import {
 	databaseCreateSchema,
@@ -103,7 +102,7 @@ it('validates engine-specific identifiers, account scopes and least-privilege pr
 		}).success,
 	).toBe(false);
 });
-it('migrates additively and enforces instance, engine, account and application boundaries', async () => {
+it('initializes the schema and enforces instance, engine, account and application boundaries', async () => {
 	const pg = new PGlite(),
 		db = drizzle(pg);
 	try {
@@ -257,18 +256,11 @@ it('migrates additively and enforces instance, engine, account and application b
 	}
 }, 20000);
 
-it('upgrades Phase 5 metadata without rewriting website credentials or domain reservations', async () => {
+it('repeated setup preserves website credentials and domain reservations', async () => {
 	const pg = new PGlite(),
-		db = drizzle(pg),
-		directory = await mkdtemp('/tmp/syscraft-db-upgrade-');
+		db = drizzle(pg);
 	try {
-		await mkdir(`${directory}/meta`);
-		const journal = JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8'));
-		journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx <= 3);
-		await writeFile(`${directory}/meta/_journal.json`, JSON.stringify(journal));
-		for (const entry of journal.entries)
-			await copyFile(`drizzle/${entry.tag}.sql`, `${directory}/${entry.tag}.sql`);
-		await migrate(db, { migrationsFolder: directory });
+		await migrate(db, { migrationsFolder: 'drizzle' });
 		const serverId = crypto.randomUUID(),
 			websiteId = crypto.randomUUID();
 		await pg.query('INSERT INTO servers(id,name,hostname,endpoint_ref) VALUES ($1,$2,$3,$4)', [
@@ -295,7 +287,7 @@ it('upgrades Phase 5 metadata without rewriting website credentials or domain re
 				'existing.localhost',
 				serverId,
 				'existing-admin',
-				'unchanged-legacy-ciphertext',
+				'sealed-secret-envelope',
 				'existing-key',
 				'existing-fingerprint',
 			],
@@ -310,10 +302,9 @@ it('upgrades Phase 5 metadata without rewriting website credentials or domain re
 			[websiteId],
 		);
 		expect(result.rows).toEqual([
-			{ encrypted_secrets: 'unchanged-legacy-ciphertext', hostname: 'existing.localhost' },
+			{ encrypted_secrets: 'sealed-secret-envelope', hostname: 'existing.localhost' },
 		]);
 	} finally {
 		await pg.close();
-		await rm(directory, { recursive: true, force: true });
 	}
 }, 20000);

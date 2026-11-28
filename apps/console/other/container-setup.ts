@@ -15,7 +15,7 @@ async function run(script: string, input?: string) {
 		);
 	});
 }
-await run('other/migrate.ts');
+await run('other/initialize-db.ts');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 try {
 	if (!(await pool.query('SELECT id FROM "user" LIMIT 1')).rowCount)

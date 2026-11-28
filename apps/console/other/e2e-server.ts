@@ -55,7 +55,7 @@ const run = (command: string, args: string[], input?: string) =>
 			code === 0 ? resolve() : reject(new Error(`Test setup command failed (${code})`)),
 		);
 	});
-await run('bun', ['other/migrate.ts']);
+await run('bun', ['other/initialize-db.ts']);
 await run('bun', ['other/setup-admin.ts'], 'isolated-e2e-password-123!');
 await run('cargo', [
 	'build',

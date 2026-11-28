@@ -37,7 +37,7 @@ it('prepares persistent private dev secrets without external database configurat
 		await rm(directory, { recursive: true, force: true });
 	}
 });
-it('migrates file-backed PGlite, provisions exactly one administrator and preserves state after reopening', async () => {
+it('initializes file-backed PGlite, provisions exactly one administrator and preserves state after reopening', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'syscraft-dev-database-'));
 	vi.stubEnv('SYSCRAFT_DEV_MANAGED', '1');
 	vi.stubEnv('SYSCRAFT_DEV_DATABASE', join(directory, 'database'));

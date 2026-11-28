@@ -59,7 +59,7 @@ not the default deployment flow.
    ```sh
    docker compose up -d postgres
    bun install
-   bun run --filter web db:migrate
+   bun run --filter web db:init
    ```
 
 4. Provision the first administrator locally. The password arrives on standard input,
@@ -95,7 +95,7 @@ Without Docker, system monitoring still works and the UI reports Docker unavaila
 On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 `SYSCRAFT_DOCKER_SOCKET` on the agent to the explicitly chosen local socket.
 
-## Persistence and migrations
+## Persistence and schema initialization
 
 `apps/console/src/lib/server/db/schema.ts` defines the PostgreSQL schema:
 
@@ -106,11 +106,21 @@ On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
 - audit events: actor ID, action, resource, result, time and explicitly selected safe metadata;
 - application settings: persistent general application preferences.
 
-`apps/console/drizzle/0000_odd_moon_knight.sql` is the initial Drizzle migration. Run
-`bun run --filter web db:generate` after schema changes, review the SQL, and run
-`bun run --filter web db:migrate` explicitly. Production application startup never migrates; only managed PGlite development initializes automatically.
-Back up PostgreSQL before applying future migrations. No infrastructure is provisioned
-by these migrations.
+`apps/console/drizzle/0000_syscraft.sql` is the single generated fresh-install
+baseline, with one matching Drizzle snapshot and journal entry. During pre-release
+development, run `bun run --filter web db:generate` inside the development container
+to replace this baseline from `schema.ts`; it does not append upgrade migrations.
+Unchanged schema generation leaves the baseline metadata untouched. Unique indexes
+are emitted before composite foreign keys so initialization works on PostgreSQL.
+
+Run `bun run --filter web db:init` inside the configured container to initialize a
+fresh database. Drizzle's single bookkeeping entry makes repeat setup safe.
+Production application startup does not change the schema; setup initializes it
+explicitly, and managed PGlite development initializes automatically. Existing
+pre-release databases using the removed history require a deliberately chosen
+fresh database/data directory after schema changes. No automatic reset, data
+conversion or upgrade compatibility layer is provided. Existing data is never
+deleted by the initializer.
 
 Snapshots are sampled when an active monitoring request succeeds, at most once per
 server per minute, with a unique constraint for concurrent requests. Seven-day retention

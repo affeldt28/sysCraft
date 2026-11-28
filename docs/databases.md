@@ -25,7 +25,7 @@ Grants apply through native SQLx DDL. MariaDB privilege patterns escape undersco
 
 ## PostgreSQL metadata
 
-Additive migrations `0004_natural_butterfly`, `0005_friendly_silhouette` and `0006_dizzy_ikaris` introduce six related tables:
+The fresh-install baseline defines six related database-management tables:
 
 | Table | Purpose |
 | --- | --- |
@@ -36,11 +36,11 @@ Additive migrations `0004_natural_butterfly`, `0005_friendly_silhouette` and `00
 | `database_associations` | Website or Docker application relationships |
 | `database_credentials` | Private authenticated-encryption envelopes, subject IDs and credential purposes |
 
-Compound foreign keys prevent cross-instance grants, engine mismatches and cross-server application associations. PostgreSQL owners must belong to the same instance. Website associations are limited to MariaDB. Unique constraints reserve logical database names and account identities within the appropriate instance. Referenced unique indexes are created before compound foreign keys in the first migration.
+Compound foreign keys prevent cross-instance grants, engine mismatches and cross-server application associations. PostgreSQL owners must belong to the same instance. Website associations are limited to MariaDB. Unique constraints reserve logical database names and account identities within the appropriate instance. Referenced unique indexes are created before compound foreign keys in the baseline.
 
 Explicit public DTO mappers omit credential envelopes and administrative/monitoring/user credential references. Database mutations use the existing signed `POST /api/v1/docker/operations` capability with the narrow `database_operation` action. Read-only `POST /api/v1/databases/probe` and `/api/v1/databases/catalog` require both agent authentication and an expiring body-bound capability. The TypeScript server action layer and mutation services require administrator access; queued jobs recheck the actor before dispatch. Credentials and control-plane transition data never appear in public operation DTOs, and transition data is stripped before dispatch to the agent.
 
-The migrations do not import, recreate or re-encrypt existing WordPress resources. The metadata-upgrade test preserves an existing website's encrypted secrets and hostname reservation.
+Schema initialization does not import or convert prior pre-release databases. Repeated setup is tested to preserve current website credentials and hostname reservations.
 
 ## Credential encryption and recovery
 
@@ -70,7 +70,7 @@ If keys are lost, restore them from the protected key backup; generating replace
 
 - Console tests cover engine-specific contracts, safe DTOs, relational boundaries, credential tampering/scope binding, key rotation, private persistent configuration and preservation of existing website metadata during upgrade.
 - Rust tests cover identifier protection/quoting, account-host restrictions, permission templates, resource-limit validation, credential generation/redaction and connection/error boundaries.
-- `CI=true bun ops/testing/database-native.ts` creates only disposable, labeled MariaDB 11.8 and PostgreSQL 18 containers with loopback-only ephemeral ports and a temporary test CA. It verifies authenticated SQLx connections, least-privilege monitoring accounts, encrypted sessions, rejected passwords, untrusted certificates and safe permission errors. It also applies all metadata migrations against its disposable PostgreSQL instance.
+- `CI=true bun ops/testing/database-native.ts` creates only disposable, labeled MariaDB 11.8 and PostgreSQL 18 containers with loopback-only ephemeral ports and a temporary test CA. It verifies authenticated SQLx connections, least-privilege monitoring accounts, encrypted sessions, rejected passwords, untrusted certificates and safe permission errors. It also applies the complete schema baseline against its disposable PostgreSQL instance.
 - The fixture runner removes its own containers/anonymous volumes and private temporary credential/certificate directory. It never accepts an existing database endpoint. The explicit native integration test is excluded from ordinary unit runs and executed separately in CI.
 
 ## Instance operations and live UI

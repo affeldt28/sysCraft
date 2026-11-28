@@ -8,12 +8,12 @@
 		"check-types": "bun run build:icons && tsr generate && tsc --noEmit",
 		"test": "vitest run",
 		"build:icons": "bun ./other/build-icons.ts",
-		"db:generate": "drizzle-kit generate",
-		"db:migrate": "bun --env-file=../../.env other/migrate.ts",
+		"db:generate": "bun other/generate-schema.ts",
 		"admin:setup": "bun --env-file=../../.env other/setup-admin.ts",
 		"test:e2e": "playwright test",
 		"dev:app": "bun run build:icons && vite --host 127.0.0.1 --port 3000 --strictPort",
-		"deploy:setup": "bun other/deploy-setup.ts"
+		"deploy:setup": "bun other/deploy-setup.ts",
+		"db:init": "bun --env-file=../../.env other/initialize-db.ts"
 	},
 	"dependencies": {
 		"@syscraft/api-contract": "workspace:*",
