@@ -7,15 +7,17 @@ services:
     init: true
     command: ["sh", "-c", "bun run dev:prepare && exec bun run dev"]
     environment:
-      SYSCRAFT_DEV_DIRECTORY: /var/lib/syscraft/console/development
       SYSCRAFT_DEV_HOST: 0.0.0.0
-      SYSCRAFT_AGENT_STATE: /var/lib/syscraft/agent/operations.json
-      SYSCRAFT_BACKUP_ROOT: /var/lib/syscraft/backups
-      SYSCRAFT_VOLUME_ROOT: /var/lib/syscraft
+      SYSCRAFT_AGENT_STATE: "${PWD}/.sysCraft/agent/operations.json"
+      SYSCRAFT_BACKUP_ROOT: "${PWD}/.sysCraft/backups"
+      SYSCRAFT_VOLUME_ROOT: "${PWD}/.sysCraft"
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - /var/lib/syscraft:/var/lib/syscraft
+      # Docker-managed bind sources need the same absolute path on both sides.
+      - "${PWD}/.sysCraft:${PWD}/.sysCraft"
+      # Keep the Unix socket path short even in a deeply nested checkout.
+      - ./.sysCraft/console:/workspace/.sysCraft/console
       - /var/run/docker.sock:/var/run/docker.sock
     develop:
       watch:

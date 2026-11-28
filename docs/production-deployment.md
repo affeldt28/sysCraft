@@ -35,7 +35,6 @@ The console receives only its application environment file, not database admin s
 | `/var/lib/syscraft/agent` | Agent operation journal and private shared Unix socket |
 | `/var/lib/syscraft/backups` | Backup repositories |
 | `/var/lib/syscraft/<managed-volume-name>` | Managed website files, databases, proxy and security data |
-| `/var/lib/syscraft/console/development` | Development PGlite database and secrets |
 
 The agent mounts `/var/lib/syscraft` at the identical container path because Docker bind
 sources refer to the host filesystem. Newly created managed Docker volumes use
@@ -44,8 +43,6 @@ API while storing their contents in the directory above. Removing a Docker volum
 record leaves its host directory intact; delete retained files separately only
 when you intend to destroy the data. Existing named volumes are **not migrated**
 automatically: back them up and migrate them before switching an existing installation.
-Development and production share the managed storage root: use separate hosts for
-those environments. Docker Desktop must allow sharing `/var/lib/syscraft`.
 
 The agent alone has the host Docker socket in production. It therefore retains
 privileged Docker management access. System metrics describe the agent's container
@@ -61,6 +58,9 @@ bind mounts. Do not replace existing database directories with empty directories
 
 Development uses `sh syscraft dev` (Compose Watch). Source is copied/synchronized
 into the container; dependencies and build caches stay inside its writable layer.
+Development runtime files live in the checkout's ignored `.sysCraft/` directory.
+Docker Desktop must allow sharing the checkout for development and
+`/var/lib/syscraft` for production.
 For checks use `sh syscraft lint`, `sh syscraft check-types`, `sh syscraft test`, or
 `sh syscraft build`. Existing direct Bun/Cargo scripts are internal container commands.
 

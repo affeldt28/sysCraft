@@ -211,8 +211,9 @@ def main(request):
         raise RuntimeError("The deployment controller must run inside a container")
     site = str(uuid.UUID(request["id"]))
     operation = str(uuid.UUID(request["operation"]))
-    site_root = Path("/var/lib/syscraft") / ("github-" + site)
-    private = Path("/var/lib/syscraft/agent/github") / site
+    storage_root = Path(os.environ.get("SYSCRAFT_VOLUME_ROOT", "/var/lib/syscraft"))
+    site_root = storage_root / ("github-" + site)
+    private = storage_root / "agent" / "github" / site
     if site_root.is_symlink() or private.is_symlink():
         raise ValueError("Deployment roots cannot be symlinks")
     site_root.mkdir(parents=True, exist_ok=True, mode=0o700)

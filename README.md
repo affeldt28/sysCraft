@@ -172,7 +172,9 @@ sh syscraft dev
 Open **http://127.0.0.1:3000** and create the first administrator. Later visits
 require sign-in. Compose Watch synchronizes source changes; Bun, Node and Rust
 stay in the container. Private PGlite state persists in
-`/var/lib/syscraft/console/development`. Production uses PostgreSQL.
+`.sysCraft/console/development` in the checkout. Development agent state, backups
+and managed Docker data also live under the ignored `.sysCraft/` directory.
+Production uses PostgreSQL.
 
 | Host command | Purpose |
 | --- | --- |

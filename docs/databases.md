@@ -46,7 +46,7 @@ Schema initialization does not import or convert prior pre-release databases. Re
 
 New database credentials reuse the existing AES-256-GCM encryption primitive with a **dedicated random key**, independently of `BETTER_AUTH_SECRET`.
 
-Development preparation creates `/var/lib/syscraft/console/development/database-encryption-key`; deployment preparation creates `/etc/syscraft/database-encryption-key`. Files are generated with mode 0600, preserved across setup runs and rejected if accessible to group/other users. Runtime configuration remains private. Production supplies the database key to the web application, not the agent environment file. Managed development uses the existing shared private development environment.
+Development preparation creates `.sysCraft/console/development/database-encryption-key` in the checkout. Deployment preparation creates `/etc/syscraft/database-encryption-key`. Files are generated with mode 0600, preserved across setup runs and rejected if accessible to group/other users. Runtime configuration remains private. Production supplies the database key to the web application, not the agent environment file. Managed development uses the existing shared private development environment.
 
 Configuration variables:
 

@@ -2,6 +2,9 @@
 # Host launcher: only Docker/Compose and shell orchestration run on the host.
 set -eu
 cd "$(dirname "$0")"
+development() {
+  PWD="$(pwd -P)" docker compose "$@"
+}
 production() { docker compose -f ops/production/compose.yaml "$@"; }
 start_runtime() {
   production run --rm --no-deps prepare </dev/null
@@ -11,7 +14,10 @@ start_runtime() {
   fi
 }
 case "${1:-}" in
-  dev) docker compose up --build --watch ;;
+  dev)
+    (umask 077 && mkdir -p .sysCraft/console)
+    development up --build --watch
+    ;;
   setup)
     production build console </dev/null
     production run --rm --no-deps prepare </dev/null
@@ -26,8 +32,13 @@ case "${1:-}" in
   check|test|build|lint|check-types|format)
     task="$1"
     shift
-    docker compose build development
-    docker compose run --rm --no-deps development bun run "$task" "$@"
+    (umask 077 && mkdir -p .sysCraft/console)
+    development build development
+    if [ "$task" = check ]; then
+      development run --rm --no-deps development bun run "$task" "$@"
+    else
+      development run --rm --no-deps development sh -c 'bun run check:identity && exec bun run "$@"' sh "$task" "$@"
+    fi
     ;;
   *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
 esac

@@ -26,7 +26,7 @@ PGlite with the same Drizzle PostgreSQL schema and migrations. Open
 require login. Public signup remains disabled.
 
 Private generated secrets and local state live under
-`/var/lib/syscraft/console/development` and survive container restarts. The local
+`.sysCraft/console/development` in the checkout and survive container restarts. The local
 agent is registered automatically. Setup is limited to managed development and
 the configured origin, and closes transactionally after the first administrator.
 Managed development isolates itself from an external `DATABASE_URL`.

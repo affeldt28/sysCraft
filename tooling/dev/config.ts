@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../database-keys';
 export const root = resolve(import.meta.dirname, '../..');
 export const directory = resolve(
-	process.env.SYSCRAFT_DEV_DIRECTORY ?? '/var/lib/syscraft/console/development',
+	process.env.SYSCRAFT_DEV_DIRECTORY ?? resolve(root, '.sysCraft/console/development'),
 );
 export const runtimeFile = resolve(directory, 'runtime.json');
 export async function prepareDevelopment(
