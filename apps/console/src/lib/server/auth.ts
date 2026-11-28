@@ -2,20 +2,22 @@ import '@tanstack/react-start/server-only';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { tanstackStartCookies } from 'better-auth/tanstack-start';
-import { database } from './db';
+import { database, managedDevelopment } from './db';
 import * as schema from './db/schema';
+import { localDevelopmentOrigins } from './request-policy';
 export function authOptions(env: Record<string, string | undefined>) {
 	const origin = new URL(env.BETTER_AUTH_URL ?? 'http://127.0.0.1:3000');
 	if (env.NODE_ENV === 'production' && origin.protocol !== 'https:')
 		throw new Error('Authentication requires HTTPS in production');
 	if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32)
 		throw new Error('BETTER_AUTH_SECRET must have at least 32 random characters');
+	const localOrigins = managedDevelopment(env) ? localDevelopmentOrigins(origin) : [];
 	return {
 		appName: 'SysCraft',
 		secret: env.BETTER_AUTH_SECRET,
 		logger: { disabled: true },
 		baseURL: origin.origin,
-		trustedOrigins: [origin.origin],
+		trustedOrigins: localOrigins.length ? localOrigins : [origin.origin],
 		emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
 		user: {
 			additionalFields: {

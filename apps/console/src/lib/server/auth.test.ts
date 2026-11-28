@@ -24,6 +24,7 @@ it('validates explicit modes, production cookies, secrets and admin authorizatio
 	expect(options.advanced.useSecureCookies).toBe(true);
 	expect(options.advanced.cookiePrefix).toBe('syscraft');
 	expect(options.appName).toBe('SysCraft');
+	expect(options.trustedOrigins).toEqual(['https://syscraft.example']);
 	expect(options.emailAndPassword.disableSignUp).toBe(true);
 });
 it('authenticates a provisioned administrator, rejects signup and invalid sessions', async () => {
@@ -48,8 +49,10 @@ it('authenticates a provisioned administrator, rejects signup and invalid sessio
 		});
 		const auth = betterAuth({
 			...authOptions({
-				BETTER_AUTH_URL: 'http://localhost:3000',
+				BETTER_AUTH_URL: 'http://127.0.0.1:3000',
 				BETTER_AUTH_SECRET: 'test-secret-'.repeat(5),
+				SYSCRAFT_DEV_MANAGED: '1',
+				SYSCRAFT_DEV_DATABASE: '/test/development',
 			}),
 			database: drizzleAdapter(db, { provider: 'pg', schema }),
 		});

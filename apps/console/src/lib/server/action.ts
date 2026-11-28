@@ -4,6 +4,7 @@ export async function run<T>(
 	fn: (actor: string, requestId: string) => Promise<T>,
 ) {
 	const { requireAdmin } = await import('./authorization');
+	const { managedDevelopment } = await import('./db');
 	const { failure, statuses } = await import('./errors');
 	const { setResponseHeader, setResponseStatus } = await import('@tanstack/react-start/server');
 	const requestId = crypto.randomUUID();
@@ -18,6 +19,7 @@ export async function run<T>(
 			!(await import('./request-policy')).sameOriginMutation(
 				request.headers,
 				process.env.BETTER_AUTH_URL ?? '',
+				managedDevelopment(),
 			)
 		) {
 			const { ControlError } = await import('./errors');

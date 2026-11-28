@@ -30,6 +30,7 @@ export default defineConfig(({ mode }) => {
 					'.yarnrc.yml',
 					'**/.git/**',
 					'**/.syscraft/**',
+					'**/.sysCraft/**',
 				],
 			},
 		},
