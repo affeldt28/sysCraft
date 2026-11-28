@@ -675,7 +675,7 @@ function LiveContainerPage({ encoded, tab }: { encoded: string; tab: string }) {
 							</p>
 						)}
 						{!data.stats && (
-							<p className="demo-note">
+							<p className="my-4 text-xs leading-relaxed text-muted-foreground">
 								Docker statistics are unavailable for this container.
 							</p>
 						)}

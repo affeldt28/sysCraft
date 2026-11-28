@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	const [following, setFollowing] = useState(false),
 		[automatic, setAutomatic] = useState(true),
@@ -69,8 +70,8 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 				</Button>
 				<label className="text-sm">
 					Tail lines
-					<input
-						className="field block"
+					<Input
+						className="block"
 						type="number"
 						min="1"
 						max="500"
@@ -82,14 +83,14 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 				</label>
 				<label className="text-sm">
 					Search
-					<input
-						className="field block"
+					<Input
+						className="block"
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
 					/>
 				</label>
 				<label>
-					<input
+					<Input
 						type="checkbox"
 						checked={automatic}
 						onChange={(e) => setAutomatic(e.target.checked)}

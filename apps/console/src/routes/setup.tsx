@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/brand-logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { FieldError, FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { authClient } from '@/lib/auth-client';
 import { setupDevelopmentAdmin } from '@/lib/setup.functions';
 export const Route = createFileRoute('/setup')({ component: Setup });
@@ -12,12 +14,12 @@ function Setup() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState('');
 	return (
-		<main className="auth-page">
-			<div className="auth-toolbar">
+		<main className="mx-auto w-full max-w-[460px] px-5 py-6 sm:px-6 sm:py-10 [&_h1]:text-2xl">
+			<div className="mb-6 flex items-center justify-between gap-4 sm:mb-10">
 				<BrandLogo presentation="auth" />
 				<ThemeToggle />
 			</div>
-			<section className="auth-panel">
+			<section className="rounded-lg border bg-card p-6">
 				<h1 className="text-2xl font-semibold">Welcome to SysCraft</h1>
 				<p className="text-muted-foreground my-4">
 					Create your local administrator to get started. Your account and settings stay
@@ -52,9 +54,9 @@ function Setup() {
 						}
 					}}
 				>
-					<div className="form-field">
+					<FieldGroup>
 						<label htmlFor="name">Name</label>
-						<input
+						<Input
 							disabled={!hydrated}
 							id="name"
 							name="name"
@@ -62,10 +64,10 @@ function Setup() {
 							maxLength={100}
 							required
 						/>
-					</div>
-					<div className="form-field">
+					</FieldGroup>
+					<FieldGroup>
 						<label htmlFor="email">Email</label>
-						<input
+						<Input
 							disabled={!hydrated}
 							id="email"
 							name="email"
@@ -73,10 +75,10 @@ function Setup() {
 							autoComplete="username"
 							required
 						/>
-					</div>
-					<div className="form-field">
+					</FieldGroup>
+					<FieldGroup>
 						<label htmlFor="password">Password</label>
-						<input
+						<Input
 							disabled={!hydrated}
 							id="password"
 							name="password"
@@ -87,12 +89,8 @@ function Setup() {
 							required
 						/>
 						<p>At least 12 characters</p>
-					</div>
-					{error && (
-						<p role="alert" className="form-error">
-							{error}
-						</p>
-					)}
+					</FieldGroup>
+					{error && <FieldError>{error}</FieldError>}
 					<Button type="submit" disabled={busy || !hydrated}>
 						{busy ? 'Creating administrator…' : 'Create administrator'}
 					</Button>

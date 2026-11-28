@@ -2,11 +2,23 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
 export function Card({ className, ...props }: ComponentProps<'section'>) {
-	return <section data-slot="card" className={cn('panel content-panel', className)} {...props} />;
+	return (
+		<section
+			data-slot="card"
+			className={cn('min-w-0 rounded-lg border bg-card', className)}
+			{...props}
+		/>
+	);
 }
 
 export function CardHeader(props: ComponentProps<'div'>) {
-	return <div data-slot="card-header" className="panel-heading" {...props} />;
+	return (
+		<div
+			data-slot="card-header"
+			className="m-0 rounded-t-lg border-b bg-card px-5 py-4"
+			{...props}
+		/>
+	);
 }
 
 export function CardTitle(props: ComponentProps<'h2'>) {
@@ -20,5 +32,5 @@ export function CardDescription(props: ComponentProps<'p'>) {
 }
 
 export function CardContent(props: ComponentProps<'div'>) {
-	return <div data-slot="card-content" className="panel-body" {...props} />;
+	return <div data-slot="card-content" className="flow-root min-w-0 p-5" {...props} />;
 }

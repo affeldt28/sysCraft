@@ -86,7 +86,7 @@ export function Proxies({ serverId }: { serverId?: string }) {
 									{selected.observation.version ?? 'Unknown'}
 								</p>
 								{selected.observation.observation === 'unavailable' && (
-									<p className="demo-note">
+									<p className="my-4 text-xs leading-relaxed text-muted-foreground">
 										Routing observation is unavailable. Older HTTP installations
 										retain their existing configuration.
 									</p>

@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Card, NavLink, PageHeader } from '@/components/shared/ui';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { FieldError, FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
 	createGithubApp,
@@ -84,14 +86,16 @@ export function GithubSettings() {
 						Create a private GitHub App in your own account. SysCraft requests read
 						access to repository contents and receives push events for deployments.
 					</p>
-					<label className="form-field">
-						<span>Organization (optional)</span>
-						<input
-							value={organization}
-							onChange={(event) => setOrganization(event.target.value)}
-							placeholder="Leave empty for a personal account"
-						/>
-					</label>
+					<FieldGroup asChild>
+						<label>
+							<span>Organization (optional)</span>
+							<Input
+								value={organization}
+								onChange={(event) => setOrganization(event.target.value)}
+								placeholder="Leave empty for a personal account"
+							/>
+						</label>
+					</FieldGroup>
 					<p className="text-sm text-muted-foreground">
 						Your SysCraft public URL must use HTTPS and be reachable by GitHub. The
 						private key is encrypted in SysCraft; no personal access token is needed.
@@ -102,9 +106,9 @@ export function GithubSettings() {
 				</div>
 			) : null}
 			{(query.error || action.error) && (
-				<p role="alert" className="form-error mt-4">
+				<FieldError className="mt-4">
 					{query.error?.message ?? action.error?.message}
-				</p>
+				</FieldError>
 			)}
 		</Card>
 	);
@@ -194,26 +198,36 @@ export function CreateGithubWebsite({
 		},
 	});
 	const field = (key: keyof typeof values, label: string, inputType = 'text') => (
-		<label className="form-field">
-			<span>{label}</span>
-			<input
-				required
-				type={inputType}
-				step={key === 'cpu' ? '0.1' : undefined}
-				min={key === 'cpu' ? 0.1 : key === 'memory' ? 256 : key === 'port' ? 1 : undefined}
-				max={
-					key === 'cpu'
-						? 16
-						: key === 'memory'
-							? 16384
-							: key === 'port'
-								? 65535
-								: undefined
-				}
-				value={values[key]}
-				onChange={(event) => setValues({ ...values, [key]: event.target.value })}
-			/>
-		</label>
+		<FieldGroup asChild>
+			<label>
+				<span>{label}</span>
+				<Input
+					required
+					type={inputType}
+					step={key === 'cpu' ? '0.1' : undefined}
+					min={
+						key === 'cpu'
+							? 0.1
+							: key === 'memory'
+								? 256
+								: key === 'port'
+									? 1
+									: undefined
+					}
+					max={
+						key === 'cpu'
+							? 16
+							: key === 'memory'
+								? 16384
+								: key === 'port'
+									? 65535
+									: undefined
+					}
+					value={values[key]}
+					onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+				/>
+			</label>
+		</FieldGroup>
 	);
 	return (
 		<>
@@ -234,7 +248,7 @@ export function CreateGithubWebsite({
 						Set up your GitHub App and install it on the account containing this
 						repository.
 					</p>
-					<NavLink href="/settings" className="button-primary mt-4">
+					<NavLink href="/settings" className={buttonVariants({ className: 'mt-4' })}>
 						Open application settings
 					</NavLink>
 				</Card>
@@ -248,66 +262,77 @@ export function CreateGithubWebsite({
 				>
 					<fieldset disabled={create.isPending} className="space-y-5">
 						<Card title="Repository and server">
-							<div className="form-grid">
+							<div className="grid gap-5 md:grid-cols-2">
 								{field('name', 'Website name')}
 								{field('hostname', 'Primary hostname')}
-								<label className="form-field">
-									<span>Server</span>
-									<SearchableSelect
-										required
-										value={values.serverId}
-										onChange={(event) =>
-											setValues({ ...values, serverId: event.target.value })
-										}
-									>
-										<option value="">Choose server</option>
-										{hosts.data?.servers.map(({ server }) => (
-											<option key={server.id} value={server.id}>
-												{server.name}
-											</option>
-										))}
-									</SearchableSelect>
-								</label>
-								<label className="form-field">
-									<span>GitHub account</span>
-									<SearchableSelect
-										required
-										value={installation ? String(installation) : ''}
-										onChange={(event) => {
-											setInstallation(Number(event.target.value));
-											setRepositoryId(0);
-										}}
-									>
-										<option value="">Choose account</option>
-										{app.data?.installations.map((item) => (
-											<option key={item.id} value={item.id}>
-												{item.account}
-											</option>
-										))}
-									</SearchableSelect>
-								</label>
-								<label className="form-field">
-									<span>Repository</span>
-									<SearchableSelect
-										required
-										value={repositoryId ? String(repositoryId) : ''}
-										onChange={(event) => {
-											const repo = repositories.data?.find(
-												(item) => item.id === Number(event.target.value),
-											);
-											setRepositoryId(Number(event.target.value));
-											if (repo) setValues({ ...values, branch: repo.branch });
-										}}
-									>
-										<option value="">Choose repository</option>
-										{repositories.data?.map((repo) => (
-											<option key={repo.id} value={repo.id}>
-												{repo.name}
-												{repo.private ? ' · Private' : ''}
-											</option>
-										))}
-									</SearchableSelect>
-								</label>
+								<FieldGroup asChild>
+									<label>
+										<span>Server</span>
+										<SearchableSelect
+											required
+											value={values.serverId}
+											onChange={(event) =>
+												setValues({
+													...values,
+													serverId: event.target.value,
+												})
+											}
+										>
+											<option value="">Choose server</option>
+											{hosts.data?.servers.map(({ server }) => (
+												<option key={server.id} value={server.id}>
+													{server.name}
+												</option>
+											))}
+										</SearchableSelect>
+									</label>
+								</FieldGroup>
+								<FieldGroup asChild>
+									<label>
+										<span>GitHub account</span>
+										<SearchableSelect
+											required
+											value={installation ? String(installation) : ''}
+											onChange={(event) => {
+												setInstallation(Number(event.target.value));
+												setRepositoryId(0);
+											}}
+										>
+											<option value="">Choose account</option>
+											{app.data?.installations.map((item) => (
+												<option key={item.id} value={item.id}>
+													{item.account}
+												</option>
+											))}
+										</SearchableSelect>
+									</label>
+								</FieldGroup>
+								<FieldGroup asChild>
+									<label>
+										<span>Repository</span>
+										<SearchableSelect
+											required
+											value={repositoryId ? String(repositoryId) : ''}
+											onChange={(event) => {
+												const repo = repositories.data?.find(
+													(item) =>
+														item.id === Number(event.target.value),
+												);
+												setRepositoryId(Number(event.target.value));
+												if (repo)
+													setValues({ ...values, branch: repo.branch });
+											}}
+										>
+											<option value="">Choose repository</option>
+											{repositories.data?.map((repo) => (
+												<option key={repo.id} value={repo.id}>
+													{repo.name}
+													{repo.private ? ' · Private' : ''}
+												</option>
+											))}
+										</SearchableSelect>
+									</label>
+								</FieldGroup>
 								{field('branch', 'Branch')}
 								{field('root', 'Project directory')}
 							</div>
@@ -319,7 +344,7 @@ export function CreateGithubWebsite({
 									: 'Compose configuration'
 							}
 						>
-							<div className="form-grid">
+							<div className="grid gap-5 md:grid-cols-2">
 								{type === 'github-static' ? (
 									<>
 										{field('build_image', 'Build image')}
@@ -344,7 +369,7 @@ export function CreateGithubWebsite({
 						</Card>
 						<Card title="Deployment">
 							<label className="flex items-center gap-2">
-								<input
+								<Input
 									type="checkbox"
 									checked={automatic}
 									onChange={(event) => setAutomatic(event.target.checked)}
@@ -360,9 +385,7 @@ export function CreateGithubWebsite({
 						{[app.error, hosts.error, repositories.error, create.error]
 							.filter(Boolean)
 							.map((error, index) => (
-								<p key={index} role="alert" className="form-error">
-									{error?.message}
-								</p>
+								<FieldError key={index}>{error?.message}</FieldError>
 							))}
 						<Button type="submit" disabled={!selected || !values.serverId}>
 							{create.isPending ? 'Queuing deployment…' : 'Deploy website'}

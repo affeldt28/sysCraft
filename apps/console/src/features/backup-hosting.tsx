@@ -574,7 +574,7 @@ export function BackupHosting({
 			</Card>
 			{detailed && (
 				<Card title="Snapshot details">
-					<dl className="key-values">
+					<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 						<div>
 							<dt>Snapshot</dt>
 							<dd className="break-all">{detailed.resticId}</dd>

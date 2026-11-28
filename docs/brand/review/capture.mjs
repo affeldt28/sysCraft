@@ -207,7 +207,7 @@ try {
 			if ([1440, 390].includes(width)) {
 				if (await page.getByRole('button', { name: /^Notifications,/ }).count()) {
 					await page.getByRole('button', { name: /^Notifications,/ }).click();
-					await page.locator('.notification-popover').waitFor();
+					await page.locator('[data-slot=notification-popover]').waitFor();
 					await inspect(page, mode, width, 'notifications');
 					await page.keyboard.press('Escape');
 				}

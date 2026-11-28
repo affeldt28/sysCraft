@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/brand-logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { FieldError, FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { authClient } from '@/lib/auth-client';
 export const Route = createFileRoute('/login')({ component: Login });
 function Login() {
@@ -11,12 +13,12 @@ function Login() {
 	useEffect(() => setHydrated(true), []);
 	const [busy, setBusy] = useState(false);
 	return (
-		<main className="auth-page">
-			<div className="auth-toolbar">
+		<main className="mx-auto w-full max-w-[460px] px-5 py-6 sm:px-6 sm:py-10 [&_h1]:text-2xl">
+			<div className="mb-6 flex items-center justify-between gap-4 sm:mb-10">
 				<BrandLogo presentation="auth" />
 				<ThemeToggle />
 			</div>
-			<section className="auth-panel">
+			<section className="rounded-lg border bg-card p-6">
 				<h1 className="text-2xl font-semibold">Sign in to SysCraft</h1>
 				<p className="text-muted-foreground my-4">Administrator access</p>
 				<form
@@ -44,9 +46,9 @@ function Login() {
 						}
 					}}
 				>
-					<div className="form-field">
+					<FieldGroup>
 						<label htmlFor="email">Email</label>
-						<input
+						<Input
 							disabled={!hydrated}
 							id="email"
 							name="email"
@@ -54,10 +56,10 @@ function Login() {
 							autoComplete="username"
 							required
 						/>
-					</div>
-					<div className="form-field">
+					</FieldGroup>
+					<FieldGroup>
 						<label htmlFor="password">Password</label>
-						<input
+						<Input
 							disabled={!hydrated}
 							id="password"
 							name="password"
@@ -65,12 +67,8 @@ function Login() {
 							autoComplete="current-password"
 							required
 						/>
-					</div>
-					{error && (
-						<p role="alert" className="form-error">
-							{error}
-						</p>
-					)}
+					</FieldGroup>
+					{error && <FieldError>{error}</FieldError>}
 					<Button type="submit" disabled={busy || !hydrated}>
 						{busy ? 'Signing in…' : 'Sign in'}
 					</Button>

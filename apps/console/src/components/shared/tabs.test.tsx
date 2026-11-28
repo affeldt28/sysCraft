@@ -49,24 +49,23 @@ it.each([
 		user = userEvent.setup();
 	const nav = await screen.findByRole('navigation', { name: 'Page sections' });
 	const overview = within(nav).getByRole('link', { name: 'Overview' });
-	expect(overview.classList.contains('active')).toBe(true);
+	expect(overview.getAttribute('aria-current')).toBe('page');
 	await user.click(within(nav).getByRole('link', { name: 'Details' }));
 	await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/${child}`));
 	await waitFor(() => {
 		const links = within(
 			screen.getByRole('navigation', { name: 'Page sections' }),
 		).getAllByRole('link');
-		expect(links.filter((link) => link.classList.contains('active'))).toHaveLength(1);
 		expect(links.filter((link) => link.getAttribute('aria-current') === 'page')).toHaveLength(
 			1,
 		);
-		expect(links[0]?.classList.contains('active')).toBe(false);
-		expect(links[1]?.classList.contains('active')).toBe(true);
+		expect(links[0]?.getAttribute('aria-current')).toBeNull();
+		expect(links[1]?.getAttribute('aria-current')).toBe('page');
 	});
 	await user.click(screen.getByRole('link', { name: 'Overview' }));
 	await waitFor(() =>
-		expect(screen.getByRole('link', { name: 'Overview' }).classList.contains('active')).toBe(
-			true,
+		expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe(
+			'page',
 		),
 	);
 });

@@ -58,6 +58,10 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
 				await expect(
 					page.getByRole('img', { name: 'sysCraft', exact: true }),
 				).toBeVisible();
+				const closeNavigation = page.getByRole('button', { name: 'Close navigation' });
+				await expect(closeNavigation).toBeFocused();
+				await expect(closeNavigation).toHaveCSS('outline-style', 'solid');
+				await expect(closeNavigation).toHaveCSS('outline-width', '2px');
 				await page.keyboard.press('Escape');
 				await expect(page.getByRole('dialog')).toHaveCount(0);
 				await expect(

@@ -16,7 +16,7 @@ export function SheetContent({
 }: ComponentProps<typeof Sheet.Content>) {
 	return (
 		<Sheet.Portal>
-			<Sheet.Overlay className="dialog-overlay" />
+			<Sheet.Overlay className="fixed inset-0 z-80 bg-overlay" />
 			<Sheet.Content
 				data-slot="sheet-content"
 				className={cn(

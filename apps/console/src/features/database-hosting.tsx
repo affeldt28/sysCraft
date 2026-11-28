@@ -17,6 +17,7 @@ import {
 	Tabs,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
 	addDatabaseInstance,
 	getDatabaseCatalog,
@@ -1183,7 +1184,7 @@ export function CustomDatabasePermissions({
 							<div className="flex flex-wrap gap-4">
 								{values.map((value: string) => (
 									<label key={value} className="flex items-center gap-2 text-sm">
-										<input
+										<Input
 											type="checkbox"
 											checked={(current as string[]).includes(value)}
 											onChange={(e) =>
@@ -1204,7 +1205,7 @@ export function CustomDatabasePermissions({
 						</fieldset>
 					) : (
 						<label key={name} className="flex items-center gap-2 capitalize">
-							<input
+							<Input
 								type="checkbox"
 								checked={Boolean(current)}
 								onChange={(e) =>

@@ -16,6 +16,7 @@ import {
 	SlidersHorizontal,
 	Terminal,
 } from '@/components/ui/icons';
+import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
 import { useSecurityNotifications } from '@/features/security-notifications';
 import { authClient } from '@/lib/auth-client';
 import { getPreferences } from '@/lib/infrastructure.functions';
@@ -34,7 +35,6 @@ import {
 	BreadcrumbSeparator,
 } from './ui/breadcrumb';
 import { Button } from './ui/button';
-import { Input } from './ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Separator } from './ui/separator';
 import {
@@ -139,7 +139,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 						<BrandLogo compact={compact} />
 					</Link>
 					{!compact && instanceName && instanceName !== 'SysCraft' && (
-						<p className="brand-context">{instanceName}</p>
+						<p className="px-2 text-xs text-muted-foreground wrap-anywhere">
+							{instanceName}
+						</p>
 					)}
 				</div>
 				<nav
@@ -191,7 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 													{!compact &&
 														item.href === '/notifications' &&
 														unread > 0 && (
-															<span className="nav-count">
+															<span className="ml-auto rounded-sm border bg-card px-1.5 text-xs">
 																{unread}
 															</span>
 														)}
@@ -228,12 +230,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 	);
 	return (
 		<SidebarProvider collapsed={collapsed}>
-			<a className="skip-link" href="#main-content">
+			<a
+				className="fixed -top-[100px] left-3 z-110 bg-card p-3 focus:top-3"
+				href="#main-content"
+			>
 				Skip to content
 			</a>
 			<Sidebar collapsed={collapsed}>{sidebar(collapsed)}</Sidebar>
 			<SidebarInset>
-				<header className="topbar">
+				<header className="flex h-15 items-center justify-between gap-3 border-b bg-card px-4 md:h-16 md:px-6 min-[68.8125rem]:px-8">
 					<div className="flex min-w-0 items-center gap-2">
 						<SidebarTrigger
 							collapsed={collapsed}
@@ -262,16 +267,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 							</BreadcrumbList>
 						</Breadcrumb>
 					</div>
-					<div className="topbar-actions">
+					<div className="flex shrink-0 items-center gap-2 md:max-[68.8125rem]:gap-1 [&>button]:shadow-none [&>button:has([data-slot=avatar])]:border-0 [&>button:has([data-slot=avatar])]:bg-transparent [&>button:has([data-slot=avatar])]:p-0">
 						<Button
 							variant="outline"
-							className="global-search"
+							className="gap-2 bg-background px-2 text-[13px] text-muted-foreground min-[68.8125rem]:mr-2 min-[68.8125rem]:px-3 max-[68.8125rem]:[&>span]:hidden max-[68.8125rem]:[&>kbd]:hidden"
 							onClick={() => setSearch(true)}
 							aria-label="Open global search"
 						>
 							<Search size={15} />
 							<span>Search anything…</span>
-							<kbd>⌘ K</kbd>
+							<kbd className="ml-3.5 rounded-[3px] border px-1 py-0.5 text-xs tracking-normal">
+								⌘ K
+							</kbd>
 						</Button>
 						<ThemeToggle />
 						{!live && (
@@ -284,12 +291,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 										className="relative"
 									>
 										<Bell size={16} />
-										{unread > 0 && <span className="notification-dot" />}
+										{unread > 0 && (
+											<span className="absolute top-1.5 right-1.5 size-1.25 rounded-full bg-chart-1" />
+										)}
 									</Button>
 								</PopoverTrigger>
 								<PopoverContent
 									aria-label="Notifications"
-									className="notification-popover"
+									data-slot="notification-popover"
+									className="z-70 w-[min(370px,calc(100vw-24px))] rounded-lg border bg-popover text-popover-foreground shadow-soft"
 									align="end"
 									sideOffset={10}
 								>
@@ -310,10 +320,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 												markRead(note.id);
 												setNotes(false);
 											}}
-											className="notification-preview"
+											className="flex items-baseline gap-3 px-[18px] py-[15px] hover:bg-muted"
 										>
 											<span
-												className={`status-dot ${note.read ? 'bg-muted-foreground' : 'bg-chart-1'}`}
+												className={`inline-block size-1.25 shrink-0 rounded-full ${note.read ? 'bg-muted-foreground' : 'bg-chart-1'}`}
 											/>
 											<div>
 												<p className="text-sm font-medium">{note.title}</p>
@@ -390,10 +400,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 						/>
 					</div>
 				</header>
-				<main id="main-content" className="main-content">
-					<div className="page-content">{children}</div>
+				<main
+					id="main-content"
+					className="mx-auto w-full max-w-[1540px] flex-1 px-4 py-6 md:px-6 md:pt-7 md:pb-10 min-[68.8125rem]:px-8"
+				>
+					<div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:gap-6 [&>*]:my-0 [&>*]:min-w-0 [&>[data-slot=button]]:justify-self-start">
+						{children}
+					</div>
 				</main>
-				<footer className="app-footer">
+				<footer className="flex flex-wrap justify-between gap-3 border-t px-4 py-3.5 text-xs text-muted-foreground md:px-6 md:py-4 min-[68.8125rem]:px-8">
 					<span>SysCraft · Your systems. Your freedom.</span>
 					<span>Infrastructure management</span>
 				</footer>
@@ -404,17 +419,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 				title="Search workspace"
 				description="Find a page or resource. Keyboard shortcut: Command or Control + K."
 			>
-				<div className="search-input w-full mb-4">
+				<InputGroup className="w-full mb-4">
 					<Search size={17} />
-					<Input
+					<InputGroupInput
 						autoFocus
 						aria-label="Search all pages and resources"
 						placeholder="Search websites, servers, settings…"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 					/>
-				</div>
-				<div className="search-results">
+				</InputGroup>
+				<div className="max-h-[350px] overflow-auto [&>a]:flex [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-md [&>a]:p-3 [&>a]:text-[13px] [&>a:hover]:bg-muted">
 					{sectionResults.map((item) => (
 						<NavLink key={item.href} href={item.href} onClick={() => setSearch(false)}>
 							<item.icon size={16} />

@@ -21,6 +21,7 @@ import {
 	useFeedback,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { FieldError } from '@/components/ui/field';
 import {
 	ArrowLeft,
 	ArrowRight,
@@ -33,6 +34,7 @@ import {
 	Plus,
 	Server,
 } from '@/components/ui/icons';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMock } from '@/lib/mock/context';
 import type { MockService } from '@/lib/mock/service';
@@ -217,7 +219,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 			value: (r) => r.name,
 			render: (r) => (
 				<NavLink href={`/${kind}/${r.id}`} className="flex items-center gap-3">
-					<span className="resource-icon">
+					<span className="flex size-[30px] items-center justify-center rounded-md border bg-card text-muted-foreground">
 						{kind === 'websites' ? (
 							<Globe size={15} />
 						) : kind === 'containers' ? (
@@ -697,7 +699,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 							<p className="text-sm text-muted-foreground mt-2">
 								{progress < 60 ? 'Validating configuration' : 'Preparing resource'}
 							</p>
-							<div className="usage-track mt-5">
+							<div className="mt-1.5 h-[3px] overflow-hidden rounded-sm bg-muted [&>div]:h-full [&>div]:rounded-sm [&>div]:bg-chart-1 mt-5">
 								<div style={{ width: `${progress}%` }} />
 							</div>
 						</div>
@@ -706,9 +708,12 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 							<p className="text-xs text-muted-foreground mb-3">
 								Step {step + 1} of {steps.length}
 							</p>
-							<div className="wizard-steps">
+							<div className="mb-7 flex gap-2">
 								{steps.map((s, i) => (
-									<span key={s} className={i <= step ? 'complete' : ''} />
+									<span
+										key={s}
+										className={`h-[3px] flex-1 rounded-sm ${i <= step ? 'bg-chart-1' : 'bg-border'}`}
+									/>
 								))}
 							</div>
 							<h2 className="text-lg mb-6">{steps[step]}</h2>
@@ -723,7 +728,10 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 										<button
 											key={type}
 											aria-pressed={values.runtime === type}
-											className={`type-option ${values.runtime === type ? 'selected' : ''}`}
+											data-state={
+												values.runtime === type ? 'selected' : undefined
+											}
+											className={`flex flex-col items-start gap-3 rounded-md border bg-card p-5 text-left text-[13px] font-medium hover:border-input data-[state=selected]:border-chart-1 data-[state=selected]:bg-chart-1/5 data-[state=selected]:outline-1 data-[state=selected]:outline-chart-1`}
 											onClick={() => setValues({ ...values, runtime: type })}
 										>
 											{
@@ -749,7 +757,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 									))}
 								</div>
 							) : (
-								<div className="form-grid">
+								<div className="grid gap-5 md:grid-cols-2">
 									{currentFields.map((field) => (
 										<Field
 											key={field.name}
@@ -797,24 +805,21 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 										)}
 										Test connection
 									</Button>
-									{connection !== 'idle' && (
-										<p
-											role={connection === 'failure' ? 'alert' : 'status'}
-											className={
-												connection === 'success'
-													? 'text-sm text-success'
-													: 'form-error'
-											}
-										>
-											{connection === 'success'
-												? 'Connection check completed. You can continue.'
-												: 'Connection check failed. Choose Success to retry or go back to change the address.'}
+									{connection === 'success' && (
+										<p role="status" className="text-sm text-success">
+											Connection check completed. You can continue.
 										</p>
+									)}
+									{connection === 'failure' && (
+										<FieldError>
+											Connection check failed. Choose Success to retry or go
+											back to change the address.
+										</FieldError>
 									)}
 								</div>
 							)}
 							{step === steps.length - 1 && (
-								<dl className="key-values">
+								<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 									{Object.entries(values)
 										.filter(
 											([key, value]) =>
@@ -849,11 +854,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 									</div>
 								</dl>
 							)}
-							{error && (
-								<p role="alert" className="form-error mt-5">
-									{error}
-								</p>
-							)}
+							{error && <FieldError className="mt-5">{error}</FieldError>}
 							{kind === 'websites' && step === 3 && (
 								<NavLink href="/php" className="text-xs underline block mt-4">
 									Manage PHP versions
@@ -943,11 +944,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 							}}
 						></FieldsForm>
 					)}
-					{!wizard && error && (
-						<p role="alert" className="form-error mt-4">
-							{error}
-						</p>
-					)}
+					{!wizard && error && <FieldError className="mt-4">{error}</FieldError>}
 				</Card>
 			</div>
 		</>
@@ -1154,7 +1151,7 @@ export function ResourceDetail({
 							detail="Recorded uptime"
 						/>
 					</div>
-					<div className="detail-grid">
+					<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[2fr_1fr]">
 						<div className="space-y-5">
 							<MetricsChart
 								title={
@@ -1173,7 +1170,7 @@ export function ResourceDetail({
 						</div>
 						<div className="space-y-5">
 							<Card title={`${labels[kind]} information`}>
-								<dl className="key-values">
+								<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 									<div>
 										<dt>Status</dt>
 										<dd>
@@ -1274,7 +1271,9 @@ export function ResourceDetail({
 							)}
 							{resource.config.environment && (
 								<Card title="Environment variables">
-									<pre className="log-output">{resource.config.environment}</pre>
+									<pre className="max-h-[420px] overflow-auto rounded-md bg-log-background p-[18px] font-mono text-[13px] leading-relaxed text-log-foreground">
+										{resource.config.environment}
+									</pre>
 								</Card>
 							)}
 						</div>
@@ -1295,8 +1294,11 @@ export function Timeline({ resourceId }: { resourceId?: string }) {
 				<Empty title="No recent events" description="Resource activity will appear here." />
 			) : (
 				events.map((event) => (
-					<div className="timeline-item" key={event.id}>
-						<span className="timeline-icon">
+					<div
+						className="relative flex gap-3 border-b py-[13px] last:border-0"
+						key={event.id}
+					>
+						<span className="flex size-[25px] shrink-0 items-center justify-center rounded-full border text-muted-foreground">
 							<Check size={12} />
 						</span>
 						<div className="flex-1 min-w-0">
@@ -1425,7 +1427,7 @@ export function LogViewer({ resource }: { resource: Resource }) {
 			description="Review application logs and filter recent entries."
 		>
 			<div className="flex gap-3 flex-wrap mb-4">
-				<input
+				<Input
 					aria-label="Search logs"
 					placeholder="Search logs…"
 					value={query}
@@ -1465,7 +1467,7 @@ export function LogViewer({ resource }: { resource: Resource }) {
 			<p className="text-xs text-muted-foreground mb-3" role="status">
 				Deterministic sample logs · not a live stream
 			</p>
-			<div className="log-output">
+			<div className="max-h-[420px] overflow-auto rounded-md bg-log-background p-[18px] font-mono text-[13px] leading-relaxed text-log-foreground">
 				{filtered.map((log) => (
 					<div key={log.id}>
 						<span className="opacity-50">{log.time} </span>
@@ -1555,9 +1557,9 @@ function DatabaseOverview({ resource }: { resource: Resource }) {
 					detail={service.serverName(resource.serverId)}
 				/>
 			</div>
-			<div className="detail-grid">
+			<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[2fr_1fr]">
 				<Card title="Database connection">
-					<dl className="key-values">
+					<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 						<div>
 							<dt>Database</dt>
 							<dd>{resource.name}</dd>

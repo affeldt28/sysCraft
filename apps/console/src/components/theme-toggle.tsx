@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun } from '@/components/ui/icons';
 import { Button } from './ui/button';
+import { NativeSelect } from './ui/native-select';
 
 type Theme = 'light' | 'dark' | 'system';
 function useTheme() {
@@ -75,7 +76,7 @@ export function ThemeToggle() {
 export function ThemeSelect() {
 	const { theme, ready, update } = useTheme();
 	return (
-		<select
+		<NativeSelect
 			disabled={!ready}
 			aria-label="Theme preference"
 			value={theme}
@@ -84,6 +85,6 @@ export function ThemeSelect() {
 			<option value="system">System</option>
 			<option value="light">Light</option>
 			<option value="dark">Dark</option>
-		</select>
+		</NativeSelect>
 	);
 }

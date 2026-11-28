@@ -132,7 +132,7 @@ export function SecurityPage({ tab = 'overview' }: { tab?: string }) {
 														{[38, 24, 12][i]} events
 													</span>
 												</div>
-												<div className="usage-track">
+												<div className="mt-1.5 h-[3px] overflow-hidden rounded-sm bg-muted [&>div]:h-full [&>div]:rounded-sm [&>div]:bg-chart-1">
 													<div style={{ width: `${[72, 46, 24][i]}%` }} />
 												</div>
 											</div>
@@ -327,7 +327,7 @@ export function ActivityPage({
 				title={current?.type ?? 'Event details'}
 				description={current?.details}
 			>
-				<dl className="key-values">
+				<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 					<div>
 						<dt>Resource</dt>
 						<dd>{current?.resource}</dd>

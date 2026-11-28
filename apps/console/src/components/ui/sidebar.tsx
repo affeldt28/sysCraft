@@ -16,7 +16,7 @@ export function SidebarProvider({
 		<div
 			data-slot="sidebar-wrapper"
 			data-state={collapsed ? 'collapsed' : 'expanded'}
-			className="app-shell flex min-h-svh w-full"
+			className="flex min-h-svh w-full"
 		>
 			{children}
 		</div>
@@ -120,7 +120,7 @@ export function SidebarMenuButton({
 			data-slot="sidebar-menu-button"
 			data-active={isActive}
 			className={cn(
-				'flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:z-10 data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground [&_svg]:shrink-0',
+				'flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:z-10 data-[active=true]:shadow-[inset_3px_0_var(--primary)] data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground [&_svg]:shrink-0',
 				className,
 			)}
 			{...props}

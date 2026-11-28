@@ -65,7 +65,7 @@ function Root() {
 				<HeadContent />
 				<script>{themeScript}</script>
 			</head>
-			<body>
+			<body className="motion-reduce:[&_*]:animate-none! motion-reduce:[&_*]:transition-none! [&_:where(a,button,input,select,textarea,[tabindex]):focus-visible]:outline-2 [&_:where(a,button,input,select,textarea,[tabindex]):focus-visible]:outline-solid [&_:where(a,button,input,select,textarea,[tabindex]):focus-visible]:outline-offset-3 [&_:where(a,button,input,select,textarea,[tabindex]):focus-visible]:outline-ring [&_:where(h1)]:font-heading [&_:where(h1)]:text-[clamp(1.5rem,2vw,2rem)] [&_:where(h1)]:leading-tight [&_:where(h1)]:font-bold [&_:where(h1)]:tracking-tight [&_:where(h2)]:font-heading [&_:where(h2)]:text-lg [&_:where(h2)]:font-semibold [&_code]:font-mono [&_code]:text-[13px] [&_pre]:font-mono [&_:is(code,pre)]:[font-variant-ligatures:none]">
 				<RuntimeProvider value={access}>
 					<MockProvider>
 						<FeedbackProvider>

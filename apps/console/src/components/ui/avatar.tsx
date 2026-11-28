@@ -6,7 +6,10 @@ export function Avatar({ className, ...props }: ComponentProps<typeof AvatarPrim
 	return (
 		<AvatarPrimitive.Root
 			data-slot="avatar"
-			className={cn('user-avatar', className)}
+			className={cn(
+				'flex size-7 items-center justify-center rounded-full border bg-muted text-xs',
+				className,
+			)}
 			{...props}
 		/>
 	);

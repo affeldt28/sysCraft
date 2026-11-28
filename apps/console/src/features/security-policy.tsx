@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview, mutateSecurity } from '@/lib/security.functions';
@@ -291,7 +292,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 								<div key={site.id} className="flex flex-wrap gap-4">
 									<span>{site.name}</span>
 									<label>
-										<input
+										<Input
 											type="checkbox"
 											checked={included.includes(site.id)}
 											onChange={(e) =>
@@ -305,7 +306,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 										Include explicitly
 									</label>
 									<label>
-										<input
+										<Input
 											type="checkbox"
 											checked={excluded.includes(site.id)}
 											onChange={(e) =>
@@ -447,14 +448,14 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 							/>
 							<label className="block">
 								Type {selected.name} to confirm
-								<input
+								<Input
 									className="mt-2 block rounded border px-3 py-2"
 									value={confirmation}
 									onChange={(e) => setConfirmation(e.target.value)}
 								/>
 							</label>
 							<label className="block">
-								<input
+								<Input
 									type="checkbox"
 									checked={acknowledge}
 									onChange={(e) => setAcknowledge(e.target.checked)}

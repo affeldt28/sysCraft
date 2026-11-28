@@ -14,7 +14,10 @@ export function DropdownMenuContent({
 		<DropdownMenuPrimitive.Portal>
 			<DropdownMenuPrimitive.Content
 				data-slot="dropdown-menu-content"
-				className={cn('menu-content', className)}
+				className={cn(
+					'z-90 min-w-[180px] rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft',
+					className,
+				)}
 				sideOffset={sideOffset}
 				{...props}
 			/>
@@ -29,7 +32,10 @@ export function DropdownMenuItem({
 	return (
 		<DropdownMenuPrimitive.Item
 			data-slot="dropdown-menu-item"
-			className={cn('menu-item', className)}
+			className={cn(
+				'flex min-h-8 cursor-pointer items-center rounded-sm px-2.5 py-2 text-xs outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50',
+				className,
+			)}
 			{...props}
 		/>
 	);

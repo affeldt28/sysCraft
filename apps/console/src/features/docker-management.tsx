@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Textarea } from '@/components/ui/textarea';
 import {
 	cancelDockerOperation,
 	getDockerInventory,
@@ -295,8 +297,8 @@ function LimitsForm({
 		>
 			<label className="text-sm">
 				CPU cores
-				<input
-					className="field block"
+				<Input
+					className="block"
 					type="number"
 					min="0.01"
 					max="256"
@@ -308,8 +310,8 @@ function LimitsForm({
 			</label>
 			<label className="text-sm">
 				Memory MiB
-				<input
-					className="field block"
+				<Input
+					className="block"
 					type="number"
 					min="6"
 					max="1048576"
@@ -411,15 +413,15 @@ export function DeployContainer() {
 		<label className="block text-sm space-y-2">
 			<span>{label}</span>
 			{multiline ? (
-				<textarea
-					className="field font-mono w-full min-h-24"
+				<Textarea
+					className="font-mono w-full min-h-24"
 					value={value}
 					placeholder={placeholder}
 					onChange={(e) => set(e.target.value)}
 				/>
 			) : (
-				<input
-					className="field w-full"
+				<Input
+					className="w-full"
 					value={value}
 					placeholder={placeholder}
 					onChange={(e) => set(e.target.value)}
@@ -517,7 +519,7 @@ export function DeployContainer() {
 									return (
 										<div key={volume.id} className="flex gap-3 items-center">
 											<label>
-												<input
+												<Input
 													type="checkbox"
 													checked={!!mount}
 													onChange={(e) =>
@@ -543,8 +545,7 @@ export function DeployContainer() {
 											</label>
 											{mount && (
 												<>
-													<input
-														className="field"
+													<Input
 														aria-label={`Mount path ${volume.name}`}
 														value={mount.destination}
 														onChange={(e) =>
@@ -562,7 +563,7 @@ export function DeployContainer() {
 														}
 													/>
 													<label>
-														<input
+														<Input
 															type="checkbox"
 															checked={mount.read_only}
 															onChange={(e) =>
@@ -597,7 +598,7 @@ export function DeployContainer() {
 								)
 								.map((net) => (
 									<label key={net.id} className="block">
-										<input
+										<Input
 											type="checkbox"
 											checked={networks.includes(net.id)}
 											onChange={(e) =>
@@ -1090,8 +1091,8 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 				>
 					<label className="text-sm">
 						{kind === 'images' ? 'Image reference' : 'Resource name'}
-						<input
-							className="field block"
+						<Input
+							className="block"
 							disabled={!ready}
 							required
 							value={name}
@@ -1101,8 +1102,8 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					{kind === 'images' && (
 						<label className="text-sm">
 							Registry credential reference (optional)
-							<input
-								className="field block"
+							<Input
+								className="block"
 								disabled={!ready}
 								value={credential}
 								onChange={(e) => setCredential(e.target.value)}

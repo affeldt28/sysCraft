@@ -9,6 +9,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { FieldError, FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
@@ -65,7 +67,7 @@ function RuntimeFields({
 				] as const
 			).map((f) => (
 				<Field key={f.key} label={f.label}>
-					<input
+					<Input
 						className={inputClass}
 						type="number"
 						step={f.key === 'cpu_cores' ? 0.1 : 1}
@@ -90,7 +92,7 @@ function RuntimeFields({
 				] as const
 			).map((f) => (
 				<Field key={f.key} label={f.label}>
-					<input
+					<Input
 						className={inputClass}
 						type="number"
 						min={f.min}
@@ -124,7 +126,7 @@ function RuntimeFields({
 				</SearchableSelect>
 			</Field>
 			<label className="text-sm">
-				<input
+				<Input
 					type="checkbox"
 					checked={value.php.opcache}
 					onChange={(e) =>
@@ -203,7 +205,10 @@ export function HostedWebsites() {
 				title="Websites & Domains"
 				description="WordPress and GitHub deployments on your connected servers."
 				children={
-					<NavLink href="/websites/new" className="button-primary">
+					<NavLink
+						href="/websites/new"
+						className="inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+					>
 						Create website
 					</NavLink>
 				}
@@ -376,7 +381,7 @@ export function CreateHostedWebsite() {
 	});
 	const text = (name: keyof typeof values, label: string, type = 'text', required = true) => (
 		<Field label={label}>
-			<input
+			<Input
 				className={inputClass}
 				type={type}
 				required={required}
@@ -646,13 +651,16 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					))}
 				</PageHeader>
 				{(query.error || command.error) && (
-					<p className="form-error" role="alert">
+					<p
+						className="rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive"
+						role="alert"
+					>
 						{query.error?.message ?? command.error?.message}
 					</p>
 				)}
-				<div className="detail-grid">
+				<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[2fr_1fr]">
 					<Card title="GitHub deployment">
-						<dl className="key-values">
+						<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 							<div>
 								<dt>Repository</dt>
 								<dd>
@@ -736,7 +744,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				<Card title="Delete website">
 					<div className="space-y-4">
 						<label className="flex items-center gap-2">
-							<input
+							<Input
 								type="checkbox"
 								checked={purgeData}
 								onChange={(event) => setPurgeData(event.target.checked)}
@@ -744,20 +752,22 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							Also delete repository files, builds and application data
 						</label>
 						<label className="flex items-center gap-2">
-							<input
+							<Input
 								type="checkbox"
 								checked={ack}
 								onChange={(event) => setAck(event.target.checked)}
 							/>
 							I understand there is no automatic recovery point
 						</label>
-						<label className="form-field">
-							<span>Type the website name to confirm</span>
-							<input
-								value={confirmation}
-								onChange={(event) => setConfirmation(event.target.value)}
-							/>
-						</label>
+						<FieldGroup asChild>
+							<label>
+								<span>Type the website name to confirm</span>
+								<Input
+									value={confirmation}
+									onChange={(event) => setConfirmation(event.target.value)}
+								/>
+							</label>
+						</FieldGroup>
 						<Button
 							variant="outline"
 							disabled={
@@ -975,7 +985,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							))}
 						</div>
 						<label className="block text-sm mt-4">
-							<input
+							<Input
 								type="checkbox"
 								checked={ack}
 								onChange={(e) => setAck(e.target.checked)}
@@ -1078,7 +1088,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							onChange={setRuntimeDraft}
 						/>
 						<label className="block mt-4 text-sm">
-							<input
+							<Input
 								type="checkbox"
 								checked={ack}
 								onChange={(e) => setAck(e.target.checked)}
@@ -1112,7 +1122,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						database are retained by default.
 					</p>
 					<label className="block mt-4">
-						<input
+						<Input
 							type="checkbox"
 							checked={purgeData}
 							onChange={(e) => setPurgeData(e.target.checked)}
@@ -1120,7 +1130,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						Permanently delete website files
 					</label>
 					<label className="block">
-						<input
+						<Input
 							type="checkbox"
 							checked={purgeDatabase}
 							disabled={Boolean(site.database)}
@@ -1140,7 +1150,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					)}
 					{(purgeData || purgeDatabase) && (
 						<label className="block">
-							<input
+							<Input
 								type="checkbox"
 								checked={ack}
 								onChange={(e) => setAck(e.target.checked)}
@@ -1149,7 +1159,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						</label>
 					)}
 					<Field label={`Type ${site.name} to remove this website`}>
-						<input
+						<Input
 							className={inputClass}
 							value={confirmation}
 							onChange={(e) => setConfirmation(e.target.value)}

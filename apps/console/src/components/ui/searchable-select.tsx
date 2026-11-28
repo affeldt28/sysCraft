@@ -107,7 +107,8 @@ export function SearchableSelect({
 						aria-describedby={invalid ? errorId : undefined}
 						disabled={disabled || !ready}
 						id={id}
-						className={`searchable-select-trigger ${className ?? ''}`}
+						data-slot="searchable-select-trigger"
+						className={`inline-flex min-h-9 max-w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-input bg-background px-[11px] py-[7px] text-left text-[13px] text-foreground aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:last-child]:shrink-0 [label.block>&]:mt-2 [label.block>&]:flex [label.block>&]:w-full ${className ?? ''}`}
 					>
 						<span>{selected?.label ?? 'Select an option'}</span>
 						<span aria-hidden="true">
@@ -123,13 +124,13 @@ export function SearchableSelect({
 						align="start"
 						sideOffset={5}
 						collisionPadding={12}
-						className="searchable-select-content"
+						className="z-100 max-h-[var(--radix-popover-content-available-height)] w-max min-w-[max(200px,var(--radix-popover-trigger-width))] max-w-[calc(100vw-24px)] overflow-hidden rounded-md border bg-background text-foreground shadow-soft"
 						onOpenAutoFocus={(event) => {
 							event.preventDefault();
 							input.current?.focus();
 						}}
 					>
-						<div className="searchable-select-search">
+						<div className="flex items-center gap-2 border-b px-2.5 py-2 [&>input]:w-full [&>input]:min-w-0 [&>input]:border-0 [&>input]:bg-transparent [&>input]:py-1 [&>input]:text-[13px] [&>input]:outline-none!">
 							<Icon name="search" size={15} />
 							<input
 								ref={input}
@@ -144,7 +145,7 @@ export function SearchableSelect({
 							ref={list}
 							role="listbox"
 							aria-label={label ? `Available ${label}` : 'Available options'}
-							className="searchable-select-options"
+							className="max-h-[260px] overflow-y-auto p-1"
 							onKeyDown={navigate}
 						>
 							{visible.map((option) => (
@@ -157,7 +158,7 @@ export function SearchableSelect({
 									aria-disabled={option.disabled || undefined}
 									disabled={option.disabled}
 									data-disabled={option.disabled ? '' : undefined}
-									className="searchable-select-option"
+									className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-4 rounded-sm p-2 text-left text-[13px] outline-none enabled:hover:bg-accent enabled:hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:-outline-offset-2! disabled:cursor-not-allowed disabled:opacity-50"
 									onClick={() => choose(option.value)}
 								>
 									<span>{option.label}</span>
@@ -171,7 +172,7 @@ export function SearchableSelect({
 									role="option"
 									aria-selected="false"
 									aria-disabled="true"
-									className="searchable-select-empty"
+									className="px-3 py-5 text-center text-[13px] text-muted-foreground"
 								>
 									<p role="status">No results found</p>
 								</div>
@@ -204,7 +205,11 @@ export function SearchableSelect({
 				</select>
 			)}
 			{invalid && (
-				<p id={errorId} role="alert" className="form-error mt-2">
+				<p
+					id={errorId}
+					role="alert"
+					className="rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive mt-2"
+				>
 					Choose an option.
 				</p>
 			)}

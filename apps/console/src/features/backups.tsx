@@ -224,7 +224,7 @@ export function BackupDetail({ id }: { id: string }) {
 				</Button>
 			</PageHeader>
 			<Card title="Backup information">
-				<dl className="key-values">
+				<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 					<div>
 						<dt>Source</dt>
 						<dd>
@@ -255,7 +255,7 @@ export function BackupDetail({ id }: { id: string }) {
 				{backup.status !== 'Completed' && (
 					<div role="status" className="mt-6">
 						<p className="text-sm">Processing {backup.status.toLowerCase()}…</p>
-						<div className="usage-track mt-3">
+						<div className="mt-1.5 h-[3px] overflow-hidden rounded-sm bg-muted [&>div]:h-full [&>div]:rounded-sm [&>div]:bg-chart-1 mt-3">
 							<div className="w-2/3 animate-pulse" />
 						</div>
 					</div>

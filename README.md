@@ -176,7 +176,9 @@ breadcrumbs, and separator live in `apps/console/src/components/ui/`. Shared
 cards, badges, fields, dialogs, dropdown menus, and tables use primitives from that directory
 through `components/shared/ui.tsx`. Use the shared components for standard
 page workflows and the primitives when composing a new interface. Both use
-the existing SysCraft tokens in `apps/console/src/styles/globals.css`.
+the existing SysCraft tokens in `apps/console/src/styles/globals.css`. Style
+components with Tailwind utilities in the component source. The global stylesheet
+contains the shared theme, local font declarations, and Tailwind base setup.
 
 ## Development
 

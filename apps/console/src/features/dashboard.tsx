@@ -82,7 +82,7 @@ export function Dashboard() {
 					<Metric key={m.label} {...m} icon={<m.icon size={16} />} />
 				))}
 			</div>
-			<div className="dashboard-columns">
+			<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
 				<div className="min-w-0">
 					<MetricsChart />
 					<div className="grid grid-cols-3 gap-3 mt-4 mb-6">
@@ -109,7 +109,7 @@ export function Dashboard() {
 								),
 							],
 						].map(([label, value]) => (
-							<div key={label} className="panel !p-4">
+							<div key={label} className="min-w-0 rounded-lg border bg-card p-5 !p-4">
 								<p className="text-xs text-muted-foreground mb-3">{label}</p>
 								<Usage value={Number(value)} />
 							</div>
@@ -125,7 +125,7 @@ export function Dashboard() {
 								className="flex items-center justify-between gap-3"
 							>
 								<div className="flex items-center gap-2">
-									<span className="resource-icon">
+									<span className="flex size-[30px] items-center justify-center rounded-md border bg-card text-muted-foreground">
 										<Server size={14} />
 									</span>
 									<div>
@@ -167,7 +167,7 @@ export function Dashboard() {
 					</div>
 				</Card>
 			</div>
-			<div className="section-heading">
+			<div className="mt-2 mb-[15px] flex items-center justify-between [&_h2]:text-2xl [&>a]:inline-flex [&>a]:items-center [&>a]:gap-1.25 [&>a]:text-xs [&>a]:text-muted-foreground">
 				<h2>Websites</h2>
 				<NavLink href="/websites">
 					View all websites
@@ -184,7 +184,7 @@ export function Dashboard() {
 						value: (r) => r.name,
 						render: (r) => (
 							<NavLink href={`/websites/${r.id}`} className="flex gap-3 items-center">
-								<span className="resource-icon">
+								<span className="flex size-[30px] items-center justify-center rounded-md border bg-card text-muted-foreground">
 									<Globe size={14} />
 								</span>
 								<span>
@@ -217,7 +217,7 @@ export function Dashboard() {
 				]}
 				empty="No websites yet. Create your first website."
 			/>
-			<div className="dashboard-columns mt-6">
+			<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] mt-6">
 				<Card title="Recent activity">
 					<Timeline />
 					<NavLink
@@ -236,7 +236,11 @@ export function Dashboard() {
 							{ label: 'Add server', href: '/servers/new', icon: Server },
 							{ label: 'Create database', href: '/databases/new', icon: Database },
 						].map((action) => (
-							<NavLink href={action.href} key={action.href} className="quick-action">
+							<NavLink
+								href={action.href}
+								key={action.href}
+								className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-[15px] text-muted-foreground hover:bg-muted hover:text-foreground [&>span]:min-w-[75px] [&>span]:flex-1 [&>span]:text-xs [&>span]:text-foreground"
+							>
 								<action.icon size={17} />
 								<span>{action.label}</span>
 								<Plus size={12} />

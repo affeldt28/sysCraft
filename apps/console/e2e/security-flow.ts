@@ -36,7 +36,7 @@ export async function verifySecurityFlow(page: Page, siteUrl: string) {
 		.click();
 	await ban.getByRole('button', { name: 'Queue ban', exact: true }).click();
 	await expect(succeeded).toHaveCount(before + 2, { timeout: 30000 });
-	const manual = page.locator('section.panel').filter({
+	const manual = page.locator('section[data-slot=card]').filter({
 		has: page.getByRole('heading', { name: 'SysCraft-created decisions', exact: true }),
 	});
 	await expect(page.getByRole('cell', { name: '192.0.2.77', exact: true })).toBeVisible();
