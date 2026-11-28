@@ -2,8 +2,18 @@ import { Activity, Archive, Globe, Settings, Shield, Terminal } from '@/componen
 import { NavLink } from './shared/ui';
 
 const tools = [
-	{ label: 'Hosting & domains', description: 'Domains and aliases', page: 'domains', icon: Globe },
-	{ label: 'WordPress', description: 'Manage your installation', page: 'wordpress', icon: Terminal },
+	{
+		label: 'Hosting & domains',
+		description: 'Domains and aliases',
+		page: 'domains',
+		icon: Globe,
+	},
+	{
+		label: 'WordPress',
+		description: 'Manage your installation',
+		page: 'wordpress',
+		icon: Terminal,
+	},
 	{ label: 'Security', description: 'Protection and access', page: 'security', icon: Shield },
 	{
 		label: 'Hosting settings',

@@ -380,7 +380,7 @@ export function NotificationsPage() {
 						render: (n) => (
 							<NavLink href={n.href} onClick={() => service.markRead(n.id)}>
 								<span className="block">{n.title}</span>
-								<span className="text-[10px] text-muted-foreground font-normal block mt-1 max-w-sm whitespace-normal">
+								<span className="text-xs text-muted-foreground font-normal block mt-1 max-w-sm whitespace-normal">
 									{n.message}
 								</span>
 							</NavLink>

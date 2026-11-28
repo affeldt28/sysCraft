@@ -209,7 +209,7 @@ export function SecurityControls() {
 					/>
 				</Card>
 			</div>
-			<Card title="Ferrix-created decisions">
+			<Card title="SysCraft-created decisions">
 				<DataTable
 					columns={[
 						{ key: 'server', label: 'Server', value: (r) => r.server },
@@ -225,7 +225,7 @@ export function SecurityControls() {
 					)}
 					actions={(r) => [
 						{
-							label: 'Remove Ferrix decision',
+							label: 'Remove SysCraft decision',
 							onClick: () =>
 								submit({
 									idempotencyKey: crypto.randomUUID(),

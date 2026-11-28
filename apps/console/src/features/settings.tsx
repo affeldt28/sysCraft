@@ -8,7 +8,7 @@ import {
 	Tabs,
 	useFeedback,
 } from '@/components/shared/ui';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { ThemeSelect } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Plus } from '@/components/ui/icons';
 import { useMock } from '@/lib/mock/context';
@@ -170,7 +170,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								key: 'value',
 								label: 'Invalid placeholder',
 								value: (t) => t.value,
-								render: (t) => <code className="text-[10px]">{t.value}</code>,
+								render: (t) => <code className="text-xs">{t.value}</code>,
 							},
 							{ key: 'scope', label: 'Scope', value: (t) => t.scope },
 						]}
@@ -253,10 +253,10 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 								<div>
 									<h3 className="text-sm">Theme</h3>
 									<p className="text-xs text-muted-foreground mt-1">
-										Switch between light and dark. Saved on this device.
+										Choose light, dark or system. Saved on this device.
 									</p>
 								</div>
-								<ThemeToggle />
+								<ThemeSelect />
 							</div>
 							<FieldsForm
 								title="Navigation"

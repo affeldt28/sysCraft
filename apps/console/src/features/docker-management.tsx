@@ -201,7 +201,7 @@ export function LifecycleControls({
 	const mutation = useDockerAction(serverId, owned?.id);
 	const [confirm, setConfirm] = useState<DockerAction | null>(null);
 	return (
-		<Card title={owned ? 'Ferrix-managed container' : 'External container · read only'}>
+		<Card title={owned ? 'SysCraft-managed container' : 'External container · read only'}>
 			{ownership.error && (
 				<p role="alert">Unable to verify ownership. Changes are disabled.</p>
 			)}
@@ -240,7 +240,7 @@ export function LifecycleControls({
 				</>
 			) : (
 				<p className="text-sm text-muted-foreground">
-					Only containers created by Ferrix can be changed. Existing resources are never
+					Only containers created by SysCraft can be changed. Existing resources are never
 					automatically adopted.
 				</p>
 			)}
@@ -412,7 +412,7 @@ export function DeployContainer() {
 			<span>{label}</span>
 			{multiline ? (
 				<textarea
-					className="field w-full min-h-24"
+					className="field font-mono w-full min-h-24"
 					value={value}
 					placeholder={placeholder}
 					onChange={(e) => set(e.target.value)}
@@ -431,7 +431,7 @@ export function DeployContainer() {
 		<>
 			<PageHeader
 				title="Deploy container"
-				description="Create a Ferrix-managed container on a registered server."
+				description="Create a SysCraft-managed container on a registered server."
 			/>
 			<Card>
 				<ol className="flex flex-wrap gap-4 text-sm mb-6">
@@ -612,7 +612,7 @@ export function DeployContainer() {
 									</label>
 								))}
 							<p className="text-sm text-muted-foreground">
-								Only verified Ferrix-managed volumes and networks are offered.
+								Only verified SysCraft-managed volumes and networks are offered.
 								Create them from the storage sections first. Host filesystem mounts
 								are disabled.
 							</p>
@@ -807,7 +807,7 @@ export function ManagedContainerList() {
 					id: `${host.server.id}~${c.id}`,
 					server: host.server.name,
 					serverId: host.server.id,
-					ownership: owned ? 'Ferrix-managed' : 'External',
+					ownership: owned ? 'SysCraft-managed' : 'External',
 					resourceId: owned?.id,
 				};
 			}),
@@ -830,7 +830,7 @@ export function ManagedContainerList() {
 		<>
 			<PageHeader
 				title="Containers"
-				description="Manage verified Ferrix resources across your servers."
+				description="Manage verified SysCraft resources across your servers."
 			>
 				<Button asChild>
 					<NavLink href="/containers/new">Deploy container</NavLink>
@@ -920,7 +920,7 @@ export function ManagedContainerList() {
 							value={ownershipFilter}
 							onChange={(e) => setOwnershipFilter(e.target.value)}
 						>
-							{['all', 'Ferrix-managed', 'External'].map((v) => (
+							{['all', 'SysCraft-managed', 'External'].map((v) => (
 								<option key={v} value={v}>
 									{v === 'all' ? 'All ownership' : v}
 								</option>
@@ -945,7 +945,7 @@ export function ManagedContainerList() {
 					<div role="dialog" aria-modal="true" aria-label="Confirm lifecycle operation">
 						<h3>Confirm {confirmation.action.replaceAll('_', ' ')}</h3>
 						<p>
-							{confirmation.rows.length} Ferrix-managed resource(s). External
+							{confirmation.rows.length} SysCraft-managed resource(s). External
 							resources are excluded. Stop containers before deletion. Volumes are
 							preserved.
 						</p>
@@ -1035,14 +1035,14 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 			return {
 				...item,
 				resourceId: owned?.id,
-				ownership: owned ? 'Ferrix-managed' : 'External',
+				ownership: owned ? 'SysCraft-managed' : 'External',
 			};
 		}) ?? [];
 	return (
 		<>
 			<PageHeader
 				title={kind[0]!.toUpperCase() + kind.slice(1)}
-				description="Inspect Docker resources. Only unused Ferrix-managed resources can be deleted."
+				description="Inspect Docker resources. Only unused SysCraft-managed resources can be deleted."
 			/>
 			<DockerSections active={`/containers/${kind}`} />
 			<label className="block text-sm mb-5">
@@ -1137,7 +1137,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 						render: (r) => (
 							<button
 								type="button"
-								className="text-primary"
+								className="text-accent-text"
 								onClick={() => setExpanded(expanded === r.id ? null : r.id)}
 							>
 								{r.name}
@@ -1206,7 +1206,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					<div role="dialog" aria-modal="true" aria-label="Confirm resource deletion">
 						<h3>Delete {confirmation.name}?</h3>
 						<p className="my-3">
-							This permanently removes this unused Ferrix-managed resource.
+							This permanently removes this unused SysCraft-managed resource.
 							{kind === 'volumes' ? ' All data in the volume will be lost.' : ''} The
 							agent rechecks ownership and usage before deleting.
 						</p>

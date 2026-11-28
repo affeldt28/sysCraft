@@ -409,7 +409,7 @@ export function LiveSecurity({ tab = 'overview' }: { tab?: string }) {
 					<p className="mt-4 text-sm text-muted-foreground">
 						Latest 500 captured detections. Retained for 30 days with a maximum of
 						10,000 events per server. Capture currently occurs during security
-						synchronization; gaps while Ferrix is offline are possible. These are
+						synchronization; gaps while SysCraft is offline are possible. These are
 						detections, not measured HTTP blocks.
 					</p>
 				</Card>

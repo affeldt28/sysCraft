@@ -6,6 +6,7 @@ import {
 	Area,
 	AreaChart,
 	CartesianGrid,
+	Legend,
 	ResponsiveContainer,
 	Tooltip,
 	XAxis,
@@ -22,6 +23,7 @@ import {
 	PageHeader,
 	Tabs,
 } from '@/components/shared/ui';
+import { ThemeSelect } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
 import {
@@ -481,19 +483,56 @@ function LiveServer({ id, tab }: { id: string; tab: string }) {
 														}))}
 												>
 													<CartesianGrid stroke="var(--border)" />
-													<XAxis dataKey="time" />
-													<YAxis domain={[0, 100]} />
-													<Tooltip />
+													<XAxis
+														dataKey="time"
+														tick={{ fill: 'var(--muted-foreground)' }}
+													/>
+													<YAxis
+														domain={[0, 100]}
+														tick={{ fill: 'var(--muted-foreground)' }}
+													/>
+													<Tooltip
+														itemStyle={{ color: 'var(--foreground)' }}
+														labelStyle={{ color: 'var(--foreground)' }}
+														contentStyle={{
+															background: 'var(--card)',
+															color: 'var(--foreground)',
+															border: '1px solid var(--border)',
+															borderRadius: 'var(--radius)',
+														}}
+													/>
+													<Legend
+														formatter={(value) => (
+															<span
+																style={{
+																	color: 'var(--foreground)',
+																}}
+															>
+																{value}
+															</span>
+														)}
+													/>
 													{['cpu', 'memory', 'disk'].map((key, index) => (
 														<Area
 															key={key}
 															dataKey={key}
-															fill="transparent"
-															stroke={
-																['#2563eb', '#10b981', '#f59e0b'][
+															name={
+																['CPU %', 'Memory %', 'Disk %'][
 																	index
 																]
 															}
+															fill="transparent"
+															stroke={
+																[
+																	'var(--chart-1)',
+																	'var(--chart-2)',
+																	'var(--chart-3)',
+																][index]
+															}
+															strokeDasharray={
+																['0', '6 3', '2 3'][index]
+															}
+															isAnimationActive={false}
 															connectNulls={false}
 														/>
 													))}
@@ -769,7 +808,7 @@ function LiveSettings() {
 						onSave={async (values) => {
 							unwrap(
 								await updatePreferences({
-									data: { appName: values.appName ?? 'Ferrix' },
+									data: { appName: values.appName ?? 'SysCraft' },
 								}),
 							);
 							await client.invalidateQueries({ queryKey: ['preferences'] });
@@ -777,6 +816,17 @@ function LiveSettings() {
 					/>
 				</Card>
 			)}
+			<Card title="Appearance">
+				<div className="flex flex-wrap items-center justify-between gap-4">
+					<div>
+						<h3 className="text-sm font-medium">Theme</h3>
+						<p className="text-sm text-muted-foreground mt-1">
+							Choose light, dark or system. Saved on this device.
+						</p>
+					</div>
+					<ThemeSelect />
+				</div>
+			</Card>
 			<Card title="Administrator">
 				<p>
 					{user?.name} · {user?.email}

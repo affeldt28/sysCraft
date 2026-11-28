@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Dialog, Popover } from 'radix-ui';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
 	Activity,
 	Archive,
@@ -29,6 +29,7 @@ import { getPreferences } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { useMock } from '@/lib/mock/context';
 import { unwrap } from '@/lib/providers';
+import { BrandLogo } from './brand-logo';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
 import { ThemeToggle } from './theme-toggle';
 import { Button } from './ui/button';
@@ -48,6 +49,7 @@ const navigation = [
 	{ label: 'Settings', href: '/settings', icon: Settings },
 ];
 export function AppShell({ children }: { children: ReactNode }) {
+	const navigationTrigger = useRef<HTMLButtonElement>(null);
 	const { state, service } = useMock();
 	const { mode, user } = useRuntime();
 	const live = mode === 'live';
@@ -58,6 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 		staleTime: 60000,
 	});
 	const navigate = useNavigate();
+	const instanceName = live ? preferences.data?.appName : state.settings.appName;
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 	const [mobile, setMobile] = useState(false);
 	const [search, setSearch] = useState(false);
@@ -106,26 +109,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 		return (
 			<>
 				<NavLink href="/" onClick={() => setMobile(false)} className="brand">
-					<span className="brand-mark">
-						<Terminal size={19} strokeWidth={2.2} />
-					</span>
-					{!compact && (
-						<>
-							<span>
-								{live
-									? (preferences.data?.appName ?? 'Ferrix')
-									: state.settings.appName}
-							</span>
-							<span className="brand-version">0.1</span>
-						</>
-					)}
+					<BrandLogo compact={compact} />
 				</NavLink>
+				{!compact && instanceName && !['Ferrix', 'SysCraft'].includes(instanceName) && (
+					<p className="brand-context">{instanceName}</p>
+				)}
 				<div className="workspace-switcher">
 					{compact ? (
 						<Server size={17} />
 					) : (
 						<>
-							<span className="workspace-avatar">F</span>
+							<span className="workspace-avatar">S</span>
 							<div>
 								<p>Hosting control panel</p>
 								<span>Administrator view</span>
@@ -209,10 +203,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 			<Dialog.Root open={mobile} onOpenChange={setMobile}>
 				<Dialog.Portal>
 					<Dialog.Overlay className="dialog-overlay" />
-					<Dialog.Content className="mobile-sidebar">
+					<Dialog.Content
+						className="mobile-sidebar"
+						onCloseAutoFocus={(event) => {
+							event.preventDefault();
+							navigationTrigger.current?.focus();
+						}}
+					>
 						<Dialog.Title className="sr-only">Navigation</Dialog.Title>
 						<Dialog.Description className="sr-only">
-							Choose a Ferrix section.
+							Choose a SysCraft section.
 						</Dialog.Description>
 						<Dialog.Close className="dialog-close" aria-label="Close navigation">
 							<X size={18} />
@@ -229,6 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							size="icon"
 							className="md:hidden"
 							aria-label="Open navigation"
+							ref={navigationTrigger}
 							onClick={() => setMobile(true)}
 						>
 							<Menu size={17} />
@@ -286,6 +287,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 								</Popover.Trigger>
 								<Popover.Portal>
 									<Popover.Content
+										aria-label="Notifications"
 										className="notification-popover"
 										align="end"
 										sideOffset={10}
@@ -389,7 +391,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					<div className="page-content">{children}</div>
 				</main>
 				<footer className="app-footer">
-					<span>Ferrix · Control without complexity</span>
+					<span>SysCraft · Your systems. Your freedom.</span>
 					<span>Infrastructure management</span>
 				</footer>
 			</div>

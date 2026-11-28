@@ -37,13 +37,13 @@ export async function verifySecurityFlow(page: Page, siteUrl: string) {
 	await ban.getByRole('button', { name: 'Queue ban', exact: true }).click();
 	await expect(succeeded).toHaveCount(before + 2, { timeout: 30000 });
 	const manual = page.locator('section.panel').filter({
-		has: page.getByRole('heading', { name: 'Ferrix-created decisions', exact: true }),
+		has: page.getByRole('heading', { name: 'SysCraft-created decisions', exact: true }),
 	});
 	await expect(page.getByRole('cell', { name: '192.0.2.77', exact: true })).toBeVisible();
 	await manual
 		.getByRole('button', { name: 'Actions for Hosting test host', exact: true })
 		.click();
-	await page.getByRole('menuitem', { name: 'Remove Ferrix decision', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Remove SysCraft decision', exact: true }).click();
 	await expect(succeeded).toHaveCount(before + 3, { timeout: 30000 });
 	await expect(page.getByRole('cell', { name: '192.0.2.77', exact: true })).toHaveCount(0);
 	await page.goto(`${siteUrl}/security`);
@@ -60,7 +60,7 @@ export async function verifySecurityFlow(page: Page, siteUrl: string) {
 	await page.getByLabel('Type Hosting test host to confirm').fill('Hosting test host');
 	await page
 		.getByRole('checkbox', {
-			name: 'I approve service restarts and have recovery access outside Ferrix.',
+			name: 'I approve service restarts and have recovery access outside SysCraft.',
 			exact: true,
 		})
 		.check();

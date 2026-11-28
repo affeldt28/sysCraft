@@ -275,7 +275,7 @@ export async function saveSettings(value: { appName: string }, actor: string) {
 export async function preferences() {
 	const [row] = await database().db.select().from(settings).where(eq(settings.key, 'general'));
 	return {
-		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'Ferrix',
+		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'SysCraft',
 		endpoints: Object.keys(enrollments(process.env)),
 	};
 }

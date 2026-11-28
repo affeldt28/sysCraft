@@ -54,7 +54,7 @@ export function GithubSettings() {
 						<strong>{query.data.slug}</strong> · GitHub App connected
 					</p>
 					<p className="text-sm text-muted-foreground">
-						Install the app and select the public or private repositories Ferrix may
+						Install the app and select the public or private repositories SysCraft may
 						deploy.
 					</p>
 					{query.data.installations.map((installation) => (
@@ -81,8 +81,8 @@ export function GithubSettings() {
 			) : query.data ? (
 				<div className="space-y-4">
 					<p>
-						Create a private GitHub App in your own account. Ferrix requests read access
-						to repository contents and receives push events for deployments.
+						Create a private GitHub App in your own account. SysCraft requests read
+						access to repository contents and receives push events for deployments.
 					</p>
 					<label className="form-field">
 						<span>Organization (optional)</span>
@@ -93,8 +93,8 @@ export function GithubSettings() {
 						/>
 					</label>
 					<p className="text-sm text-muted-foreground">
-						Your Ferrix public URL must use HTTPS and be reachable by GitHub. The
-						private key is encrypted in Ferrix; no personal access token is needed.
+						Your SysCraft public URL must use HTTPS and be reachable by GitHub. The
+						private key is encrypted in SysCraft; no personal access token is needed.
 					</p>
 					<Button disabled={action.isPending} onClick={() => action.mutate('create')}>
 						Create GitHub App
@@ -339,7 +339,7 @@ export function CreateGithubWebsite({
 							<p className="text-sm text-muted-foreground mt-4">
 								{type === 'github-static'
 									? 'The build runs in a separate container. Only the output directory is served, with an index.html fallback for client-side routes.'
-									: 'Ferrix manages container names, HTTP routing, networks, resource limits and persistent storage. Host access, privileged services, external volumes and lifecycle hooks are unavailable.'}
+									: 'SysCraft manages container names, HTTP routing, networks, resource limits and persistent storage. Host access, privileged services, external volumes and lifecycle hooks are unavailable.'}
 							</p>
 						</Card>
 						<Card title="Deployment">

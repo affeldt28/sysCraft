@@ -165,7 +165,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 							},
 							{
 								name: 'administrationNetworks',
-								label: 'Administration networks: Ferrix will refuse overlapping manual bans',
+								label: 'Administration networks: SysCraft will refuse overlapping manual bans',
 							},
 							{
 								name: 'routeAllowlist',
@@ -459,7 +459,8 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 									checked={acknowledge}
 									onChange={(e) => setAcknowledge(e.target.checked)}
 								/>{' '}
-								I approve service restarts and have recovery access outside Ferrix.
+								I approve service restarts and have recovery access outside
+								SysCraft.
 							</label>
 							<Button
 								disabled={busy || !acknowledge || confirmation !== selected.name}

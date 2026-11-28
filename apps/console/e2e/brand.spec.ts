@@ -1,0 +1,77 @@
+import { type BrowserContext, expect, test } from '@playwright/test';
+
+// Authenticate once so a viewport matrix does not exercise sign-in rate limits.
+// Keep the session only in memory; production authentication stays unchanged.
+let cookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
+test.beforeAll(async ({ browser }) => {
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	await page.goto('/login');
+	await page.getByLabel('Email', { exact: true }).fill('e2e@example.test');
+	await page.getByLabel('Password', { exact: true }).fill('isolated-e2e-password-123!');
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+	cookies = await context.cookies();
+	await context.close();
+});
+
+for (const width of [1920, 1440, 1024, 768, 390]) {
+	for (const theme of ['light', 'dark'] as const) {
+		test(`SysCraft identity and preferences: ${theme}, ${width}px`, async ({ page }) => {
+			await page.setViewportSize({ width, height: 1000 });
+			await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+			await page.goto('/login');
+			await expect(page.getByRole('img', { name: 'sysCraft', exact: true })).toBeVisible();
+			await page.context().addCookies(cookies);
+			await page.goto('/');
+			await expect(
+				page.getByRole('heading', { name: 'Overview', exact: true }),
+			).toBeVisible();
+			await page.goto('/settings/appearance');
+			await page.getByRole('combobox', { name: 'Theme preference' }).selectOption(theme);
+			await page.reload();
+			await expect(page.getByRole('combobox', { name: 'Theme preference' })).toBeEnabled();
+			await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^$/);
+			expect(await page.evaluate(() => localStorage.getItem('ferrix-theme'))).toBe(theme);
+			const typography = await page.evaluate(async () => {
+				await document.fonts.load('700 32px "Space Grotesk"');
+				await document.fonts.load('400 13px "JetBrains Mono"');
+				return {
+					fonts: ['Space Grotesk', 'JetBrains Mono'].every((family) =>
+						[...document.fonts].some(
+							(face) => face.family.includes(family) && face.status === 'loaded',
+						),
+					),
+					primary: getComputedStyle(document.documentElement)
+						.getPropertyValue('--primary')
+						.trim()
+						.toLowerCase(),
+					overflow: document.documentElement.scrollWidth > innerWidth,
+				};
+			});
+			expect(typography).toEqual({ fonts: true, primary: '#d91a8c', overflow: false });
+			if (width < 768) {
+				await page.getByRole('button', { name: 'Open navigation', exact: true }).focus();
+				await page.keyboard.press('Enter');
+				await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible();
+				await expect(
+					page.getByRole('img', { name: 'sysCraft', exact: true }),
+				).toBeVisible();
+				await page.keyboard.press('Escape');
+				await expect(page.getByRole('dialog')).toHaveCount(0);
+				await expect(
+					page.getByRole('button', { name: 'Open navigation', exact: true }),
+				).toBeFocused();
+			} else {
+				await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+				await expect(
+					page.getByRole('img', { name: 'SysCraft', exact: true }),
+				).toBeVisible();
+				await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+			}
+			await page.getByRole('combobox', { name: 'Theme preference' }).selectOption('system');
+			await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' });
+			await expect(page.locator('html')).toHaveClass(theme === 'light' ? /dark/ : /^$/);
+		});
+	}
+}

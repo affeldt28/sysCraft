@@ -86,7 +86,7 @@ test('protects external resources and deploys managed containers through persist
 	});
 	await page.getByRole('link', { name: 'View container', exact: true }).click();
 	await expect(
-		page.getByRole('heading', { name: 'Ferrix-managed container', exact: true }),
+		page.getByRole('heading', { name: 'SysCraft-managed container', exact: true }),
 	).toBeVisible();
 	await page.getByRole('button', { name: 'stop', exact: true }).click();
 	await page.getByRole('button', { name: 'Confirm operation', exact: true }).click();

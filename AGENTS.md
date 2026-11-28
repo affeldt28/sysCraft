@@ -1,5 +1,28 @@
 # Container execution and storage
 
+## SysCraft product identity
+
+Before changing user-facing UI, read `docs/brand/BRAND_GUIDELINES.md` and
+`docs/brand/IMPLEMENTATION_REPORT.md`. The product is **SysCraft**; the wordmark is
+**sysCraft**. Keep the primary brand color exactly `#D91A8C`.
+
+Use the existing runtime tokens in `apps/console/src/styles/globals.css`, adapted
+from `docs/brand/tokens.css`; do not create a parallel palette. Use Space Grotesk
+for branding/major headings, Inter for interface/body text, and JetBrains Mono for
+code/logs/configuration. Fonts are served locally with license notices retained.
+Reuse `BrandLogo` and the assets in `apps/console/public/brand` for all logo modes.
+Reuse shared components, semantic status colors and existing theme preferences.
+
+Preserve APIs, routes, permissions, authentication, configuration, storage paths
+and internal `ferrix` identifiers. Do not turn brand concepts into feature claims.
+Validate both themes, visible keyboard focus, reduced motion, contrast and narrow
+layouts. Save sanitized visual evidence in `docs/brand/review/`. Naming clearance
+and final logo approval remain separate from implementation.
+Run `python3 ops/brand/verify_assets.py -v` inside the development container when
+changing logo/font assets or primary tokens. Run the existing Playwright brand
+regressions for responsive or theme changes; do not substitute mock records for
+live screenshots. Never commit review sessions, credentials or production data.
+
 Run all application code, builds, migrations, tests and dependency installation
 inside containers. Do not run Bun, Node, Cargo, Rust or project scripts directly
 on the host. Use `sh ferrix dev`, `sh ferrix setup`, and `sh ferrix <check>`;

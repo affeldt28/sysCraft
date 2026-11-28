@@ -1,0 +1,67 @@
+/* SysCraft design tokens — adapt selectors to the existing theme system. */
+:root {
+	color-scheme: light;
+	--craft-50: #fdf2f8;
+	--craft-100: #fce7f3;
+	--craft-200: #fbcfe8;
+	--craft-300: #f9a8d4;
+	--craft-400: #f472b6;
+	--craft-500: #ec4899;
+	--craft-600: #d91a8c;
+	--craft-700: #b81575;
+	--craft-800: #92105d;
+	--craft-900: #700d48;
+	--craft-950: #420526;
+	--primary: var(--craft-600);
+	--primary-hover: var(--craft-700);
+	--primary-foreground: #fff;
+	--accent-text: var(--craft-700);
+	--accent-surface: var(--craft-100);
+	--focus: var(--craft-700);
+	--background: #f7f7fa;
+	--surface: #fff;
+	--surface-hover: #f0f0f5;
+	--border: #e4e4eb;
+	--foreground: #18181f;
+	--muted: #646472;
+	--success: #22c55e;
+	--warning: #f59e0b;
+	--danger: #ef4444;
+	--info: #3b82f6;
+	--success-text: #15803d;
+	--warning-text: #92400e;
+	--danger-text: #b91c1c;
+	--info-text: #1d4ed8;
+	--font-heading: "Space Grotesk", sans-serif;
+	--font-body: "Inter", sans-serif;
+	--font-mono: "JetBrains Mono", monospace;
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 8px;
+	--radius-xl: 12px;
+	--spacing-unit: 4px;
+	--transition-fast: 150ms ease;
+	--transition-normal: 250ms ease;
+}
+[data-theme="dark"] {
+	color-scheme: dark;
+	--background: #111116;
+	--surface: #1c1c24;
+	--surface-hover: #262630;
+	--border: #30303b;
+	--foreground: #f7f7fa;
+	--muted: #a1a1aa;
+	--accent-text: var(--craft-400);
+	--accent-surface: #38182e;
+	--focus: var(--craft-400);
+	--success-text: #4ade80;
+	--warning-text: #fbbf24;
+	--danger-text: #f87171;
+	--info-text: #93c5fd;
+}
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--transition-fast: 0ms;
+		--transition-normal: 0ms;
+	}
+}

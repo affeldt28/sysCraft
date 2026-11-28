@@ -80,6 +80,8 @@ export function Card({
 }
 export function Badge({ status }: { status: string }) {
 	const positive = ['Running', 'Connected', 'Completed', 'Healthy', 'Success', 'Enabled', 'Read'];
+	const informational = ['Queued', 'Pending', 'Read only'];
+	const negative = ['Failed', 'Error', 'Unhealthy', 'Denied', 'Blocked'];
 	const warning = [
 		'Installing',
 		'Removing',
@@ -93,11 +95,17 @@ export function Badge({ status }: { status: string }) {
 		<span
 			className={cn(
 				'status-badge',
-				positive.includes(status)
+				positive.some((label) => label.toLowerCase() === status.toLowerCase())
 					? 'positive'
-					: warning.includes(status)
-						? 'warning'
-						: 'neutral',
+					: negative.some((label) => label.toLowerCase() === status.toLowerCase())
+						? 'negative'
+						: informational.some(
+									(label) => label.toLowerCase() === status.toLowerCase(),
+								)
+							? 'informational'
+							: warning.some((label) => label.toLowerCase() === status.toLowerCase())
+								? 'warning'
+								: 'neutral',
 			)}
 		>
 			<span aria-hidden="true" className="status-dot" />
@@ -398,7 +406,7 @@ export function Actions({
 	trigger?: ReactNode;
 }) {
 	return (
-		<DropdownMenu.Root>
+		<DropdownMenu.Root modal={false}>
 			<DropdownMenu.Trigger asChild>
 				<Button variant="outline" size={trigger ? 'default' : 'icon'} aria-label={label}>
 					{trigger ?? <MoreHorizontal size={16} />}
@@ -495,7 +503,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 							<Button
 								onClick={accept}
 								disabled={busy}
-								className="bg-destructive text-white"
+								className="bg-destructive-fill text-primary-foreground"
 							>
 								{busy ? 'Working…' : (confirmation?.label ?? 'Confirm')}
 							</Button>
@@ -710,7 +718,7 @@ export function DataTable<T extends { id: string }>({
 								</tr>
 							);
 							return actions ? (
-								<ContextMenu.Root key={row.id}>
+								<ContextMenu.Root key={row.id} modal={false}>
 									<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
 									<ContextMenu.Portal>
 										<ContextMenu.Content className="menu-content">

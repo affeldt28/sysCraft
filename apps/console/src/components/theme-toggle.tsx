@@ -2,36 +2,88 @@ import { useEffect, useState } from 'react';
 import { Moon, Sun } from '@/components/ui/icons';
 import { Button } from './ui/button';
 
-export function ThemeToggle() {
+type Theme = 'light' | 'dark' | 'system';
+function useTheme() {
+	const [ready, setReady] = useState(false);
+	const [theme, setTheme] = useState<Theme>('system');
 	const [dark, setDark] = useState(false);
 	useEffect(() => {
-		const sync = () => setDark(document.documentElement.classList.contains('dark'));
+		const media = window.matchMedia('(prefers-color-scheme: dark)');
+		const sync = (event?: Event) => {
+			let preference: Theme =
+				document.documentElement.dataset.themePreference === 'light'
+					? 'light'
+					: document.documentElement.dataset.themePreference === 'dark'
+						? 'dark'
+						: 'system';
+			if (!document.documentElement.dataset.themePreference || event?.type === 'storage') {
+				try {
+					const saved = localStorage.getItem('ferrix-theme');
+					preference = saved === 'light' || saved === 'dark' ? saved : 'system';
+				} catch {
+					/* Storage is optional. */
+				}
+			}
+			document.documentElement.dataset.themePreference = preference;
+			const resolved = preference === 'dark' || (preference === 'system' && media.matches);
+			document.documentElement.classList.toggle('dark', resolved);
+			setTheme(preference);
+			setDark(resolved);
+		};
 		sync();
-		const observer = new MutationObserver(sync);
-		observer.observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ['class'],
-		});
-		return () => observer.disconnect();
+		setReady(true);
+		media.addEventListener('change', sync);
+		window.addEventListener('storage', sync);
+		window.addEventListener('ferrix-theme-change', sync);
+		return () => {
+			media.removeEventListener('change', sync);
+			window.removeEventListener('storage', sync);
+			window.removeEventListener('ferrix-theme-change', sync);
+		};
 	}, []);
-	function toggle() {
-		const next = !dark;
-		setDark(next);
-		document.documentElement.classList.toggle('dark', next);
+	function update(next: Theme) {
+		document.documentElement.dataset.themePreference = next;
 		try {
-			localStorage.setItem('ferrix-theme', next ? 'dark' : 'light');
+			localStorage.setItem('ferrix-theme', next);
 		} catch {
 			/* Storage is optional. */
 		}
+		const resolved =
+			next === 'dark' ||
+			(next === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+		document.documentElement.classList.toggle('dark', resolved);
+		setTheme(next);
+		setDark(resolved);
+		window.dispatchEvent(new Event('ferrix-theme-change'));
 	}
+	return { theme, dark, ready, update };
+}
+export function ThemeToggle() {
+	const { dark, ready, update } = useTheme();
 	return (
 		<Button
 			variant="outline"
+			disabled={!ready}
 			size="icon"
-			onClick={toggle}
+			onClick={() => update(dark ? 'light' : 'dark')}
 			aria-label={dark ? 'Use light theme' : 'Use dark theme'}
 		>
 			{dark ? <Sun size={16} /> : <Moon size={16} />}
 		</Button>
+	);
+}
+export function ThemeSelect() {
+	const { theme, ready, update } = useTheme();
+	return (
+		<select
+			disabled={!ready}
+			aria-label="Theme preference"
+			value={theme}
+			onChange={(event) => update(event.target.value as Theme)}
+		>
+			<option value="system">System</option>
+			<option value="light">Light</option>
+			<option value="dark">Dark</option>
+		</select>
 	);
 }

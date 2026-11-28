@@ -455,7 +455,7 @@ export function seedState(): MockState {
 			},
 			{
 				id: 'note-3',
-				title: 'Welcome to Ferrix',
+				title: 'Welcome to SysCraft',
 				message: 'Manage your websites and infrastructure.',
 				category: 'Product',
 				read: true,
@@ -532,7 +532,7 @@ export function seedState(): MockState {
 			'srv-3': { 'Ferrix agent': false, 'Reverse proxy': false, 'Container engine': false },
 		},
 		settings: {
-			appName: 'Ferrix',
+			appName: 'SysCraft',
 			language: 'English',
 			dateFormat: 'DD MMM YYYY',
 			timeFormat: '24 hour',

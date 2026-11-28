@@ -14,7 +14,7 @@ import { MockProvider } from '@/lib/mock/context';
 import { getAccess } from '@/lib/session.functions';
 import styles from '@/styles/globals.css?url';
 
-const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark')}catch{}})()`;
+const themeScript = `(function(){try{var t=localStorage.getItem('ferrix-theme');document.documentElement.classList.toggle('dark',t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches))}catch{}})()`;
 export const Route = createRootRoute({
 	beforeLoad: async ({ location }) => {
 		const access = await getAccess();
@@ -35,9 +35,17 @@ export const Route = createRootRoute({
 		meta: [
 			{ charSet: 'utf-8' },
 			{ name: 'viewport', content: 'width=device-width, initial-scale=1' },
-			{ title: 'Ferrix — Dashboard' },
+			{ title: 'SysCraft — Hosting control panel' },
+			{ name: 'application-name', content: 'SysCraft' },
+			{
+				name: 'description',
+				content: 'Manage your websites, containers and servers with SysCraft.',
+			},
 		],
-		links: [{ rel: 'stylesheet', href: styles }],
+		links: [
+			{ rel: 'stylesheet', href: styles },
+			{ rel: 'icon', type: 'image/svg+xml', href: '/brand/favicon.svg' },
+		],
 	}),
 	component: Root,
 	notFoundComponent: () => <p>Page not found.</p>,

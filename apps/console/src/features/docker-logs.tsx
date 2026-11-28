@@ -60,7 +60,7 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	return (
 		<Card title="Live container logs">
 			<p className="text-sm text-muted-foreground mb-4">
-				Logs may contain secrets. Ferrix keeps at most 1,000 entries / 64 KiB in this view
+				Logs may contain secrets. SysCraft keeps at most 1,000 entries / 64 KiB in this view
 				and does not store their contents. Reconnection retrieves the requested tail.
 			</p>
 			<div className="flex flex-wrap items-end gap-3 mb-4">

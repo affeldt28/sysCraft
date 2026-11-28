@@ -1,4 +1,8 @@
-# Ferrix
+# SysCraft
+
+The console uses the [SysCraft identity](docs/brand/IMPLEMENTATION.md). Existing
+`ferrix` commands, package identifiers and `/srv/ferrix` storage paths remain
+stable for compatibility.
 
 GitHub App deployments support static builds and managed Docker Compose applications.
 See [GitHub deployments](docs/github-deployments.md) for account setup, repository

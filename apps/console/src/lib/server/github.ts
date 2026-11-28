@@ -98,7 +98,7 @@ export async function beginGithub(actor: string, organization?: string) {
 			? `https://github.com/organizations/${organization}/settings/apps/new?state=${state}`
 			: `https://github.com/settings/apps/new?state=${state}`,
 		manifest: JSON.stringify({
-			name: `Ferrix ${new URL(origin).hostname}`.slice(0, 34),
+			name: `SysCraft ${new URL(origin).hostname}`.slice(0, 34),
 			url: origin,
 			redirect_url: `${origin}/api/github/callback`,
 			setup_url: `${origin}/settings`,

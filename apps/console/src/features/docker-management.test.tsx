@@ -79,7 +79,7 @@ it('requires confirmation and preserves volumes when deleting a managed stopped 
 			running={false}
 		/>,
 	);
-	await screen.findByText('Ferrix-managed container');
+	await screen.findByText('SysCraft-managed container');
 	fireEvent.click(screen.getByRole('button', { name: 'delete' }));
 	expect(mocks.submit).not.toHaveBeenCalled();
 	fireEvent.click(screen.getByRole('button', { name: 'Confirm operation' }));
@@ -109,7 +109,7 @@ it('disables deletion while running and exposes safe operation errors', async ()
 			running
 		/>,
 	);
-	await screen.findByText('Ferrix-managed container');
+	await screen.findByText('SysCraft-managed container');
 	expect(screen.getByRole('button', { name: 'delete' }).hasAttribute('disabled')).toBe(true);
 	fireEvent.click(screen.getByRole('button', { name: 'stop' }));
 	fireEvent.click(screen.getByRole('button', { name: 'Confirm operation' }));

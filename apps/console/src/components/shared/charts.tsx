@@ -72,21 +72,23 @@ export function MetricsChart({
 						/>
 						<XAxis
 							dataKey="time"
-							tick={{ fill: 'var(--muted-foreground)', fontSize: 10 }}
+							tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
 							axisLine={false}
 							tickLine={false}
 							minTickGap={22}
 						/>
 						<YAxis
-							tick={{ fill: 'var(--muted-foreground)', fontSize: 10 }}
+							tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
 							axisLine={false}
 							tickLine={false}
 						/>
 						<Tooltip
+							itemStyle={{ color: 'var(--foreground)' }}
+							labelStyle={{ color: 'var(--foreground)' }}
 							contentStyle={{
 								background: 'var(--card)',
 								border: '1px solid var(--border)',
-								borderRadius: 8,
+								borderRadius: 'var(--radius)',
 								fontSize: 12,
 							}}
 						/>
@@ -100,6 +102,7 @@ export function MetricsChart({
 								fill={['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)'][i]}
 								fillOpacity={i === 0 ? 0.07 : 0}
 								strokeWidth={1.8}
+								strokeDasharray={['0', '6 3', '2 3'][i]}
 								isAnimationActive={false}
 							/>
 						))}

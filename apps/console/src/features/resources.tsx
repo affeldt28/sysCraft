@@ -231,7 +231,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 					<span>
 						{r.name}
 						{kind === 'websites' && (
-							<span className="block text-[10px] text-muted-foreground font-normal mt-1">
+							<span className="block text-xs text-muted-foreground font-normal mt-1">
 								{r.config.domain}
 							</span>
 						)}
@@ -251,7 +251,7 @@ export function ResourceList({ kind }: { kind: Kind }) {
 			key: 'image',
 			label: 'Image',
 			value: (r) => r.config.image ?? '',
-			render: (r) => <code className="text-[10px]">{r.config.image}</code>,
+			render: (r) => <code className="text-xs">{r.config.image}</code>,
 		});
 	if (kind === 'servers')
 		columns.push(
@@ -641,7 +641,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 		return (
 			<div className="max-w-2xl mx-auto">
 				<Card>
-					<div className="size-12 rounded-full bg-muted flex items-center justify-center mb-5 text-chart-1">
+					<div className="size-12 rounded-full bg-muted flex items-center justify-center mb-5 text-success">
 						<Check size={24} />
 					</div>
 					<h1>
@@ -692,7 +692,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 				<Card>
 					{progress > 0 ? (
 						<div role="status" className="py-10">
-							<LoaderCircle className="animate-spin text-chart-1 mb-4" />
+							<LoaderCircle className="animate-spin text-accent-text mb-4" />
 							<h2>Preparing {kind === 'servers' ? 'connection' : 'deployment'}…</h2>
 							<p className="text-sm text-muted-foreground mt-2">
 								{progress < 60 ? 'Validating configuration' : 'Preparing resource'}
@@ -802,7 +802,7 @@ export function ResourceCreate({ kind }: { kind: Kind }) {
 											role={connection === 'failure' ? 'alert' : 'status'}
 											className={
 												connection === 'success'
-													? 'text-sm text-chart-1'
+													? 'text-sm text-success'
 													: 'form-error'
 											}
 										>
@@ -1306,11 +1306,9 @@ export function Timeline({ resourceId }: { resourceId?: string }) {
 									· {event.resource}
 								</span>
 							</p>
-							<p className="text-[10px] text-muted-foreground mt-1">
-								{event.details}
-							</p>
+							<p className="text-xs text-muted-foreground mt-1">{event.details}</p>
 						</div>
-						<span className="text-[9px] text-muted-foreground whitespace-nowrap">
+						<span className="text-xs text-muted-foreground whitespace-nowrap">
 							<DateText value={event.timestamp} />
 						</span>
 					</div>
@@ -1503,7 +1501,12 @@ function ServicesView({ resource }: { resource: Resource }) {
 			<DataTable
 				rows={entries}
 				columns={[
-					{ key: 'name', label: 'Service', value: (r) => r.name },
+					{
+						key: 'name',
+						label: 'Service',
+						value: (r) => r.name,
+						render: (r) => (r.name === 'Ferrix agent' ? 'SysCraft agent' : r.name),
+					},
 					{
 						key: 'status',
 						label: 'Status',

@@ -486,7 +486,7 @@ export async function exportRepositoryRecovery(id: string, confirmName: string, 
 		accessKey: spec.access_key,
 		secretKey: spec.secret_key,
 		warning:
-			'Sensitive recovery material. Store offline separately from Ferrix. Local repositories do not survive loss of their server.',
+			'Sensitive recovery material. Store offline separately from SysCraft. Local repositories do not survive loss of their server.',
 	};
 }
 

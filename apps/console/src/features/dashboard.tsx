@@ -110,7 +110,7 @@ export function Dashboard() {
 							],
 						].map(([label, value]) => (
 							<div key={label} className="panel !p-4">
-								<p className="text-[10px] text-muted-foreground mb-3">{label}</p>
+								<p className="text-xs text-muted-foreground mb-3">{label}</p>
 								<Usage value={Number(value)} />
 							</div>
 						))}
@@ -130,7 +130,7 @@ export function Dashboard() {
 									</span>
 									<div>
 										<p className="text-xs font-medium">{server.name}</p>
-										<p className="text-[10px] text-muted-foreground mt-1">
+										<p className="text-xs text-muted-foreground mt-1">
 											{server.config.address}
 										</p>
 									</div>
@@ -144,7 +144,7 @@ export function Dashboard() {
 							<ShieldCheck size={14} />
 							Security
 						</span>
-						<NavLink href="/security" className="text-chart-1">
+						<NavLink href="/security" className="text-accent-text">
 							{state.decisions.length} security decisions
 						</NavLink>
 					</div>
@@ -161,7 +161,7 @@ export function Dashboard() {
 								<RefreshCw size={12} className={checking ? 'animate-spin' : ''} />
 							</Button>
 						</div>
-						<p role="status" className="mt-2 text-[10px] text-muted-foreground">
+						<p role="status" className="mt-2 text-xs text-muted-foreground">
 							{checking ? 'Checking…' : (live?.state ?? 'Not checked')}
 						</p>
 					</div>
@@ -189,7 +189,7 @@ export function Dashboard() {
 								</span>
 								<span>
 									{r.name}
-									<span className="block text-[10px] text-muted-foreground mt-1 font-normal">
+									<span className="block text-xs text-muted-foreground mt-1 font-normal">
 										{r.config.domain}
 									</span>
 								</span>

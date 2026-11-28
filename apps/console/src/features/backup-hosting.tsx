@@ -307,7 +307,8 @@ export function BackupHosting({
 					/>
 					<p className="text-sm mt-3">
 						Local paths are managed by the agent. Repository passwords are generated
-						automatically. Export recovery material and keep it separately from Ferrix.
+						automatically. Export recovery material and keep it separately from
+						SysCraft.
 					</p>
 				</Card>
 			)}
@@ -584,7 +585,7 @@ export function BackupHosting({
 						</div>
 						<div>
 							<dt>Backup format</dt>
-							<dd>Ferrix {detailed.format}</dd>
+							<dd>SysCraft {detailed.format}</dd>
 						</div>
 						<div>
 							<dt>Verification</dt>
@@ -604,7 +605,7 @@ export function BackupHosting({
 					<p className="mb-4">
 						{confirm.kind === 'run'
 							? 'Maintenance policies stop known writers during capture. Review expected downtime before starting.'
-							: 'This export contains repository passwords and storage access keys. Store it offline, separately from Ferrix. Anyone holding it may access backup contents.'}
+							: 'This export contains repository passwords and storage access keys. Store it offline, separately from SysCraft. Anyone holding it may access backup contents.'}
 					</p>
 					<FieldsForm
 						key={`${confirm.kind}:${confirm.id}`}

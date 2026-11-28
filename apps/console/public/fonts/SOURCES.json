@@ -1,0 +1,36 @@
+[
+	{
+		"family": "spacegrotesk",
+		"source": "https://raw.githubusercontent.com/google/fonts/00a38a53f92aef923b9353f40128e8f4552ddae4/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+		"sha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
+		"file": "spacegrotesk.ttf"
+	},
+	{
+		"family": "spacegrotesk",
+		"source": "https://raw.githubusercontent.com/google/fonts/00a38a53f92aef923b9353f40128e8f4552ddae4/ofl/spacegrotesk/OFL.txt",
+		"sha256": "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72",
+		"file": "spacegrotesk-OFL.txt"
+	},
+	{
+		"family": "jetbrainsmono",
+		"source": "https://raw.githubusercontent.com/google/fonts/6e4b84c976cadb3c49a40fd9a1c203e4f7fcf2da/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+		"sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+		"file": "jetbrainsmono.ttf"
+	},
+	{
+		"family": "jetbrainsmono",
+		"source": "https://raw.githubusercontent.com/google/fonts/6e4b84c976cadb3c49a40fd9a1c203e4f7fcf2da/ofl/jetbrainsmono/OFL.txt",
+		"sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+		"file": "jetbrainsmono-OFL.txt"
+	},
+	{
+		"file": "space-grotesk-variable.woff2",
+		"sha256": "3fabd7062c61afda7ec9119e29c5bfe005db0a2f9e43606432627ea07b0ef3ff",
+		"conversion": "fontTools WOFF2; full source glyph coverage, variable weight retained"
+	},
+	{
+		"file": "jetbrains-mono-variable.woff2",
+		"sha256": "859c674b2518773eb9ce682037f78b519e3dae2d8238706c5f545982760c5012",
+		"conversion": "fontTools WOFF2; full source glyph coverage, variable weight retained"
+	}
+]

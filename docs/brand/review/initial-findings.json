@@ -1,0 +1,139 @@
+[
+	{
+		"mode": "light",
+		"width": 1440,
+		"screen": "container-server-options",
+		"screenshot": "screenshots/light-1440-container-server-options.png",
+		"overflow": false,
+		"primary": "#d91a8c",
+		"headingFont": "\"Space Grotesk\", \"Inter Variable\", system-ui, sans-serif",
+		"bodyFont": "\"Inter Variable\", system-ui, sans-serif",
+		"fontsLoaded": true,
+		"violations": [
+			{
+				"id": "aria-hidden-focus",
+				"impact": "serious",
+				"nodes": [
+					{
+						"target": [
+							".app-shell"
+						],
+						"failureSummary": "Fix all of the following:\n  Focusable content should be disabled, be removed from the DOM, or not be hidden with aria-hidden\n  Focusable content should have tabindex=\"-1\", be removed from the DOM, or not be hidden with aria-hidden"
+					}
+				]
+			},
+			{
+				"id": "aria-required-children",
+				"impact": "critical",
+				"nodes": [
+					{
+						"target": [
+							"#radix-_R_h5akb6_"
+						],
+						"failureSummary": "Fix any of the following:\n  Element has children which are not allowed: input[aria-label]"
+					}
+				]
+			}
+		]
+	},
+	{
+		"mode": "light",
+		"width": 1440,
+		"screen": "user-menu",
+		"screenshot": "screenshots/light-1440-user-menu.png",
+		"overflow": false,
+		"primary": "#d91a8c",
+		"headingFont": "\"Space Grotesk\", \"Inter Variable\", system-ui, sans-serif",
+		"bodyFont": "\"Inter Variable\", system-ui, sans-serif",
+		"fontsLoaded": true,
+		"violations": [
+			{
+				"id": "aria-hidden-focus",
+				"impact": "serious",
+				"nodes": [
+					{
+						"target": [
+							".app-shell"
+						],
+						"failureSummary": "Fix all of the following:\n  Focusable content should be disabled, be removed from the DOM, or not be hidden with aria-hidden\n  Focusable content should have tabindex=\"-1\", be removed from the DOM, or not be hidden with aria-hidden"
+					}
+				]
+			}
+		]
+	},
+	{
+		"mode": "light",
+		"width": 390,
+		"screen": "user-menu",
+		"screenshot": "screenshots/light-390-user-menu.png",
+		"overflow": false,
+		"primary": "#d91a8c",
+		"headingFont": "\"Space Grotesk\", \"Inter Variable\", system-ui, sans-serif",
+		"bodyFont": "\"Inter Variable\", system-ui, sans-serif",
+		"fontsLoaded": true,
+		"violations": [
+			{
+				"id": "aria-hidden-focus",
+				"impact": "serious",
+				"nodes": [
+					{
+						"target": [
+							".app-shell"
+						],
+						"failureSummary": "Fix all of the following:\n  Focusable content should be disabled, be removed from the DOM, or not be hidden with aria-hidden\n  Focusable content should have tabindex=\"-1\", be removed from the DOM, or not be hidden with aria-hidden"
+					}
+				]
+			}
+		]
+	},
+	{
+		"mode": "dark",
+		"width": 1440,
+		"screen": "user-menu",
+		"screenshot": "screenshots/dark-1440-user-menu.png",
+		"overflow": false,
+		"primary": "#d91a8c",
+		"headingFont": "\"Space Grotesk\", \"Inter Variable\", system-ui, sans-serif",
+		"bodyFont": "\"Inter Variable\", system-ui, sans-serif",
+		"fontsLoaded": true,
+		"violations": [
+			{
+				"id": "aria-hidden-focus",
+				"impact": "serious",
+				"nodes": [
+					{
+						"target": [
+							".app-shell"
+						],
+						"failureSummary": "Fix all of the following:\n  Focusable content should be disabled, be removed from the DOM, or not be hidden with aria-hidden\n  Focusable content should have tabindex=\"-1\", be removed from the DOM, or not be hidden with aria-hidden"
+					}
+				]
+			}
+		]
+	},
+	{
+		"mode": "dark",
+		"width": 390,
+		"screen": "user-menu",
+		"screenshot": "screenshots/dark-390-user-menu.png",
+		"overflow": false,
+		"primary": "#d91a8c",
+		"headingFont": "\"Space Grotesk\", \"Inter Variable\", system-ui, sans-serif",
+		"bodyFont": "\"Inter Variable\", system-ui, sans-serif",
+		"fontsLoaded": true,
+		"violations": [
+			{
+				"id": "aria-hidden-focus",
+				"impact": "serious",
+				"nodes": [
+					{
+						"target": [
+							".app-shell"
+						],
+						"failureSummary": "Fix all of the following:\n  Focusable content should be disabled, be removed from the DOM, or not be hidden with aria-hidden\n  Focusable content should have tabindex=\"-1\", be removed from the DOM, or not be hidden with aria-hidden"
+					}
+				]
+			}
+		]
+	}
+]
