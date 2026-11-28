@@ -35,7 +35,8 @@ Configuration belongs in `/etc/syscraft`, persistent service data in
 Use `/var/log/syscraft` only when file logging is needed; existing services log
 to container stdout/stderr. Do not invent a service or extra directory.
 Run `python3 ops/brand/check_identity.py` inside a container with every repository check.
-Record any legally required identity exceptions as exact lines in that checker.
+The identity check has no allowlist: do not retain obsolete names in audit records,
+documentation, ignore rules or source. Preserve required third-party legal notices.
 The agent must see `/var/lib/syscraft` at the same absolute path as the Docker host.
 Do not silently replace or migrate existing volumes. See
 `docs/production-deployment.md` for service directories and migration boundaries.

@@ -1,13 +1,11 @@
 # SysCraft clean-break identity migration
 
-Previous identity: **Ferrix** (`ferrix`, `FERRIX`).
-
 ## Scope and initial audit
 
 The initial case-insensitive audit found **1,515 occurrences across 187 files**:
 928 lowercase, 510 uppercase and 77 title-case occurrences. The CLI filename was
-also branded. [The initial inventory](identity-before.json) records affected
-files and occurrence counts without copying credentials or private state.
+also branded. Only aggregate historical counts are retained; the old-name
+inventory has been removed from the repository.
 Tracked and relevant untracked first-party source, hidden configuration,
 documentation, scripts, textual assets and lockfiles were inspected. Dependencies,
 caches, Git internals, private local state and unrelated binaries were excluded.
@@ -70,10 +68,11 @@ Git and Docker build contexts, preventing accidental secret inclusion.
 
 `ops/brand/check_identity.py` scans source filenames and text case-insensitively,
 excluding dependency/build caches and private runtime data. It is wired into
-`bun run check`, exposed as `bun run check:identity`, and executed by CI. Exceptions
-are exact lines, not broad file-level exclusions: the initial audit record, this
-report's previous-identity line, and two ignore rules protecting private local
-state. Required font/icon license and attribution files remain intact.
+`bun run check`, exposed as `bun run check:identity`, and executed by CI. There
+is no allowlist. Audit records and ignore rules must also pass the zero-reference
+check. Hidden private directories are excluded generically while first-party
+`.github` and `.vscode` configuration remains included. Required font/icon license
+and attribution files remain intact.
 
 Final counts and validation results are recorded below.
 
@@ -118,12 +117,12 @@ The raw hosting fixture now verifies the pinned Traefik image against its real
 immutable image ID as well as the tag. This corrects a test-only tag-versus-digest
 assumption without changing the application's image/API contract.
 
-Final source audit: **10 deliberate historical/private-state occurrences;
-zero unintended occurrences or filenames**. The ten are five occurrences in the
-initial inventory, three in this report's identity declaration and one in each
-private-state ignore rule. The checker uses exact line-content exceptions
-(indentation independent), not broad file exceptions. Negative probes verified
-that unexpected old-name text and filenames fail the check.
+Final source audit: **zero previous-name references in source contents and
+filenames**, with no exceptions. The previous audit inventory and identity
+labels were removed, and private-state protection now uses generic hidden-directory
+rules. Negative probes verify that unexpected references fail even in audit
+records and ignore files. Git history, dependencies, generated caches and private
+local data remain outside the source-content audit; existing data was not deleted.
 
 ### External publication limitation
 
@@ -140,7 +139,7 @@ was not renamed.
 
 | Validation | Result |
 | --- | --- |
-| Final source and production-image identity audits | 0 unintended references; 10 exact documented occurrences |
+| Current source identity audit | 0 references, no allowlist |
 | Frozen dependency installation | Passed; third-party resolutions retained |
 | Production Vite client/server and Docker image builds | Passed |
 | TypeScript / Biome / Rust formatting / strict Clippy | Passed |

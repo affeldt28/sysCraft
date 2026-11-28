@@ -1,12 +1,12 @@
-.git
-.aws
-.codex
-.agents
-.env
-.env.*
+# Exclude private local state without embedding historical directory names.
+.*
+!.dockerignore
+!.editorconfig
+!.gitignore
+!.npmrc
 !.env.example
-.syscraft
-.ferrix
+!.github
+!.vscode
 node_modules
 **/node_modules
 target
@@ -15,3 +15,4 @@ target
 **/.turbo
 **/test-results
 **/playwright-report
+**/__pycache__

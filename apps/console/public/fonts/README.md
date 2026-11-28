@@ -11,5 +11,5 @@ WOFF2 hashes. No runtime request to a font CDN is required. Browser/platform fon
 are fallback only while a local font loads or if a font cannot be decoded.
 
 The full `sysCraft` SVG wordmark is outlined from Space Grotesk at weight 700.
-Its symbol retains the supplied path geometry; light/dark assets change only
-the foreground ink to the corresponding foundation's text color.
+Its symbol retains the supplied path geometry. Color assets use the theme's
+foreground for `sys` and exact `#D91A8C` for `Craft`; monochrome assets retain one ink.

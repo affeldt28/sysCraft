@@ -25,13 +25,17 @@ These are positioning goals, not claims about features or licensing that have no
 
 Use the dark-background logo on Carbon or Graphite and the light-background logo on white or Porcelain. The interlocking geometric mark represents interconnected systems and craftsmanship.
 
+In full-color wordmarks, **Craft is always Craft Magenta (`#D91A8C`)**; **sys** uses
+the theme foreground. Monochrome variants use one foreground color throughout.
+
 | Application icon | Monochrome on light |
 | --- | --- |
 | ![Icon](icon.svg) | ![Monochrome logo](logo-mono-light.svg) |
 
 A [white monochrome logo](logo-mono-dark.svg) and [favicon](favicon.svg) are also supplied. Use monochrome variants on busy backgrounds or where color reproduction is limited. Keep clear space of at least one quarter of the mark height on all sides; minimum suggested mark size 24 CSS px, full lockup 140 CSS px. Do not stretch, rotate, recolor arbitrarily, add shadows or apply gradients. Test small-size readability.
 
-SVGs are editable concept assets; wordmark text uses font fallbacks and should be converted to outlines in a finalized production logo to ensure consistent rendering.
+Logo wordmarks and the banner use outlined Space Grotesk paths for consistent
+rendering without font fallbacks. Illustrative layouts reuse the same wordmark paths.
 
 ## 3. Color system
 
