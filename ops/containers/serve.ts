@@ -1,6 +1,8 @@
 import { resolve, sep } from 'node:path';
 import handler from '../../apps/console/dist/server/server';
+import { startReleaseChecks } from './releases';
 
+startReleaseChecks();
 const client = resolve('apps/console/dist/client');
 Bun.serve({
 	hostname: '0.0.0.0',

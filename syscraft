@@ -29,6 +29,14 @@ case "${1:-}" in
   up) production build console </dev/null; start_runtime ;;
   down) production --profile edge down ;;
   logs) production --profile edge logs -f ;;
+  check-update)
+    production exec -T console bun ops/containers/check-release.ts </dev/null
+    ;;
+  update)
+    shift
+    [ -f source-ref ] || { echo 'Updates require an installer-managed installation.' >&2; exit 1; }
+    exec sh ./install.sh --update "$@"
+    ;;
   check|test|build|lint|check-types|format)
     task="$1"
     shift
@@ -40,5 +48,5 @@ case "${1:-}" in
       development run --rm --no-deps development sh -c 'bun run check:identity && exec bun run "$@"' sh "$task" "$@"
     fi
     ;;
-  *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
+  *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check-update|update <release-tag>|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
 esac

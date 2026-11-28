@@ -73,6 +73,30 @@ function Root() {
 								<Outlet />
 							) : (
 								<AppShell>
+									{access.release && (
+										<aside className="space-y-2 rounded-md border bg-info-surface p-4 text-sm text-foreground">
+											<p>
+												SysCraft {access.release.tag} is available on
+												GitHub. Installed source{' '}
+												<code className="wrap-anywhere">
+													{access.release.installedRef}
+												</code>
+												.
+											</p>
+											<p>
+												<a
+													className="underline underline-offset-4"
+													href={access.release.url}
+												>
+													Release notes
+												</a>
+												<span> · Install on the console host with </span>
+												<code className="wrap-anywhere">
+													sudo syscraft update {access.release.tag}
+												</code>
+											</p>
+										</aside>
+									)}
 									<LivePages>
 										<Outlet />
 									</LivePages>

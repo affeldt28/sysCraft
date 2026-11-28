@@ -149,17 +149,37 @@ sudo syscraft down
 sudo syscraft up
 ```
 
-Rerun the installer to deploy an update. With an unchanged schema it preserves
-settings, secrets, accounts and data. Pre-release schema changes replace the
-single fresh-install baseline and require a deliberately selected fresh database;
-there is no automatic reset or upgrade chain.
+Installer-managed consoles check the public GitHub repository for the latest
+published stable release at startup and every six hours. Signed-in
+administrators see an update notice with release notes and the host command
+when they open or reload the console. Stable tags use `1.2.3` or `v1.2.3`.
+Drafts and prereleases are skipped.
+Checks need outbound HTTPS access to GitHub and require no GitHub credentials.
 
-Back up configuration, data and recovery material before changes. Source releases
-are retained under `/var/lib/syscraft/installer/releases`; `current` changes only
-after readiness checks pass, and `previous` records the earlier source release.
-This does not provide database rollback. Failed installation does not reset an
-existing administrator. From a checkout, `sh syscraft setup` provides the same
-containerized setup workflow.
+```sh
+sudo syscraft check-update
+# Substitute the exact tag shown by the check.
+sudo syscraft update v1.2.3
+```
+
+Running `update` approves that exact release. SysCraft checks GitHub again,
+downloads the tagged source, builds it in Docker and waits for the services to
+become healthy. The console may briefly be unavailable during the restart.
+Installations tracking a branch or commit are offered a switch to the latest
+stable release because those refs cannot be ranked against a version tag.
+Existing installations from before this feature can rerun the installer once
+from a revision that includes the updater.
+
+Back up configuration, data and recovery material before updating. The updater
+preserves settings, secrets, accounts and data, and stops if the fresh-install
+database baseline differs. Review the release notes for a manual upgrade when
+the schema changes.
+
+Source releases are retained under `/var/lib/syscraft/installer/releases`.
+`current` changes after readiness checks pass and `previous` records the
+earlier source release. If starting the new release fails, the installer
+attempts to restart the previous application image. From a checkout,
+`sh syscraft setup` provides the containerized setup workflow.
 
 ## Console layout
 

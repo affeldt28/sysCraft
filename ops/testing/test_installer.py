@@ -44,9 +44,15 @@ elif name == 'docker':
         print(os.environ.get('FIXTURE_CONTEXT', 'unix:///var/run/docker.sock'))
     elif args[:2] == ['compose', 'version']:
         print(os.environ.get('FIXTURE_COMPOSE_VERSION', '2.30.0'))
+    elif args and args[0] == 'inspect':
+        print('sha256:previous-image')
     elif args and args[0] == 'compose':
         root = pathlib.Path('/var/lib/syscraft')
-        if args[-1] == 'prepare':
+        if args[-1] == '--tag':
+            print(os.environ.get('FIXTURE_AVAILABLE_TAG', 'v0.2.0'))
+        elif args[-3:] == ['ps', '-q', 'console']:
+            print('previous-console')
+        elif args[-1] == 'prepare':
             for key in ('auth-secret', 'agent-token', 'app.env', 'agent.env'):
                 target = pathlib.Path('/etc/syscraft') / key
                 if not target.exists(): target.write_text('persistent-secret')
@@ -56,7 +62,7 @@ elif name == 'docker':
             if not target.exists():
                 if len(value) < 12: sys.exit(1)
                 target.write_text(hashlib.sha256(value.encode()).hexdigest())
-        elif 'up' in args and os.environ.get('FAIL_UP') == '1':
+        elif 'up' in args and '--no-build' not in args and os.environ.get('FAIL_UP') == '1':
             sys.exit(1)
 elif name == 'dpkg-query':
     sys.exit(1)
@@ -75,7 +81,7 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        for command in ('uname', 'id', 'mkdir', 'chmod', 'cat', 'grep', 'flock', 'mktemp', 'tar', 'gzip', 'rm', 'sed', 'install', 'readlink', 'ln', 'mv', 'sh', 'dirname', 'touch'):
+        for command in ('uname', 'id', 'mkdir', 'chmod', 'cat', 'cmp', 'grep', 'flock', 'mktemp', 'tar', 'gzip', 'rm', 'sed', 'install', 'readlink', 'ln', 'mv', 'sh', 'dirname', 'touch'):
             executable = shutil.which(command)
             if executable:
                 (self.bin / command).symlink_to(executable)
@@ -88,7 +94,7 @@ class InstallerTests(unittest.TestCase):
         self.password.chmod(0o600)
         self.archive = self.root / 'source.tar.gz'
         with tarfile.open(self.archive, 'w:gz') as archive:
-            for relative in ('install.sh', 'Dockerfile', 'syscraft', 'ops/production/compose.yaml', 'ops/production/Caddyfile', 'ops/containers/healthcheck.ts'):
+            for relative in ('install.sh', 'Dockerfile', 'syscraft', 'ops/production/compose.yaml', 'ops/production/Caddyfile', 'ops/containers/healthcheck.ts', 'apps/console/drizzle/0000_syscraft.sql'):
                 archive.add(SOURCE / relative, arcname='syscraft-main/' + relative)
         self.log = self.root / 'commands'
         self.env = {**os.environ, 'PATH': str(self.bin), 'SYSCRAFT_PUBLIC_URL': 'https://panel.example.com', 'SYSCRAFT_ADMIN_EMAIL': 'admin@example.com', 'SYSCRAFT_ADMIN_PASSWORD_FILE': str(self.password), 'SYSCRAFT_NONINTERACTIVE': '1', 'FIXTURE_ARCHIVE': str(self.archive), 'FIXTURE_LOG': str(self.log), 'DOCKER_FIXTURE': str(self.bin / 'docker-template')}
@@ -162,6 +168,48 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(wrapper.returncode, 0, wrapper.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual((CONFIG / 'admin-name').read_text().strip(), name)
+
+    def update(self, tag, **changes):
+        return subprocess.run(
+            ['/bin/sh', '/usr/local/bin/syscraft', 'update', tag],
+            env={**self.env, **changes}, capture_output=True, text=True, timeout=20,
+        )
+
+    def test_update_requires_offered_tag_and_preserves_installation(self):
+        self.assertEqual(self.execute().returncode, 0)
+        current = (DATA / 'installer/current').resolve()
+        administrator = (DATA / 'postgres/administrator').read_text()
+        self.assertNotEqual(self.update('v0.1.0').returncode, 0)
+        self.assertEqual((DATA / 'installer/current').resolve(), current)
+
+        self.log.write_text('')
+        updated = self.update('v0.2.0', SYSCRAFT_PUBLIC_URL='https://override.example.com')
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertEqual((DATA / 'installer/previous').resolve(), current)
+        self.assertEqual((DATA / 'installer/current/source-ref').read_text().strip(), 'v0.2.0')
+        self.assertEqual((DATA / 'postgres/administrator').read_text(), administrator)
+        self.assertEqual((CONFIG / 'public-url').read_text().strip(), 'https://panel.example.com')
+        self.assertFalse(any(command[-1] == 'setup' for command in self.commands()))
+        self.assertTrue(any(any(arg.endswith('/refs/tags/v0.2.0') for arg in command)
+                            for command in self.commands()))
+
+    def test_update_rejects_changed_schema_and_restores_runtime_on_failure(self):
+        self.assertEqual(self.execute().returncode, 0)
+        current = (DATA / 'installer/current').resolve()
+        failed = self.update('v0.2.0', FAIL_UP='1')
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('previous runtime is running', failed.stderr)
+        self.assertTrue(any(command[:3] == ['docker', 'image', 'tag'] for command in self.commands()))
+        self.assertEqual((DATA / 'installer/current').resolve(), current)
+
+        baseline = current / 'apps/console/drizzle/0000_syscraft.sql'
+        baseline.write_text('different schema')
+        self.log.write_text('')
+        refused = self.update('v0.2.0')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('changes the database baseline', refused.stderr)
+        self.assertFalse(any('build' in command for command in self.commands()))
+        self.assertEqual((DATA / 'installer/current').resolve(), current)
 
     def test_installs_missing_docker_from_official_packages(self):
         (self.bin / 'docker').unlink()

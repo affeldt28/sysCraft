@@ -182,9 +182,38 @@ EOF
   install -m 0755 "$installer_temp/syscraft" /usr/local/bin/syscraft
 }
 
+check_update() {
+  installer_previous=$(readlink "$installer_root/current") ||
+    die 'An installer-managed SysCraft installation is required.'
+  installer_available=$(docker compose -f "$installer_previous/ops/production/compose.yaml" \
+    exec -T console bun ops/containers/check-release.ts --tag </dev/null) ||
+    die 'Could not verify the release. Check that the console is running and can reach GitHub.'
+  [ "$installer_available" = "$installer_update" ] ||
+    die 'That release is no longer offered. Run sudo syscraft check-update.'
+}
+
+restore_runtime() {
+  log 'Attempting to restart the previous application image.'
+  docker image tag "$installer_previous_image" syscraft:local &&
+    docker compose -f "$installer_previous/ops/production/compose.yaml" \
+      up -d --no-build --wait --wait-timeout 180 console agent || return 1
+  if [ "$SYSCRAFT_HTTPS_PROXY" = caddy ]; then
+    docker compose -f "$installer_previous/ops/production/compose.yaml" \
+      --profile edge up -d --no-build --wait --wait-timeout 180 caddy || return 1
+  fi
+}
+
 main() {
+  installer_update=''
   case "${1:-}" in
     -h|--help) printf '%s\n' 'Usage: sudo sh install.sh [--non-interactive]' 'Variables: SYSCRAFT_REF (main), SYSCRAFT_PUBLIC_URL, SYSCRAFT_ADMIN_EMAIL, SYSCRAFT_ADMIN_NAME,' 'SYSCRAFT_ADMIN_PASSWORD_FILE, SYSCRAFT_HTTPS_PROXY (caddy|external), SYSCRAFT_INSTALL_DOCKER (1|0).'; return;;
+    --update)
+      [ "$#" = 2 ] && printf '%s\n' "$2" | grep -Eq '^v?(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})$' ||
+        die 'Usage: sudo syscraft update <release-tag>'
+      case "$2" in *[!v0-9.]*) die 'Invalid release tag.';; esac
+      installer_update=$2
+      SYSCRAFT_NONINTERACTIVE=1
+      ;;
     --non-interactive) SYSCRAFT_NONINTERACTIVE=1;;
     '') ;;
     *) die 'Unknown option. Use --help.';;
@@ -197,23 +226,51 @@ main() {
   exec 9>"$installer_root/install.lock"
   flock -n 9 || die 'Another SysCraft installation is running.'
   installer_temp=$(mktemp -d /tmp/syscraft-install.XXXXXX)
+  if [ -n "$installer_update" ]; then
+    # An update uses the installed configuration even when invoked with inherited overrides.
+    unset SYSCRAFT_PUBLIC_URL SYSCRAFT_ADMIN_EMAIL SYSCRAFT_ADMIN_NAME SYSCRAFT_HTTPS_PROXY SYSCRAFT_REF
+    [ -f "$installer_config/install-complete" ] ||
+      die 'Finish installing SysCraft before updating.'
+  fi
   configuration
   password
   check_docker
+  if [ -n "$installer_update" ]; then check_update; fi
   command -v tar >/dev/null 2>&1 || die 'Install tar, then retry.'
   command -v gzip >/dev/null 2>&1 || die 'Install gzip, then retry.'
   installer_ref=${SYSCRAFT_REF:-main}
   case "$installer_ref" in ''|-*|/*|*..*|*[!a-zA-Z0-9._/-]*) die 'SYSCRAFT_REF must be a Git branch, tag, or commit.';; esac
+  installer_download_ref=$installer_ref
+  if [ -n "$installer_update" ]; then
+    installer_ref=$installer_update
+    installer_download_ref=refs/tags/$installer_update
+  fi
   installer_release=$(mktemp -d "$installer_root/releases/release.XXXXXX")
   log "Downloading $installer_repository ($installer_ref)."
-  download "https://codeload.github.com/$installer_repository/tar.gz/$installer_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and SYSCRAFT_REF.'
+  download "https://codeload.github.com/$installer_repository/tar.gz/$installer_download_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and the selected ref.'
   tar -xzf "$installer_temp/source.tar.gz" -C "$installer_release" --strip-components=1
   for installer_file in install.sh Dockerfile syscraft ops/production/compose.yaml ops/production/Caddyfile ops/containers/healthcheck.ts; do
     [ -f "$installer_release/$installer_file" ] || die "The archive is missing $installer_file.";
   done
+  if [ -n "$installer_update" ]; then
+    installer_baseline=apps/console/drizzle/0000_syscraft.sql
+    cmp -s "$installer_previous/$installer_baseline" "$installer_release/$installer_baseline" ||
+      die 'The release changes the database baseline. Review the release notes for a manual upgrade.'
+    installer_console=$(docker compose -f "$installer_previous/ops/production/compose.yaml" ps -q console)
+    installer_previous_image=$(docker inspect --format '{{.Image}}' "$installer_console") ||
+      die 'Could not identify the running console image.'
+  fi
   printf '%s\n' "$installer_ref" >"$installer_release/source-ref"
-  log 'Building containers, provisioning PostgreSQL and the administrator, and waiting for readiness.'
-  printf '%s' "$installer_password" | sh "$installer_release/syscraft" setup
+  if [ -n "$installer_update" ]; then
+    log 'Building the selected release and waiting for readiness.'
+    if ! sh "$installer_release/syscraft" up; then
+      restore_runtime || die 'Update failed and the previous runtime could not be restarted. Inspect sudo syscraft logs.'
+      die 'Update failed. The previous runtime is running.'
+    fi
+  else
+    log 'Building containers, provisioning PostgreSQL and the administrator, and waiting for readiness.'
+    printf '%s' "$installer_password" | sh "$installer_release/syscraft" setup
+  fi
   unset installer_password
   if [ -L "$installer_root/current" ]; then
     installer_previous=$(readlink "$installer_root/current")
