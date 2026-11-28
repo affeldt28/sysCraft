@@ -337,6 +337,25 @@ pub async fn apply_website(
     id: &str,
     hosts: &[String],
 ) -> Result<(), ApiError> {
+    write_website_routes(store, server, id, hosts, false).await
+}
+
+pub async fn edit_website_routes(
+    store: &Store,
+    server: &str,
+    id: &str,
+    hosts: &[String],
+) -> Result<(), ApiError> {
+    write_website_routes(store, server, id, hosts, true).await
+}
+
+async fn write_website_routes(
+    store: &Store,
+    server: &str,
+    id: &str,
+    hosts: &[String],
+    require_existing_route: bool,
+) -> Result<(), ApiError> {
     let mut dynamic = Dynamic::website(id, hosts)?;
     if let Some(security) = store
         .journal
@@ -377,6 +396,9 @@ pub async fn apply_website(
     let bytes = serde_json::to_vec(&expected).map_err(|_| ApiError::Internal)?;
     // Phase 5 installations retain their working static configuration until an explicit migration.
     if !managed_api {
+        if require_existing_route {
+            return Err(ApiError::Conflict);
+        }
         return upload(
             &docker,
             &proxy.docker_id,
@@ -403,6 +425,9 @@ pub async fn apply_website(
     let pending = format!("site-{id}.pending");
     let backup = format!("site-{id}.backup");
     let existed = !current["routers"][format!("site-{id}@file")].is_null();
+    if require_existing_route && !existed {
+        return Err(ApiError::Conflict);
+    }
     let previous = if existed {
         let content = exec(
             &docker,
@@ -421,10 +446,14 @@ pub async fn apply_website(
         file_command(&docker, &proxy, "cp", &[&name, &backup]).await?;
     }
     upload(&docker, &proxy.docker_id, DIRECTORY, &pending, &bytes).await?;
-    file_command(&docker, &proxy, "mv", &[&pending, &name]).await?;
+    file_command(&docker, &proxy, "mv", &[&pending, &name])
+        .await
+        .map_err(|_| ApiError::Internal)?;
     if wait_effective(&docker, &proxy, &expected).await.is_err() {
         if existed {
-            file_command(&docker, &proxy, "mv", &[&backup, &name]).await?;
+            file_command(&docker, &proxy, "mv", &[&backup, &name])
+                .await
+                .map_err(|_| ApiError::Internal)?;
             wait_effective(
                 &docker,
                 &proxy,

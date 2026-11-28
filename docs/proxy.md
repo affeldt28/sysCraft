@@ -31,10 +31,10 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 
 ### Remaining Phase 6 milestones
 
-- Domain/route entities, multiple-domain editing and Docker application backends.
+- Domain/route entities and Docker application backends.
 - Explicit migration of existing static configuration, ACME resolver settings and persistent certificate storage.
 - Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
-- Controlled reusable middleware, canonical WordPress URL updates and domain redirects.
+- Controlled reusable middleware and managed domain redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
 
 Phase 7 database management remains outside this work.
@@ -72,3 +72,18 @@ ownership and public reachability require independent verification.
 DNS observations add a nullable field to the generated fresh-install baseline.
 Use a fresh database for this pre-release schema. Existing data is never reset
 automatically.
+
+
+### WordPress aliases
+
+Use **Add alias** or **Remove alias** on the Domains tab of a deployed WordPress
+site. SysCraft reserves new hostnames before dispatch, checks the managed Traefik
+router, and releases removed hostnames after a successful operation receipt.
+Make an existing alias primary to update WordPress’s home and site URL after
+verifying the Traefik route. The agent verifies the new HTTP response and restores
+the previous settings on a handled failure. The previous hostname stays assigned
+as an alias. A proxy with managed routing observation is required.
+
+An interrupted update retains its hostname reservation and flags the operation
+for inspection. Keep the reservation until the agent journal and Traefik route
+have been reconciled.

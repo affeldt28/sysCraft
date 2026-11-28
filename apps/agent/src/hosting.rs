@@ -74,6 +74,39 @@ pub struct Secrets {
     pub salts: BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DomainChange {
+    Add { hostname: String },
+    Remove { hostname: String },
+    Promote { hostname: String },
+}
+impl DomainChange {
+    fn apply(&self, current: &[String]) -> Result<Vec<String>, ApiError> {
+        let mut hosts = current.to_vec();
+        match self {
+            Self::Add { hostname: name }
+                if hostname(name) && hosts.len() < 50 && !hosts.contains(name) =>
+            {
+                hosts.push(name.clone());
+            }
+            Self::Remove { hostname: name } if hosts.iter().skip(1).any(|host| host == name) => {
+                hosts.retain(|host| host != name);
+            }
+            Self::Promote { hostname: name } => {
+                let position = hosts
+                    .iter()
+                    .position(|host| host == name)
+                    .filter(|position| *position > 0)
+                    .ok_or(ApiError::Validation)?;
+                let promoted = hosts.remove(position);
+                hosts.insert(0, promoted);
+            }
+            _ => return Err(ApiError::Validation),
+        }
+        Ok(hosts)
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebsiteSpec {
     #[serde(default)]
@@ -87,6 +120,8 @@ pub struct WebsiteSpec {
     pub secrets: Secrets,
     pub database_root_password: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_change: Option<DomainChange>,
     pub wordpress_command: Option<String>,
     pub slug: Option<String>,
     pub purge_data: bool,
@@ -115,7 +150,13 @@ pub(crate) fn hostname(value: &str) -> bool {
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
         self.runtime.validate()?;
+        if (self.command == "domain") != self.domain_change.is_some() {
+            return Err(ApiError::Validation);
+        }
         if self.runtime.r#type != "wordpress" {
+            if self.domain_change.is_some() {
+                return Err(ApiError::Validation);
+            }
             return crate::github::validate(self, op);
         }
         if let Some(binding) = &self.managed_database {
@@ -131,7 +172,13 @@ impl WebsiteSpec {
             || self.title.len() > 160
             || self.title.contains('\0')
             || self.hostnames.is_empty()
-            || self.hostnames.len() > 2
+            || self.hostnames.len() > 50
+            || self
+                .hostnames
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != self.hostnames.len()
             || self.hostnames.iter().any(|v| !hostname(v))
             || !hex(&self.database_root_password)
             || !hex(&self.secrets.database_password)
@@ -167,6 +214,7 @@ impl WebsiteSpec {
                 "delete",
                 "configure",
                 "wordpress",
+                "domain",
             ]
             .contains(&self.command.as_str())
         {
@@ -564,6 +612,89 @@ async fn wp(
     argv.extend(args);
     exec(docker, &helper.docker_id, argv, vec![], stdin).await
 }
+async fn change_wordpress_origin(
+    docker: &Docker,
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+    new_host: &str,
+    port: u16,
+) -> Result<(), ApiError> {
+    let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+    let actual = verify(docker, &app, store).await?;
+    if actual["State"]["Running"] != true {
+        return Err(ApiError::Conflict);
+    }
+    let old = url::Url::parse(&format!("http://{}:{port}", spec.hostnames[0]))
+        .map_err(|_| ApiError::Validation)?;
+    let new = format!("http://{new_host}:{port}");
+    let keys = ["home", "siteurl"];
+    let mut originals = Vec::new();
+    for key in keys {
+        let value = wp(
+            docker,
+            store,
+            op,
+            spec,
+            vec!["option".into(), "get".into(), key.into()],
+            None,
+        )
+        .await?;
+        if url::Url::parse(value.trim()).ok().as_ref() != Some(&old) {
+            return Err(ApiError::Conflict);
+        }
+        originals.push(value.trim().to_owned());
+    }
+    let set_option = |key: &str, value: &str| {
+        wp(
+            docker,
+            store,
+            op,
+            spec,
+            vec!["option".into(), "update".into(), key.into(), value.into()],
+            None,
+        )
+    };
+    let result = async {
+        for key in keys {
+            set_option(key, &new).await?;
+        }
+        for key in keys {
+            let value = wp(docker, store, op, spec, vec!["option".into(), "get".into(), key.into()], None).await?;
+            if value.trim() != new {
+                return Err(ApiError::Conflict);
+            }
+        }
+        let proxy = label_name(&spec.server_id, "proxy");
+        let probe = format!(
+            "$c=stream_context_create(['http'=>['header'=>['Host: {new_host}:{port}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{proxy}:8080/',false,$c);exit(isset($http_response_header[0])&&str_contains($http_response_header[0],' 200 ')?0:1);"
+        );
+        exec(docker, &app.docker_id, vec!["php".into(), "-r".into(), probe], vec![], None).await?;
+        Ok(())
+    }.await;
+    if result.is_err() {
+        let mut restored = true;
+        for (key, original) in keys.into_iter().zip(&originals) {
+            restored &= set_option(key, original).await.is_ok();
+            restored &= wp(
+                docker,
+                store,
+                op,
+                spec,
+                vec!["option".into(), "get".into(), key.into()],
+                None,
+            )
+            .await
+            .is_ok_and(|value| value.trim() == original);
+        }
+        return Err(if restored {
+            ApiError::Conflict
+        } else {
+            ApiError::Internal
+        });
+    }
+    Ok(())
+}
 fn wordpress_arguments(command: &str, slug: Option<&str>) -> Result<Option<Vec<String>>, ApiError> {
     let args = match command {
         "info" => None,
@@ -700,7 +831,14 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             if record.runtime != spec.runtime && spec.command != "configure" {
                 return Err(ApiError::Conflict);
             }
-            if record.server_id != spec.server_id || record.hostnames != spec.hostnames {
+            if record.server_id != spec.server_id
+                || record.hostnames.first() != spec.hostnames.first()
+                || record.hostnames.len() != spec.hostnames.len()
+                || record
+                    .hostnames
+                    .iter()
+                    .any(|host| !spec.hostnames.contains(host))
+            {
                 return Err(ApiError::Forbidden);
             }
         } else if spec.command != "deploy" {
@@ -732,6 +870,55 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }
         }
         store.save(&j).await?;
+    }
+    if let Some(change) = &spec.domain_change {
+        let hosts = {
+            let journal = store.journal.lock().await;
+            let site = journal
+                .websites
+                .get(&op.resource_id)
+                .ok_or(ApiError::NotFound)?;
+            if site.deleted {
+                return Err(ApiError::NotFound);
+            }
+            let hosts = change.apply(&site.hostnames)?;
+            if journal.websites.iter().any(|(id, other)| {
+                id != &op.resource_id
+                    && !other.deleted
+                    && other.hostnames.iter().any(|host| hosts.contains(host))
+            }) {
+                return Err(ApiError::Conflict);
+            }
+            hosts
+        };
+        if matches!(change, DomainChange::Promote { .. }) {
+            crate::proxy::edit_website_routes(
+                store,
+                &spec.server_id,
+                &op.resource_id,
+                &spec.hostnames,
+            )
+            .await?;
+            change_wordpress_origin(&docker, store, op, spec, &hosts[0], routing_http_port).await?;
+        } else {
+            crate::proxy::edit_website_routes(store, &spec.server_id, &op.resource_id, &hosts)
+                .await?;
+        }
+        let mut journal = store.journal.lock().await;
+        let site = journal
+            .websites
+            .get_mut(&op.resource_id)
+            .ok_or(ApiError::Internal)?;
+        let previous = std::mem::replace(&mut site.hostnames, hosts);
+        if store.save(&journal).await.is_err() {
+            journal
+                .websites
+                .get_mut(&op.resource_id)
+                .ok_or(ApiError::Internal)?
+                .hostnames = previous;
+            return Err(ApiError::Internal);
+        }
+        return Ok(());
     }
     if spec.runtime.r#type != "wordpress" {
         return crate::github::execute(store, op, spec).await;

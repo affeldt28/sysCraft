@@ -600,6 +600,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 		enabled: tab === 'domains',
 		refetchInterval: 15000,
 	});
+	const [alias, setAlias] = useState('');
 	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
 	const [ack, setAck] = useState(false),
 		[purgeData, setPurgeData] = useState(false),
@@ -621,7 +622,10 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					},
 				}),
 			),
-		onSuccess: () => cache.invalidateQueries({ queryKey: ['website', id] }),
+		onSuccess: (_, submitted) => {
+			if (submitted.domainChange?.action === 'add') setAlias('');
+			return cache.invalidateQueries({ queryKey: ['website', id] });
+		},
 	});
 	const site = query.data,
 		parsed = websiteObservationSchema.safeParse(site?.observation),
@@ -945,6 +949,30 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					{routing.error && (
 						<p role="alert">Unable to observe Traefik: {routing.error.message}</p>
 					)}
+					{site.lastDeploymentAt && site.desiredState !== 'deleted' && (
+						<form
+							className="flex flex-wrap items-end gap-3 py-3"
+							onSubmit={(event) => {
+								event.preventDefault();
+								command.mutate({
+									command: 'domain',
+									domainChange: { action: 'add', hostname: alias },
+								});
+							}}
+						>
+							<Field label="Additional hostname">
+								<Input
+									value={alias}
+									required
+									maxLength={253}
+									onChange={(event) => setAlias(event.target.value)}
+								/>
+							</Field>
+							<Button type="submit" disabled={busy}>
+								Add alias
+							</Button>
+						</form>
+					)}
 					{site.domains.map((domain) => (
 						<DomainDns
 							key={domain.hostname}
@@ -957,9 +985,39 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 											?.status
 							}
 							routingPending={routing.isPending}
+							onRemove={
+								!domain.primary &&
+								site.lastDeploymentAt &&
+								site.desiredState !== 'deleted'
+									? () =>
+											command.mutate({
+												command: 'domain',
+												domainChange: {
+													action: 'remove',
+													hostname: domain.hostname,
+												},
+											})
+									: undefined
+							}
+							onPromote={
+								!domain.primary &&
+								site.observedState === 'running' &&
+								site.lastDeploymentAt
+									? () =>
+											command.mutate({
+												command: 'domain',
+												domainChange: {
+													action: 'promote',
+													hostname: domain.hostname,
+												},
+											})
+									: undefined
+							}
+							routeChangePending={busy}
 						/>
 					))}
 					<p className="mt-4 text-sm">HTTPS and redirect management are unavailable.</p>
+					<OperationPanel serverId={site.serverId} resourceId={id} />
 				</Card>
 			)}
 			{tab === 'wordpress' && (
@@ -1238,11 +1296,17 @@ function DomainDns({
 	domain,
 	routeStatus,
 	routingPending,
+	onRemove,
+	onPromote,
+	routeChangePending,
 }: {
 	siteId: string;
 	domain: WebsiteDomain;
 	routeStatus?: keyof typeof routeLabels;
 	routingPending: boolean;
+	onRemove?: () => void;
+	onPromote?: () => void;
+	routeChangePending: boolean;
 }) {
 	const client = useQueryClient();
 	const inspection = useMutation({
@@ -1271,6 +1335,28 @@ function DomainDns({
 			>
 				{inspection.isPending ? 'Checking DNS…' : 'Inspect DNS'}
 			</Button>
+			{onPromote && (
+				<Button
+					className="ml-2"
+					variant="outline"
+					disabled={routeChangePending}
+					aria-label={`Make ${domain.hostname} primary`}
+					onClick={onPromote}
+				>
+					Make primary
+				</Button>
+			)}
+			{onRemove && (
+				<Button
+					className="ml-2"
+					variant="outline"
+					disabled={routeChangePending}
+					aria-label={`Remove alias ${domain.hostname}`}
+					onClick={onRemove}
+				>
+					Remove alias
+				</Button>
+			)}
 			{inspection.error && <p role="alert">{inspection.error.message}</p>}
 			{result && (
 				<div className="space-y-2 break-words text-sm">

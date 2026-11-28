@@ -380,6 +380,7 @@ export function websiteBody(
 					unseal(infra.encryptedSecrets) as { database_password: string }
 				).database_password,
 				command,
+				domain_change: options?.domainChange,
 				wordpress_command: options?.wordpressCommand ?? null,
 				slug: options?.slug ?? null,
 				purge_data: options?.purgeData ?? false,
@@ -401,7 +402,10 @@ async function enqueueWebsite(
 		host = await server(row.serverId),
 		identity = enrollments(process.env)[host.endpointRef]?.identity;
 	if (!identity) throw new ControlError('agent_unavailable');
-	if (row.runtime.type !== 'wordpress' && (command === 'wordpress' || options?.purgeDatabase))
+	if (
+		row.runtime.type !== 'wordpress' &&
+		(['wordpress', 'domain'].includes(command) || options?.purgeDatabase)
+	)
 		throw new ControlError('validation_error');
 	if (options?.runtime && options.runtime.type !== row.runtime.type)
 		throw new ControlError('validation_error');
@@ -453,11 +457,35 @@ async function enqueueWebsite(
 			.select()
 			.from(websiteDomains)
 			.where(eq(websiteDomains.websiteId, id));
+		const domainChange = options?.domainChange;
+		if (domainChange) {
+			const [current] = await tx.select().from(websites).where(eq(websites.id, id));
+			if (!current?.lastDeploymentAt || current.desiredState === 'deleted')
+				throw new ControlError('validation_error');
+			if (domainChange.action === 'add') {
+				if (domains.length >= 50) throw new ControlError('validation_error');
+				const [reservation] = await tx
+					.insert(websiteDomains)
+					.values({ hostname: domainChange.hostname, websiteId: id })
+					.onConflictDoNothing()
+					.returning();
+				if (!reservation) throw new ControlError('conflict');
+			} else if (
+				!domains.some(
+					(domain) => !domain.primary && domain.hostname === domainChange.hostname,
+				)
+			) {
+				throw new ControlError('validation_error');
+			}
+		}
 		const operationId = crypto.randomUUID();
 		const body = websiteBody(
 			row,
 			identity,
-			[row.primaryDomain, ...domains.filter((d) => !d.primary).map((d) => d.hostname)],
+			[
+				domains.find((d) => d.primary)?.hostname ?? row.primaryDomain,
+				...domains.filter((d) => !d.primary).map((d) => d.hostname),
+			],
 			infra,
 			operationId,
 			command,
@@ -524,6 +552,9 @@ async function enqueueWebsite(
 			metadata: {
 				operationId,
 				serverId: row.serverId,
+				...(domainChange
+					? { domainAction: domainChange.action, hostname: domainChange.hostname }
+					: {}),
 				...(command === 'wordpress'
 					? { wordpressCommand: options?.wordpressCommand, slug: options?.slug }
 					: {}),

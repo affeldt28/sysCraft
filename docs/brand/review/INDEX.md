@@ -148,3 +148,11 @@ Captured from the disposable console with PostgreSQL and administrator authentic
 
 - [Light desktop appearance settings](screenshots/syscraft-authenticated-settings-light.png)
 - [Dark mobile navigation with keyboard focus](screenshots/syscraft-authenticated-navigation-dark.png)
+
+## WordPress domain editor
+
+Captured with a deployed WordPress site and managed Traefik in the disposable
+browser acceptance environment.
+
+- [Light desktop domain editor](screenshots/syscraft-domain-editor-light.png)
+- [Dark mobile domain editor with focus](screenshots/syscraft-domain-editor-dark.png)

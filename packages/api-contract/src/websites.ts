@@ -152,7 +152,15 @@ export const websiteCommandSchema = z
 			'delete',
 			'configure',
 			'wordpress',
+			'domain',
 		]),
+		domainChange: z
+			.object({
+				action: z.enum(['add', 'remove', 'promote']),
+				hostname: websiteHostnameSchema,
+			})
+			.strict()
+			.optional(),
 		wordpressCommand: wordpressCommandSchema.optional(),
 		slug: wordpressSlugSchema.optional(),
 		purgeData: z.boolean().default(false),
@@ -162,6 +170,11 @@ export const websiteCommandSchema = z
 	})
 	.strict()
 	.superRefine((value, ctx) => {
+		if ((value.command === 'domain') !== Boolean(value.domainChange))
+			ctx.addIssue({
+				code: 'custom',
+				message: 'Select a domain change for a domain operation.',
+			});
 		if ((value.purgeData || value.purgeDatabase) && value.command !== 'delete')
 			ctx.addIssue({
 				code: 'custom',

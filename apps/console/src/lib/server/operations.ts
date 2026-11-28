@@ -460,6 +460,19 @@ export async function tick() {
 					await (await import('./backups')).applyBackupResult(tx, row, receipt);
 				}
 				if (row.resourceType === 'website') {
+					if (
+						row.type === 'website_domain' &&
+						terminal &&
+						!receipt.manual_intervention &&
+						['Succeeded', 'Failed'].includes(receipt.status) &&
+						row.payload
+					)
+						await finishDomainReservation(
+							tx,
+							row.resourceId,
+							row.payload,
+							receipt.status === 'Succeeded',
+						);
 					if (row.type === 'website_deploy' && terminal) {
 						await (await import('./database-websites')).finishWebsiteDatabase(
 							tx,
@@ -718,6 +731,52 @@ export async function reconcileOperation(id: string, actor: string) {
 	return { id };
 }
 
+async function finishDomainReservation(
+	tx: Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0],
+	websiteId: string,
+	payload: string,
+	succeeded: boolean,
+) {
+	const { domain_change: change } = (
+		unseal(payload) as {
+			request: {
+				spec: { domain_change: { action: 'add' | 'remove' | 'promote'; hostname: string } };
+			};
+		}
+	).request.spec;
+	if (change.action === 'promote' && succeeded) {
+		await tx
+			.update(websiteDomains)
+			.set({ primary: false })
+			.where(and(eq(websiteDomains.websiteId, websiteId), eq(websiteDomains.primary, true)));
+		const [promoted] = await tx
+			.update(websiteDomains)
+			.set({ primary: true })
+			.where(
+				and(
+					eq(websiteDomains.websiteId, websiteId),
+					eq(websiteDomains.hostname, change.hostname),
+				),
+			)
+			.returning();
+		if (!promoted) throw new ControlError('conflict');
+		await tx
+			.update(websites)
+			.set({ primaryDomain: change.hostname })
+			.where(eq(websites.id, websiteId));
+	}
+	if ((change.action === 'remove' && succeeded) || (change.action === 'add' && !succeeded))
+		await tx
+			.delete(websiteDomains)
+			.where(
+				and(
+					eq(websiteDomains.websiteId, websiteId),
+					eq(websiteDomains.hostname, change.hostname),
+					eq(websiteDomains.primary, false),
+				),
+			);
+}
+
 export async function cancelOperation(id: string, actor: string) {
 	await database().db.transaction(async (tx) => {
 		const [row] = await tx.select().from(operations).where(eq(operations.id, id)).for('update');
@@ -761,6 +820,8 @@ export async function cancelOperation(id: string, actor: string) {
 				);
 			}
 		}
+		if (row.type === 'website_domain' && row.payload)
+			await finishDomainReservation(tx, row.resourceId, row.payload, false);
 		if (row.resourceType === 'website')
 			await tx
 				.update(websites)

@@ -93,6 +93,38 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	await expect(
 		page.getByText('Expected endpoint hosting-test.local', { exact: true }),
 	).toBeVisible();
+	await page.getByLabel('Additional hostname').fill('browser-alias.localhost');
+	await page.getByRole('button', { name: 'Add alias', exact: true }).click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(2, {
+		timeout: 30000,
+	});
+	const alias = page
+		.getByRole('heading', { name: 'browser-alias.localhost', exact: true })
+		.locator('..');
+	await expect(alias.getByText('Enabled in Traefik', { exact: true })).toBeVisible({
+		timeout: 30000,
+	});
+	await alias
+		.getByRole('button', { name: 'Make browser-alias.localhost primary', exact: true })
+		.click();
+	await expect(
+		page.getByRole('heading', { name: 'browser-alias.localhost · Primary', exact: true }),
+	).toBeVisible({ timeout: 30000 });
+	await page
+		.getByRole('button', { name: 'Make browser-wordpress.localhost primary', exact: true })
+		.click();
+	await expect(
+		page.getByRole('heading', { name: 'browser-wordpress.localhost · Primary', exact: true }),
+	).toBeVisible({ timeout: 30000 });
+	await alias
+		.getByRole('button', { name: 'Remove alias browser-alias.localhost', exact: true })
+		.click();
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(5, {
+		timeout: 30000,
+	});
+	await expect(
+		page.getByRole('heading', { name: 'browser-alias.localhost', exact: true }),
+	).toHaveCount(0);
 	await page.goto(siteUrl);
 	if (process.env.SYSCRAFT_TEST_SECURITY_BROWSER === '1') await verifySecurityFlow(page, siteUrl);
 	await page.goto('/proxy');
@@ -120,15 +152,15 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 		.check();
 	await page.getByRole('button', { name: 'Save and recreate runtime', exact: true }).click();
 	await page.goto(siteUrl);
-	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(3, {
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(7, {
 		timeout: 120000,
 	});
 	await page.getByRole('button', { name: 'Stop', exact: true }).click();
-	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(4, {
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(8, {
 		timeout: 30000,
 	});
 	await page.getByRole('button', { name: 'Start', exact: true }).click();
-	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(5, {
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(9, {
 		timeout: 30000,
 	});
 	await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
@@ -139,7 +171,7 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	await expect(page.getByLabel('Permanently delete website database and user')).not.toBeChecked();
 	await page.getByRole('button', { name: 'Remove website', exact: true }).click();
 	await page.goto(siteUrl);
-	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(6, {
+	await expect(page.getByText('Succeeded · 100%', { exact: true })).toHaveCount(10, {
 		timeout: 30000,
 	});
 	await expect(page.getByText('Status: deleted', { exact: false })).toBeVisible();

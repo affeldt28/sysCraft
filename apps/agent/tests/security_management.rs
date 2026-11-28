@@ -364,6 +364,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         },
         database_root_password: "c".repeat(64),
         command: "deploy".into(),
+        domain_change: None,
         wordpress_command: None,
         slug: None,
         purge_data: false,
