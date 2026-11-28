@@ -161,6 +161,23 @@ This does not provide database rollback. Failed installation does not reset an
 existing administrator. From a checkout, `sh syscraft setup` provides the same
 containerized setup workflow.
 
+## Console layout
+
+The signed-in console uses the [shadcn/ui sidebar-07 layout](https://ui.shadcn.com/blocks#sidebar-07)
+with the sysCraft logo in the sidebar header. Use the button next to the breadcrumbs
+to collapse the desktop sidebar to icons or expand it again. SysCraft remembers
+your choice in the browser. On screens narrower than 768 px, the same navigation
+opens in a sheet. Select a destination or press Escape to close it. Use
+`Ctrl+K` or `⌘K` to open global search.
+
+Routes rendered inside `AppShell` inherit the layout automatically. Add sidebar
+destinations in `apps/console/src/components/app-shell.tsx`. The sidebar, sheet,
+breadcrumbs, and separator live in `apps/console/src/components/ui/`. Shared
+cards, badges, fields, dialogs, dropdown menus, and tables use primitives from that directory
+through `components/shared/ui.tsx`. Use the shared components for standard
+page workflows and the primitives when composing a new interface. Both use
+the existing SysCraft tokens in `apps/console/src/styles/globals.css`.
+
 ## Development
 
 Install Docker Engine and Compose with Watch support, then run:

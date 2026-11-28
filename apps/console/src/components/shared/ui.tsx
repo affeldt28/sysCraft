@@ -1,7 +1,22 @@
 import { Link } from '@tanstack/react-router';
-import { AlertDialog, ContextMenu, Dialog, DropdownMenu } from 'radix-ui';
+import { AlertDialog, ContextMenu } from 'radix-ui';
 import { createContext, type FormEvent, type ReactNode, useContext, useId, useState } from 'react';
+import { Badge as StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+	CardContent,
+	CardDescription,
+	CardHeader,
+	Card as CardRoot,
+	CardTitle,
+} from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
 	Check,
 	ChevronDown,
@@ -11,7 +26,17 @@ import {
 	Search,
 	X,
 } from '@/components/ui/icons';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
 import { useMock } from '@/lib/mock/context';
 import { delay } from '@/lib/mock/service';
 import { cn } from '@/lib/utils';
@@ -65,17 +90,15 @@ export function Card({
 	className?: string;
 }) {
 	return (
-		<section className={cn('panel content-panel', className)}>
+		<CardRoot className={className}>
 			{title && (
-				<div className="panel-heading">
-					<h2>{title}</h2>
-					{description && (
-						<p className="text-xs text-muted-foreground mt-1">{description}</p>
-					)}
-				</div>
+				<CardHeader>
+					<CardTitle>{title}</CardTitle>
+					{description && <CardDescription>{description}</CardDescription>}
+				</CardHeader>
 			)}
-			<div className="panel-body">{children}</div>
-		</section>
+			<CardContent>{children}</CardContent>
+		</CardRoot>
 	);
 }
 export function Badge({ status }: { status: string }) {
@@ -92,9 +115,8 @@ export function Badge({ status }: { status: string }) {
 		'Unread',
 	];
 	return (
-		<span
+		<StatusBadge
 			className={cn(
-				'status-badge',
 				positive.some((label) => label.toLowerCase() === status.toLowerCase())
 					? 'positive'
 					: negative.some((label) => label.toLowerCase() === status.toLowerCase())
@@ -110,7 +132,7 @@ export function Badge({ status }: { status: string }) {
 		>
 			<span aria-hidden="true" className="status-dot" />
 			{status}
-		</span>
+		</StatusBadge>
 	);
 }
 export function Usage({ value, label }: { value: number; label?: string }) {
@@ -242,7 +264,7 @@ export function Field({
 					})}
 				</SearchableSelect>
 			) : type === 'textarea' ? (
-				<textarea
+				<Textarea
 					id={id}
 					name={name}
 					value={value}
@@ -254,7 +276,7 @@ export function Field({
 					className="font-mono text-xs"
 				/>
 			) : (
-				<input
+				<Input
 					id={id}
 					name={name}
 					type={type}
@@ -371,23 +393,15 @@ export function Modal({
 	children: ReactNode;
 }) {
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Overlay className="dialog-overlay" />
-				<Dialog.Content className="dialog-content">
-					<Dialog.Title className="text-lg font-semibold pr-8">{title}</Dialog.Title>
-					<Dialog.Description className="mt-2 mb-6 text-sm text-muted-foreground">
-						{description ?? 'Review the details before continuing.'}
-					</Dialog.Description>
-					<Dialog.Close asChild>
-						<button className="dialog-close" aria-label="Close dialog">
-							<X size={18} />
-						</button>
-					</Dialog.Close>
-					{children}
-				</Dialog.Content>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent>
+				<DialogTitle className="pr-8 text-lg font-semibold">{title}</DialogTitle>
+				<DialogDescription className="mt-2 mb-6 text-sm text-muted-foreground">
+					{description ?? 'Review the details before continuing.'}
+				</DialogDescription>
+				{children}
+			</DialogContent>
+		</Dialog>
 	);
 }
 export interface Action {
@@ -406,27 +420,25 @@ export function Actions({
 	trigger?: ReactNode;
 }) {
 	return (
-		<DropdownMenu.Root modal={false}>
-			<DropdownMenu.Trigger asChild>
+		<DropdownMenu modal={false}>
+			<DropdownMenuTrigger asChild>
 				<Button variant="outline" size={trigger ? 'default' : 'icon'} aria-label={label}>
 					{trigger ?? <MoreHorizontal size={16} />}
 				</Button>
-			</DropdownMenu.Trigger>
-			<DropdownMenu.Portal>
-				<DropdownMenu.Content className="menu-content" align="end" sideOffset={6}>
-					{items.map((item) => (
-						<DropdownMenu.Item
-							key={item.label}
-							className={cn('menu-item', item.danger && 'text-destructive')}
-							disabled={item.disabled}
-							onSelect={item.onClick}
-						>
-							{item.label}
-						</DropdownMenu.Item>
-					))}
-				</DropdownMenu.Content>
-			</DropdownMenu.Portal>
-		</DropdownMenu.Root>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				{items.map((item) => (
+					<DropdownMenuItem
+						key={item.label}
+						className={item.danger ? 'text-destructive' : undefined}
+						disabled={item.disabled}
+						onSelect={item.onClick}
+					>
+						{item.label}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 export function FeedbackProvider({ children }: { children: ReactNode }) {
@@ -589,7 +601,7 @@ export function DataTable<T extends { id: string }>({
 			<div className="table-toolbar">
 				<div className="search-input">
 					<Search size={15} />
-					<input
+					<Input
 						aria-label={searchLabel}
 						placeholder={searchLabel}
 						value={query}
@@ -619,132 +631,128 @@ export function DataTable<T extends { id: string }>({
 					)}
 				</div>
 			</div>
-			<div className="table-scroll">
-				<table>
-					<thead>
-						<tr>
-							{bulk && (
-								<th className="w-10">
-									<input
-										type="checkbox"
-										aria-label="Select all on this page"
-										checked={all}
-										onChange={() =>
-											setSelected(
-												all
-													? chosen.filter(
-															(id) =>
-																!visible.some(
-																	(row) => row.id === id,
-																),
-														)
-													: [
-															...new Set([
-																...chosen,
-																...visible.map((row) => row.id),
-															]),
-														],
-											)
-										}
-									/>
-								</th>
-							)}
-							{columns.map((col) => (
-								<th
-									key={col.key}
-									aria-sort={
-										sort === col.key
-											? descending
-												? 'descending'
-												: 'ascending'
-											: 'none'
+			<Table>
+				<TableHeader>
+					<TableRow>
+						{bulk && (
+							<TableHead className="w-10">
+								<Input
+									type="checkbox"
+									aria-label="Select all on this page"
+									checked={all}
+									onChange={() =>
+										setSelected(
+											all
+												? chosen.filter(
+														(id) =>
+															!visible.some((row) => row.id === id),
+													)
+												: [
+														...new Set([
+															...chosen,
+															...visible.map((row) => row.id),
+														]),
+													],
+										)
 									}
+								/>
+							</TableHead>
+						)}
+						{columns.map((col) => (
+							<TableHead
+								key={col.key}
+								aria-sort={
+									sort === col.key
+										? descending
+											? 'descending'
+											: 'ascending'
+										: 'none'
+								}
+							>
+								<button
+									onClick={() => {
+										if (sort === col.key) setDescending(!descending);
+										else {
+											setSort(col.key);
+											setDescending(false);
+										}
+										setPage(1);
+									}}
 								>
-									<button
-										onClick={() => {
-											if (sort === col.key) setDescending(!descending);
-											else {
-												setSort(col.key);
-												setDescending(false);
-											}
-											setPage(1);
-										}}
-									>
-										{col.label}
-										<ChevronDown
-											size={12}
-											className={
-												sort === col.key ? 'opacity-100' : 'opacity-30'
-											}
+									{col.label}
+									<ChevronDown
+										size={12}
+										className={sort === col.key ? 'opacity-100' : 'opacity-30'}
+									/>
+								</button>
+							</TableHead>
+						))}
+						{actions && (
+							<TableHead>
+								<span className="sr-only">Actions</span>
+							</TableHead>
+						)}
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{visible.map((row) => {
+						const content = (
+							<TableRow
+								key={row.id}
+								className={chosen.includes(row.id) ? 'selected' : ''}
+							>
+								{bulk && (
+									<TableCell>
+										<Input
+											type="checkbox"
+											checked={chosen.includes(row.id)}
+											aria-label={`Select ${String(columns[0]?.value(row))}`}
+											onChange={() => toggle(row.id)}
 										/>
-									</button>
-								</th>
-							))}
-							{actions && (
-								<th>
-									<span className="sr-only">Actions</span>
-								</th>
-							)}
-						</tr>
-					</thead>
-					<tbody>
-						{visible.map((row) => {
-							const content = (
-								<tr
-									key={row.id}
-									className={chosen.includes(row.id) ? 'selected' : ''}
-								>
-									{bulk && (
-										<td>
-											<input
-												type="checkbox"
-												checked={chosen.includes(row.id)}
-												aria-label={`Select ${String(columns[0]?.value(row))}`}
-												onChange={() => toggle(row.id)}
-											/>
-										</td>
-									)}
-									{columns.map((col) => (
-										<td key={col.key}>{col.render?.(row) ?? col.value(row)}</td>
-									))}
-									{actions && (
-										<td className="text-right">
-											<Actions
-												label={`Actions for ${String(columns[0]?.value(row))}`}
-												items={actions(row)}
-											/>
-										</td>
-									)}
-								</tr>
-							);
-							return actions ? (
-								<ContextMenu.Root key={row.id} modal={false}>
-									<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
-									<ContextMenu.Portal>
-										<ContextMenu.Content className="menu-content">
-											{actions(row).map((action) => (
-												<ContextMenu.Item
-													key={action.label}
-													onSelect={action.onClick}
-													disabled={action.disabled}
-													className={cn(
-														'menu-item',
-														action.danger && 'text-destructive',
-													)}
-												>
-													{action.label}
-												</ContextMenu.Item>
-											))}
-										</ContextMenu.Content>
-									</ContextMenu.Portal>
-								</ContextMenu.Root>
-							) : (
-								content
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
+									</TableCell>
+								)}
+								{columns.map((col) => (
+									<TableCell key={col.key}>
+										{col.render?.(row) ?? col.value(row)}
+									</TableCell>
+								))}
+								{actions && (
+									<TableCell className="text-right">
+										<Actions
+											label={`Actions for ${String(columns[0]?.value(row))}`}
+											items={actions(row)}
+										/>
+									</TableCell>
+								)}
+							</TableRow>
+						);
+						return actions ? (
+							<ContextMenu.Root key={row.id} modal={false}>
+								<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
+								<ContextMenu.Portal>
+									<ContextMenu.Content className="menu-content">
+										{actions(row).map((action) => (
+											<ContextMenu.Item
+												key={action.label}
+												onSelect={action.onClick}
+												disabled={action.disabled}
+												className={cn(
+													'menu-item',
+													action.danger && 'text-destructive',
+												)}
+											>
+												{action.label}
+											</ContextMenu.Item>
+										))}
+									</ContextMenu.Content>
+								</ContextMenu.Portal>
+							</ContextMenu.Root>
+						) : (
+							content
+						);
+					})}
+				</TableBody>
+			</Table>
 			{visible.length === 0 && (
 				<Empty description={empty ?? 'Try a different search or filter.'} />
 			)}
