@@ -210,6 +210,7 @@ async fn replace_proxy(
         http_port: port(&actual, "8080/tcp")?,
         https_port: port(&actual, "8443/tcp")?,
         access_logs: true,
+        acme: None,
     };
     let mut mounts = vec![];
     for (role, target, read_only) in [

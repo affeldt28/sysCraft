@@ -156,3 +156,11 @@ browser acceptance environment.
 
 - [Light desktop domain editor](screenshots/syscraft-domain-editor-light.png)
 - [Dark mobile domain editor with focus](screenshots/syscraft-domain-editor-dark.png)
+
+## Traefik ACME installer
+
+Captured in a disposable console with a live, enrolled development agent.
+The form shows staging selected before submission.
+
+- [Light desktop ACME installer](screenshots/syscraft-acme-installer-light.png)
+- [Dark mobile ACME installer with focus](screenshots/syscraft-acme-installer-dark.png)

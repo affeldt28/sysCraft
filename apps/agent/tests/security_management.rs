@@ -312,6 +312,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             http_port,
             https_port,
             access_logs: true,
+            acme: None,
         },
     )
     .await

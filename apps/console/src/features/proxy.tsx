@@ -85,6 +85,13 @@ export function Proxies({ serverId }: { serverId?: string }) {
 									Status: {selected.observation.status} · Version:{' '}
 									{selected.observation.version ?? 'Unknown'}
 								</p>
+								<p className="mt-2 text-sm">
+									{selected.observation.acme_environment
+										? `ACME resolver configured · Let's Encrypt ${selected.observation.acme_environment}`
+										: selected.observation.acme_environment === null
+											? 'ACME resolver unconfigured'
+											: 'ACME configuration unavailable'}
+								</p>
 								{selected.observation.observation === 'unavailable' && (
 									<p className="my-4 text-xs leading-relaxed text-muted-foreground">
 										Routing observation is unavailable. Older HTTP installations
@@ -142,16 +149,49 @@ export function Proxies({ serverId }: { serverId?: string }) {
 							<Card title="Install Traefik">
 								<p className="text-sm mb-4">
 									Uses dedicated ports and persistent routing storage. Existing
-									listeners remain untouched; conflicts stop installation. HTTPS
-									certificates are configured separately.
+									listeners remain untouched; conflicts stop installation. ACME
+									setup requires ports 80 and 443. Certificate issuance requires a
+									hosted site HTTPS route.
 								</p>
 								<FieldsForm
-									fields={[
+									fields={(values) => [
 										{ name: 'http', label: 'HTTP port', required: true },
 										{ name: 'https', label: 'HTTPS port', required: true },
+										{
+											name: 'acme',
+											label: 'ACME resolver',
+											options: [
+												{ value: 'disabled', label: 'Disabled' },
+												{
+													value: 'staging',
+													label: 'Let’s Encrypt staging',
+												},
+												{
+													value: 'production',
+													label: 'Let’s Encrypt production',
+												},
+											],
+										},
+										...(values.acme === 'staging' ||
+										values.acme === 'production'
+											? [
+													{
+														name: 'email',
+														label: 'ACME contact email',
+														type: 'email',
+														required: true,
+													},
+												]
+											: []),
 									]}
-									initial={{ http: '8080', https: '8443' }}
+									initial={{ http: '8080', https: '8443', acme: 'disabled' }}
+									normalizeValues={(values, field) =>
+										field === 'acme' && values.acme !== 'disabled'
+											? { ...values, http: '80', https: '443' }
+											: values
+									}
 									submit="Install Traefik"
+									successMessage="Traefik installation queued."
 									onSave={async (values) => {
 										unwrap(
 											await mutateProxy({
@@ -163,6 +203,18 @@ export function Proxies({ serverId }: { serverId?: string }) {
 														http_port: Number(values.http),
 														https_port: Number(values.https),
 														access_logs: false,
+														...((values.acme === 'staging' ||
+															values.acme === 'production') &&
+														values.email
+															? {
+																	acme: {
+																		email:
+																			values.email?.trim() ??
+																			'',
+																		environment: values.acme,
+																	},
+																}
+															: {}),
 													},
 												},
 											}),

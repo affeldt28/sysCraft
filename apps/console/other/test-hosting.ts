@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { proxyObservationSchema } from '@syscraft/api-contract';
 
 const socket = process.env.SYSCRAFT_TEST_DOCKER_SOCKET;
 if (!socket?.startsWith('/')) throw Error('Dedicated test Docker Unix socket required');
@@ -362,6 +363,52 @@ try {
 	const remaining = await http(socket, '/containers/json?all=true');
 	assert(Array.isArray(remaining.value));
 	assert.equal(remaining.value.length, 2, 'Only shared database and proxy remain');
+	const acmeServer = crypto.randomUUID();
+	const acmePath = `/api/v1/proxy/${acmeServer}`;
+	const acmeProxy = await http(agentSocket, acmePath, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(acmeProxy.value.installed, false);
+	const acmeResource = String(acmeProxy.value.resource_id);
+	const acmeInstall = await run({
+		...operation(
+			{
+				action: 'proxy_operation',
+				spec: {
+					server_id: acmeServer,
+					command: 'install',
+					settings: {
+						http_port: 80,
+						https_port: 443,
+						access_logs: false,
+						acme: { email: 'acme@example.test', environment: 'staging' },
+					},
+				},
+			},
+			acmeResource,
+		),
+		project_id: acmeServer,
+	});
+	assert.equal(acmeInstall.status, 'Succeeded', JSON.stringify(acmeInstall));
+	const acmeObservation = proxyObservationSchema.parse(acmeInstall.result);
+	assert.equal(acmeObservation.acme_environment, 'staging');
+	assert(acmeObservation.docker_id);
+	const acmeRestart = await run({
+		...operation(
+			{
+				action: 'proxy_operation',
+				spec: { server_id: acmeServer, command: 'restart', settings: null },
+			},
+			acmeResource,
+		),
+		project_id: acmeServer,
+	});
+	assert.equal(acmeRestart.status, 'Succeeded', JSON.stringify(acmeRestart));
+	const restartedAcme = await http(agentSocket, acmePath, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(restartedAcme.value.acme_environment, 'staging');
+	assert.equal(restartedAcme.value.docker_id, acmeObservation.docker_id);
 	process.stdout.write('Isolated WordPress hosting integration passed.\n');
 } catch (error) {
 	async function capture(args: string[]) {

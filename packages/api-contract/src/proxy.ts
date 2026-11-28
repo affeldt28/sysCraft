@@ -5,9 +5,20 @@ export const proxySettingsSchema = z
 		http_port: z.number().int().min(1).max(65535),
 		https_port: z.number().int().min(1).max(65535),
 		access_logs: z.boolean(),
+		acme: z
+			.object({
+				email: z.email().max(254),
+				environment: z.enum(['staging', 'production']),
+			})
+			.strict()
+			.optional(),
 	})
 	.strict()
-	.refine((v) => v.http_port !== v.https_port, 'HTTP and HTTPS ports must differ');
+	.refine((v) => v.http_port !== v.https_port, 'HTTP and HTTPS ports must differ')
+	.refine(
+		(v) => !v.acme || (v.http_port === 80 && v.https_port === 443),
+		'ACME requires HTTP port 80 and HTTPS port 443',
+	);
 export const proxyCommandSchema = z
 	.object({
 		serverId: z.uuid(),
@@ -27,6 +38,7 @@ export const proxyObservationSchema = z.object({
 	docker_id: z.string().optional(),
 	image: z.string().nullable().optional(),
 	version: z.string().nullable().optional(),
+	acme_environment: z.enum(['staging', 'production']).nullable().optional(),
 	observation: z.enum(['available', 'unavailable']).optional(),
 	routers: z
 		.array(

@@ -8,7 +8,7 @@ Milestone 1 introduces a dedicated Rust `proxy` capability, authenticated inspec
 
 Phase 5 owns one Traefik container and a persistent dynamic configuration directory per server. The foundation reuses the same deterministic resource IDs, private ownership journal, Docker mutation helpers, website networks, and operation queue. Existing containers are verified and reused without implicit replacement. External containers and port listeners are never stopped or adopted.
 
-New installations use the pinned `traefik:v3.7.15` image from the actively supported 3.7 line. The 3.6 security-support period ended in August 2026; existing 3.6 installations are preserved until an explicit migration. HTTP and HTTPS entry points bind internally to 8080 and 8443. Their host ports are explicit installation settings. A separate journal-owned volume mounted at `/var/lib/traefik` reserves persistent certificate storage for the ACME milestone; no private key is returned by the inspection API. Development hosting defaults to 8080 and 8443 (`SYSCRAFT_HOSTING_HTTP_PORT` and `SYSCRAFT_HOSTING_HTTPS_PORT`). WordPress canonical URLs, readiness checks and observations use the installed proxy's actual HTTP binding rather than assuming the development default. The HTTPS listener alone does not provision a certificate.
+New installations use the pinned `traefik:v3.7.15` image from the actively supported 3.7 line. The 3.6 security-support period ended in August 2026; existing 3.6 installations are preserved until an explicit migration. HTTP and HTTPS entry points bind internally to 8080 and 8443. Their host ports are explicit installation settings. A separate journal-owned volume mounted at `/var/lib/traefik` provides persistent ACME storage; no private key is returned by the inspection API. Development hosting defaults to 8080 and 8443 (`SYSCRAFT_HOSTING_HTTP_PORT` and `SYSCRAFT_HOSTING_HTTPS_PORT`). WordPress canonical URLs, readiness checks and observations use the installed proxy's actual HTTP binding rather than assuming the development default. The HTTPS listener alone does not provision a certificate.
 
 Traefik's management entry point binds to **127.0.0.1:9000 inside the container**, has no published port, and disables the dashboard. The agent reads only fixed API paths using Docker exec. Traefik has no Docker socket mount or Docker provider. Forwarded-header trust remains Traefik's secure default; arbitrary incoming forwarding headers are not trusted.
 
@@ -32,7 +32,7 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 ### Remaining Phase 6 milestones
 
 - Domain/route entities and Docker application backends.
-- Explicit migration of existing static configuration, ACME resolver settings and persistent certificate storage.
+- Explicit migration of existing static configuration and per-domain TLS activation.
 - Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
 - Controlled reusable middleware and managed domain redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
@@ -87,3 +87,18 @@ as an alias. A proxy with managed routing observation is required.
 An interrupted update retains its hostname reservation and flags the operation
 for inspection. Keep the reservation until the agent journal and Traefik route
 have been reconciled.
+
+
+### Configure the ACME resolver
+
+For a fresh managed Traefik installation, select a Let’s Encrypt environment
+and supply a contact email. HTTP-01 uses the public HTTP port 80 and the
+managed HTTPS listener uses port 443. If another service owns those ports,
+installation reports a conflict. Staging and production use separate files
+inside the agent-owned certificate volume.
+
+The proxy summary reports the resolver configuration observed in Docker.
+HTTP-only installations continue to work. An installed proxy retains its
+static configuration until there is an explicit migration workflow.
+Per-domain TLS activation is required before Traefik can request a certificate
+for a hosted site. [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/tls/certificate-resolvers/acme/)

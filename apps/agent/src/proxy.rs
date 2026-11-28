@@ -14,16 +14,69 @@ use std::collections::BTreeMap;
 pub const IMAGE: &str = "traefik:v3.7.15";
 const DIRECTORY: &str = "/etc/traefik/dynamic";
 
+const ACME_PREFIX: &str = "--certificatesresolvers.syscraft.acme";
+const ACME_PRODUCTION: &str = "https://acme-v02.api.letsencrypt.org/directory";
+const ACME_STAGING: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcmeEnvironment {
+    Staging,
+    Production,
+}
+impl AcmeEnvironment {
+    fn directory(&self) -> &'static str {
+        match self {
+            Self::Staging => ACME_STAGING,
+            Self::Production => ACME_PRODUCTION,
+        }
+    }
+    fn storage(&self) -> &'static str {
+        match self {
+            Self::Staging => "/var/lib/traefik/acme-staging.json",
+            Self::Production => "/var/lib/traefik/acme.json",
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcmeSettings {
+    pub email: String,
+    pub environment: AcmeEnvironment,
+}
+impl AcmeSettings {
+    fn valid_email(&self) -> bool {
+        let Some((local, domain)) = self.email.split_once('@') else {
+            return false;
+        };
+        self.email.len() <= 254
+            && !local.is_empty()
+            && local.len() <= 64
+            && local
+                .bytes()
+                .all(|value| value.is_ascii_alphanumeric() || b".+_%-".contains(&value))
+            && hostname(&domain.to_ascii_lowercase())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub http_port: u16,
     pub https_port: u16,
     pub access_logs: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acme: Option<AcmeSettings>,
 }
 impl Settings {
     pub fn validate(&self) -> Result<(), ApiError> {
-        if self.http_port == 0 || self.https_port == 0 || self.http_port == self.https_port {
+        if self.http_port == 0
+            || self.https_port == 0
+            || self.http_port == self.https_port
+            || self.acme.as_ref().is_some_and(|acme| {
+                self.http_port != 80 || self.https_port != 443 || !acme.valid_email()
+            })
+        {
             return Err(ApiError::Validation);
         }
         Ok(())
@@ -39,6 +92,14 @@ impl Settings {
             "--api.dashboard=false".into(),
             "--log.format=json".into(),
         ];
+        if let Some(acme) = &self.acme {
+            args.extend([
+                format!("{ACME_PREFIX}.email={}", acme.email),
+                format!("{ACME_PREFIX}.caserver={}", acme.environment.directory()),
+                format!("{ACME_PREFIX}.storage={}", acme.environment.storage()),
+                format!("{ACME_PREFIX}.httpchallenge.entrypoint=web"),
+            ]);
+        }
         if self.access_logs {
             args.extend(["--accesslog=true".into(), "--accesslog.format=json".into()]);
         }
@@ -495,6 +556,25 @@ pub async fn http_port(store: &Store, server: &str, fallback: u16) -> Result<u16
     }
 }
 
+fn observed_acme_environment(actual: &Value) -> Option<&'static str> {
+    let command = actual["Config"]["Cmd"].as_array()?;
+    let has = |arg: &str| command.iter().any(|value| value.as_str() == Some(arg));
+    if !has(&format!("{ACME_PREFIX}.httpchallenge.entrypoint=web")) {
+        return None;
+    }
+    for (mode, name) in [
+        (AcmeEnvironment::Staging, "staging"),
+        (AcmeEnvironment::Production, "production"),
+    ] {
+        if has(&format!("{ACME_PREFIX}.caserver={}", mode.directory()))
+            && has(&format!("{ACME_PREFIX}.storage={}", mode.storage()))
+        {
+            return Some(name);
+        }
+    }
+    None
+}
+
 pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
     if uuid::Uuid::parse_str(server).is_err() {
         return Err(ApiError::Validation);
@@ -526,7 +606,8 @@ pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
         json!({"installed":true,"resource_id":id,"docker_id":proxy.docker_id,"status":if running {"running"} else {"stopped"},
         "image":observed["Config"]["Image"],"version":version.as_ref().map(|v| &v["Version"]),
         "observation":if raw.is_some() {"available"}else{"unavailable"},"routers":routers,
-        "ports":observed["NetworkSettings"]["Ports"]}),
+        "ports":observed["NetworkSettings"]["Ports"],
+        "acme_environment":observed_acme_environment(&observed)}),
     )
 }
 
@@ -632,6 +713,7 @@ mod tests {
             http_port: 80,
             https_port: 443,
             access_logs: true,
+            acme: None,
         };
         assert!(settings.validate().is_ok());
         let args = settings.arguments();
@@ -648,6 +730,31 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+    #[test]
+    fn acme_static_settings_use_private_storage_and_fixed_challenge_ports() {
+        let mut settings = Settings {
+            http_port: 80,
+            https_port: 443,
+            access_logs: false,
+            acme: Some(AcmeSettings {
+                email: "admin@example.test".into(),
+                environment: AcmeEnvironment::Staging,
+            }),
+        };
+        assert!(settings.validate().is_ok());
+        let args = settings.arguments();
+        assert!(args.iter().any(|arg| arg
+            == "--certificatesresolvers.syscraft.acme.storage=/var/lib/traefik/acme-staging.json"));
+        assert_eq!(
+            observed_acme_environment(&json!({"Config":{"Cmd":args}})),
+            Some("staging")
+        );
+        settings.http_port = 8080;
+        assert!(settings.validate().is_err());
+        settings.http_port = 80;
+        settings.acme.as_mut().unwrap().email = "admin@example.test\n--api.insecure=true".into();
+        assert!(settings.validate().is_err());
     }
     #[test]
     fn proxy_capability_is_bound_to_server_and_deterministic_owned_resource() {
