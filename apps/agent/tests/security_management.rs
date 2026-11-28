@@ -1,5 +1,5 @@
 //! Only run against the disposable nested Docker engine from ops/testing/security.sh.
-use ferrix_agent::{
+use syscraft_agent::{
     hosting::component,
     operations::*,
     security::management::{Command, Spec, managed_observation},
@@ -22,10 +22,10 @@ fn operation(store: &Store, server: &str, request: Command) -> Operation {
 }
 async fn run(store: &Store, op: &Operation) {
     record_operation(store, op).await;
-    let result = ferrix_agent::mutations::execute(store, op).await;
+    let result = syscraft_agent::mutations::execute(store, op).await;
     if result.is_err() {
         use futures_util::StreamExt;
-        let docker = ferrix_agent::docker::connect().unwrap();
+        let docker = syscraft_agent::docker::connect().unwrap();
         if let Some(engine) = store
             .journal
             .lock()
@@ -102,7 +102,7 @@ async fn run(store: &Store, op: &Operation) {
     store.save(&journal).await.unwrap();
 }
 async fn submit_and_wait(store: &Store, op: &Operation) {
-    ferrix_agent::mutations::submit(store.clone(), &serde_json::to_vec(op).unwrap())
+    syscraft_agent::mutations::submit(store.clone(), &serde_json::to_vec(op).unwrap())
         .await
         .unwrap();
     for _ in 0..120 {
@@ -146,12 +146,13 @@ async fn record_operation(store: &Store, op: &Operation) {
 }
 #[tokio::test]
 #[ignore = "requires disposable nested engine"]
-async fn installs_private_service_and_removes_only_ferrix_decisions() {
+async fn installs_private_service_and_removes_only_syscraft_decisions() {
     assert_eq!(
-        std::env::var("FERRIX_SECURITY_TEST").unwrap(),
+        std::env::var("SYSCRAFT_SECURITY_TEST").unwrap(),
         "disposable-nested-engine"
     );
-    let directory = std::env::temp_dir().join(format!("ferrix-security-{}", uuid::Uuid::new_v4()));
+    let directory =
+        std::env::temp_dir().join(format!("syscraft-security-{}", uuid::Uuid::new_v4()));
     let store = Store::open(
         "a".repeat(64),
         "security-fixture".into(),
@@ -166,7 +167,7 @@ async fn installs_private_service_and_removes_only_ferrix_decisions() {
             &store,
             &server,
             Command::Install {
-                bouncer_key: ferrix_agent::backup::models::Secret("b".repeat(64)),
+                bouncer_key: syscraft_agent::backup::models::Secret("b".repeat(64)),
             },
         ),
     )
@@ -207,7 +208,7 @@ async fn installs_private_service_and_removes_only_ferrix_decisions() {
             .to_string()
             .contains("192.0.2.18")
     );
-    let docker = ferrix_agent::docker::connect().unwrap();
+    let docker = syscraft_agent::docker::connect().unwrap();
     let owned = store
         .journal
         .lock()
@@ -264,10 +265,11 @@ async fn output(docker: &bollard::Docker, id: &str, args: Vec<String>) -> String
 #[ignore = "requires disposable nested engine"]
 async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     assert_eq!(
-        std::env::var("FERRIX_SECURITY_TEST").unwrap(),
+        std::env::var("SYSCRAFT_SECURITY_TEST").unwrap(),
         "disposable-nested-engine"
     );
-    let directory = std::env::temp_dir().join(format!("ferrix-security-{}", uuid::Uuid::new_v4()));
+    let directory =
+        std::env::temp_dir().join(format!("syscraft-security-{}", uuid::Uuid::new_v4()));
     let store = Store::open(
         "a".repeat(64),
         "enforcement-fixture".into(),
@@ -282,7 +284,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             &store,
             &server,
             Command::Install {
-                bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
+                bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
             },
         ),
     )
@@ -302,11 +304,11 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             acknowledge_broad: false,
         },
     );
-    ferrix_agent::proxy::ensure(
+    syscraft_agent::proxy::ensure(
         &store,
         &owner,
         &server,
-        &ferrix_agent::proxy::Settings {
+        &syscraft_agent::proxy::Settings {
             http_port,
             https_port,
             access_logs: true,
@@ -316,7 +318,11 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     .unwrap();
     let mut proxy_ready = false;
     for _ in 0..20 {
-        if ferrix_agent::proxy::inspect(&store, &server).await.unwrap()["version"].is_string() {
+        if syscraft_agent::proxy::inspect(&store, &server)
+            .await
+            .unwrap()["version"]
+            .is_string()
+        {
             proxy_ready = true;
             break;
         }
@@ -327,7 +333,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         "Traefik management API must be ready before applying routes"
     );
     let site = uuid::Uuid::new_v4().to_string();
-    let runtime:ferrix_agent::hosting::Runtime=serde_json::from_value(serde_json::json!({"type":"wordpress","version_policy":"stable","php":{"version":"8.4","memory_mib":128,"upload_mib":64,"execution_seconds":120,"opcache":true},"cpu_cores":1.0,"memory_mib":512,"restart_policy":"unless-stopped"})).unwrap();
+    let runtime:syscraft_agent::hosting::Runtime=serde_json::from_value(serde_json::json!({"type":"wordpress","version_policy":"stable","php":{"version":"8.4","memory_mib":128,"upload_mib":64,"execution_seconds":120,"opcache":true},"cpu_cores":1.0,"memory_mib":512,"restart_policy":"unless-stopped"})).unwrap();
     let salts = [
         "AUTH_KEY",
         "SECURE_AUTH_KEY",
@@ -341,17 +347,17 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     .into_iter()
     .map(|name| (name.to_string(), "f".repeat(64)))
     .collect();
-    let spec = ferrix_agent::hosting::WebsiteSpec {
+    let spec = syscraft_agent::hosting::WebsiteSpec {
         github_token: None,
         managed_database: None,
         server_id: server.clone(),
         title: "Security fixture".into(),
         hostnames: vec!["security-fixture.invalid".into()],
         runtime,
-        secrets: ferrix_agent::hosting::Secrets {
+        secrets: syscraft_agent::hosting::Secrets {
             database_password: "e".repeat(64),
-            admin_password: "Ferrix-fixture-password-2026".into(),
-            admin_username: "ferrix_admin".into(),
+            admin_password: "SysCraft-fixture-password-2026".into(),
+            admin_username: "syscraft_admin".into(),
             admin_email: "admin@security-fixture.invalid".into(),
             language: "en_US".into(),
             salts,
@@ -381,7 +387,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             &store,
             &server,
             Command::Configure {
-                policy: Box::new(ferrix_agent::security::policy::Policy {
+                policy: Box::new(syscraft_agent::security::policy::Policy {
                     name: "Basic".into(),
                     remediation: true,
                     appsec: "disabled".into(),
@@ -400,7 +406,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
                 protected_sites: vec![],
                 protect_all: true,
                 acknowledge_restart: true,
-                bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
+                bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
             },
         ),
     )
@@ -423,7 +429,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         baseline.is_success() || baseline.is_redirection(),
         "WordPress must actually respond before enforcement tests"
     );
-    let docker = ferrix_agent::docker::connect().unwrap();
+    let docker = syscraft_agent::docker::connect().unwrap();
     let proxy = store
         .journal
         .lock()
@@ -435,7 +441,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     let logs = output(
         &docker,
         &proxy.docker_id,
-        vec!["cat".into(), "/var/log/ferrix/access.json".into()],
+        vec!["cat".into(), "/var/log/syscraft/access.json".into()],
     )
     .await;
     let log: serde_json::Value = serde_json::from_str(logs.lines().last().unwrap()).unwrap();
@@ -508,7 +514,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             &store,
             &server,
             Command::Configure {
-                policy: Box::new(ferrix_agent::security::policy::Policy {
+                policy: Box::new(syscraft_agent::security::policy::Policy {
                     name: "Standard".into(),
                     remediation: true,
                     appsec: "blocking".into(),
@@ -527,7 +533,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
                 protected_sites: vec![],
                 protect_all: true,
                 acknowledge_restart: true,
-                bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
+                bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
             },
         ),
     )
@@ -547,7 +553,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         .header("X-Forwarded-For", forwarded)
         .header("Cookie", "wordpress_test_cookie=WP%20Cookie%20check")
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body("log=ferrix_admin&pwd=Ferrix-fixture-password-2026&wp-submit=Log+In&testcookie=1")
+        .body("log=syscraft_admin&pwd=SysCraft-fixture-password-2026&wp-submit=Log+In&testcookie=1")
         .send()
         .await
         .unwrap();
@@ -584,7 +590,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         );
     }
     let inband = client
-        .get(format!("{url}ferrix-disposable-security-test.env"))
+        .get(format!("{url}syscraft-disposable-security-test.env"))
         .header("Host", format!("security-fixture.invalid:{http_port}"))
         .header("X-Forwarded-For", "2001:db8::126, 198.51.100.9")
         .send()
@@ -601,7 +607,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         .header("X-Forwarded-For", forwarded)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(format!(
-            "log=ferrix_admin&pwd=Ferrix-fixture-password-2026&fixture={}",
+            "log=syscraft_admin&pwd=SysCraft-fixture-password-2026&fixture={}",
             "a".repeat(1024 * 1024)
         ))
         .send()
@@ -633,7 +639,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
                 .and_then(|part| part.split('"').next())
         })
         .expect("the legitimate upload page must supply a nonce");
-    let boundary = "ferrix-disposable-media-boundary";
+    let boundary = "syscraft-disposable-media-boundary";
     let mut media = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"action\"\r\n\r\nupload-attachment\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"_wpnonce\"\r\n\r\n{nonce}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"async-upload\"; filename=\"security-pixel.png\"\r\nContent-Type: image/png\r\n\r\n").into_bytes();
     media.extend_from_slice(include_bytes!("fixtures/security-pixel.png"));
     media.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
@@ -748,7 +754,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         .get(&component(&server, "proxy"))
         .unwrap()
         .clone();
-    ferrix_agent::docker::connect()
+    syscraft_agent::docker::connect()
         .unwrap()
         .restart_container(
             &proxy.docker_id,
@@ -775,7 +781,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         available,
         "protected WordPress must recover after an independent Traefik restart"
     );
-    let docker = ferrix_agent::docker::connect().unwrap();
+    let docker = syscraft_agent::docker::connect().unwrap();
     fixture_exec(
         &docker,
         &proxy.docker_id,
@@ -784,14 +790,14 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             "truncate".into(),
             "-s".into(),
             "67108865".into(),
-            "/var/log/ferrix/access.json".into(),
+            "/var/log/syscraft/access.json".into(),
         ],
         vec![],
         None,
     )
     .await
     .unwrap();
-    ferrix_agent::security::maintenance::rotate(&store, &server)
+    syscraft_agent::security::maintenance::rotate(&store, &server)
         .await
         .unwrap();
     let old_size = fixture_exec(
@@ -802,7 +808,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             "stat".into(),
             "-c".into(),
             "%s".into(),
-            "/var/log/ferrix/access.previous.json".into(),
+            "/var/log/syscraft/access.previous.json".into(),
         ],
         vec![],
         None,
@@ -827,7 +833,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
                 "stat".into(),
                 "-c".into(),
                 "%s".into(),
-                "/var/log/ferrix/access.json".into(),
+                "/var/log/syscraft/access.json".into(),
             ],
             vec![],
             None,
@@ -860,7 +866,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         &engine.docker_id,
         vec![
             "/bin/cat".into(),
-            "/etc/crowdsec/acquis.d/ferrix-appsec.yaml".into(),
+            "/etc/crowdsec/acquis.d/syscraft-appsec.yaml".into(),
         ],
         vec![],
         None,
@@ -895,12 +901,12 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             protected_sites: previous.protected_sites.clone(),
             protect_all: previous.protect_all,
             acknowledge_restart: true,
-            bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
+            bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
         },
     );
     record_operation(&store, &rejected).await;
     assert!(
-        ferrix_agent::mutations::execute(&store, &rejected)
+        syscraft_agent::mutations::execute(&store, &rejected)
             .await
             .is_err(),
         "an unknown network attachment must prevent replacement"
@@ -921,7 +927,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         &engine.docker_id,
         vec![
             "/bin/cat".into(),
-            "/etc/crowdsec/acquis.d/ferrix-appsec.yaml".into(),
+            "/etc/crowdsec/acquis.d/syscraft-appsec.yaml".into(),
         ],
         vec![],
         None,
@@ -966,7 +972,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             &server,
             Command::Recover {
                 recovery_of: rejected.id.clone(),
-                bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
+                bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
                 acknowledge_restart: true,
             },
         ),
@@ -1005,7 +1011,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         )
         .await
         .unwrap();
-    let stopped = ferrix_agent::security::health::observe(&store, &server).await;
+    let stopped = syscraft_agent::security::health::observe(&store, &server).await;
     assert_eq!(stopped["appsec"], "unavailable");
     docker
         .start_container(
@@ -1016,7 +1022,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         .unwrap();
     let mut listening = false;
     for _ in 0..30 {
-        let health = ferrix_agent::security::health::observe(&store, &server).await;
+        let health = syscraft_agent::security::health::observe(&store, &server).await;
         if health["appsec"] == "listening" {
             listening = true;
             break;
@@ -1048,8 +1054,8 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         &store,
         &server,
         Command::RotateKey {
-            bouncer_key: ferrix_agent::backup::models::Secret("d".repeat(64)),
-            new_bouncer_key: ferrix_agent::backup::models::Secret("e".repeat(64)),
+            bouncer_key: syscraft_agent::backup::models::Secret("d".repeat(64)),
+            new_bouncer_key: syscraft_agent::backup::models::Secret("e".repeat(64)),
             expected_revision: previous.revision,
             acknowledge_restart: true,
         },
@@ -1065,18 +1071,18 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         "success and recovery intent must commit together"
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
             .await
             .is_ok()
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"d".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"d".repeat(64))
             .await
             .is_err(),
         "the previous key must be revoked"
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"f".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"f".repeat(64))
             .await
             .is_ok(),
         "unrelated bouncer credentials must remain valid"
@@ -1104,7 +1110,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         .unwrap();
     let mut authenticated = false;
     for _ in 0..30 {
-        if ferrix_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
+        if syscraft_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
             .await
             .is_ok()
         {
@@ -1118,7 +1124,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         "the rotated key must survive CrowdSec restart"
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"d".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"d".repeat(64))
             .await
             .is_err()
     );
@@ -1126,8 +1132,8 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         &store,
         &server,
         Command::RotateKey {
-            bouncer_key: ferrix_agent::backup::models::Secret("e".repeat(64)),
-            new_bouncer_key: ferrix_agent::backup::models::Secret("9".repeat(64)),
+            bouncer_key: syscraft_agent::backup::models::Secret("e".repeat(64)),
+            new_bouncer_key: syscraft_agent::backup::models::Secret("9".repeat(64)),
             expected_revision: previous.revision,
             acknowledge_restart: true,
         },
@@ -1151,7 +1157,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             "/usr/local/bin/cscli".into(),
             "bouncers".into(),
             "delete".into(),
-            "ferrix".into(),
+            "syscraft".into(),
         ],
         vec![],
         None,
@@ -1165,7 +1171,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             "/usr/local/bin/cscli".into(),
             "bouncers".into(),
             "add".into(),
-            "ferrix".into(),
+            "syscraft".into(),
             "--key".into(),
             "9".repeat(64),
         ],
@@ -1179,7 +1185,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
         &server,
         Command::Recover {
             recovery_of: interrupted.id.clone(),
-            bouncer_key: ferrix_agent::backup::models::Secret("e".repeat(64)),
+            bouncer_key: syscraft_agent::backup::models::Secret("e".repeat(64)),
             acknowledge_restart: true,
         },
     );
@@ -1203,12 +1209,12 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
             .contains_key(&server)
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"e".repeat(64))
             .await
             .is_ok()
     );
     assert!(
-        ferrix_agent::security::credentials::authenticate(&store, &server, &"9".repeat(64))
+        syscraft_agent::security::credentials::authenticate(&store, &server, &"9".repeat(64))
             .await
             .is_err(),
         "recovery must revoke the uncommitted key"
@@ -1234,7 +1240,7 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
 }
 
 async fn cleanup(store: &Store) {
-    let docker = ferrix_agent::docker::connect().unwrap();
+    let docker = syscraft_agent::docker::connect().unwrap();
     let resources = store
         .journal
         .lock()
@@ -1276,7 +1282,7 @@ async fn fixture_exec(
     argv: Vec<String>,
     _env: Vec<String>,
     _stdin: Option<String>,
-) -> Result<String, ferrix_agent::error::ApiError> {
+) -> Result<String, syscraft_agent::error::ApiError> {
     use futures_util::StreamExt;
     let command = docker
         .create_exec(
@@ -1296,13 +1302,13 @@ async fn fixture_exec(
     {
         while let Some(Ok(frame)) = output.next().await {
             if bytes.len() + frame.as_ref().len() > 16384 {
-                return Err(ferrix_agent::error::ApiError::Conflict);
+                return Err(syscraft_agent::error::ApiError::Conflict);
             }
             bytes.extend_from_slice(frame.as_ref());
         }
     }
     if docker.inspect_exec(&command.id).await.unwrap().exit_code != Some(0) {
-        return Err(ferrix_agent::error::ApiError::Conflict);
+        return Err(syscraft_agent::error::ApiError::Conflict);
     }
-    String::from_utf8(bytes).map_err(|_| ferrix_agent::error::ApiError::Internal)
+    String::from_utf8(bytes).map_err(|_| syscraft_agent::error::ApiError::Internal)
 }

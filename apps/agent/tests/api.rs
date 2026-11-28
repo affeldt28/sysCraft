@@ -2,9 +2,9 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use ferrix_agent::routes::router;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use syscraft_agent::routes::router;
 use tower::ServiceExt;
 
 async fn request(path: &str, token: Option<&str>) -> (StatusCode, Value) {
@@ -27,7 +27,7 @@ async fn health_is_public_and_uses_package_version() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
-        json!({ "status": "healthy", "service": "ferrix-agent", "version": env!("CARGO_PKG_VERSION") })
+        json!({ "status": "healthy", "service": "syscraft-agent", "version": env!("CARGO_PKG_VERSION") })
     );
 }
 
@@ -42,7 +42,7 @@ async fn status_requires_correct_token() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
-        json!({ "api_version": "v1", "status": "healthy", "service": "ferrix-agent", "version": env!("CARGO_PKG_VERSION"), "identity":"ferrix-local" })
+        json!({ "api_version": "v1", "status": "healthy", "service": "syscraft-agent", "version": env!("CARGO_PKG_VERSION"), "identity":"syscraft-local" })
     );
 }
 
@@ -85,14 +85,14 @@ async fn monitoring_is_authenticated_and_unscoped_mutations_are_rejected() {
 #[tokio::test]
 async fn unavailable_docker_does_not_crash_the_agent() {
     assert!(matches!(
-        ferrix_agent::docker::connect_at("/tmp/ferrix-nonexistent-test-daemon.sock"),
-        Err(ferrix_agent::error::ApiError::DockerUnavailable)
+        syscraft_agent::docker::connect_at("/tmp/syscraft-nonexistent-test-daemon.sock"),
+        Err(syscraft_agent::error::ApiError::DockerUnavailable)
     ));
 }
 
 #[tokio::test]
 async fn system_information_is_real_and_serializable() {
-    let monitor = ferrix_agent::monitor::Monitor::start();
+    let monitor = syscraft_agent::monitor::Monitor::start();
     for _ in 0..40 {
         if monitor.read("info").is_some() {
             break;
@@ -153,7 +153,7 @@ async fn rotation_accepts_only_current_and_unexpired_previous_transport_credenti
     for expired in [false, true] {
         let deadline = if expired { now - 1 } else { now + 30 };
         let created = if expired { now - 60 } else { now };
-        let token = ferrix_agent::auth::PreviousToken::parse(
+        let token = syscraft_agent::auth::PreviousToken::parse(
             previous.clone(),
             &deadline.to_string(),
             &current,
@@ -161,9 +161,9 @@ async fn rotation_accepts_only_current_and_unexpired_previous_transport_credenti
         )
         .unwrap();
         let store =
-            ferrix_agent::operations::Store::new(current.clone(), "rotation-fixture".into())
+            syscraft_agent::operations::Store::new(current.clone(), "rotation-fixture".into())
                 .with_previous_token(Some(token));
-        let app = ferrix_agent::routes::router_with_store(
+        let app = syscraft_agent::routes::router_with_store(
             current.clone(),
             "rotation-fixture".into(),
             store,

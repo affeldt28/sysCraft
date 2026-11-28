@@ -4,14 +4,14 @@ use crate::{
     error::ApiError,
     operations::{Operation, Store},
 };
-use ferrix_database::{
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use syscraft_database::{
     client::{Client, Target},
     credentials::Password,
     models::{Engine, Permissions},
     validation::{Identifier, account_host},
 };
-use serde::{Deserialize, Serialize};
-use serde_json::json;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LogicalOperation {
@@ -480,7 +480,7 @@ pub async fn execute(
                         owner,
                         &Permissions::preset(
                             engine,
-                            ferrix_database::models::PermissionPreset::ApplicationOwner,
+                            syscraft_database::models::PermissionPreset::ApplicationOwner,
                         ),
                     )
                     .await?;
@@ -497,7 +497,7 @@ pub async fn execute(
                     format!("{id}:{owner}"),
                     Permissions::preset(
                         engine,
-                        ferrix_database::models::PermissionPreset::ApplicationOwner,
+                        syscraft_database::models::PermissionPreset::ApplicationOwner,
                     ),
                 );
             }

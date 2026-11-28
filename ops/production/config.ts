@@ -2,15 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../../tooling/database-keys';
-export const productionDirectory =
-	process.env.FERRIX_CONTAINER === '1'
-		? '/srv/ferrix/config'
-		: resolve(import.meta.dirname, '../../.ferrix/production');
+export const productionDirectory = '/etc/syscraft';
 export async function prepareProduction(
 	source: Record<string, string | undefined>,
 	directory = productionDirectory,
 ) {
-	const url = new URL(source.FERRIX_PUBLIC_URL ?? '');
+	const url = new URL(source.SYSCRAFT_PUBLIC_URL ?? '');
 	if (
 		url.protocol !== 'https:' ||
 		url.username ||
@@ -19,8 +16,8 @@ export async function prepareProduction(
 		url.hash ||
 		url.pathname !== '/'
 	)
-		throw new Error('FERRIX_PUBLIC_URL must be an HTTPS origin');
-	const port = Number(source.FERRIX_POSTGRES_PORT ?? 5432);
+		throw new Error('SYSCRAFT_PUBLIC_URL must be an HTTPS origin');
+	const port = Number(source.SYSCRAFT_POSTGRES_PORT ?? 5432);
 	if (!Number.isInteger(port) || port < 1024 || port > 65535)
 		throw new Error('Invalid PostgreSQL port');
 	await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -38,35 +35,36 @@ export async function prepareProduction(
 		}
 	}
 	await secret('postgres-admin-password');
-	const password = await secret('ferrix-database-password');
+	const password = await secret('syscraft-database-password');
 	const auth = await secret('auth-secret');
 	const agent = await secret('agent-token');
 	const databaseKey = await secret('database-encryption-key');
 	if ((await stat(resolve(directory, 'database-encryption-key'))).mode & 0o077)
 		throw new Error('Database encryption key must have private permissions');
-	const socket = source.FERRIX_AGENT_SOCKET ?? '/run/ferrix/agent.sock';
+	const socket = source.SYSCRAFT_AGENT_SOCKET ?? '/run/syscraft/agent.sock';
 	if (!socket.startsWith('/') || socket.includes('\n'))
 		throw new Error('Agent socket must be an absolute path');
 	const app = {
 		NODE_ENV: 'production',
-		FERRIX_MODE: 'live',
-		FERRIX_DEV_MANAGED: '0',
-		DATABASE_URL: `postgresql://ferrix_control:${password}@${source.FERRIX_CONTAINER === '1' ? 'postgres:5432' : `127.0.0.1:${port}`}/ferrix`,
+		SYSCRAFT_MODE: 'live',
+		SYSCRAFT_DEV_MANAGED: '0',
+		DATABASE_URL: `postgresql://syscraft_control:${password}@${source.SYSCRAFT_CONTAINER === '1' ? 'postgres:5432' : `127.0.0.1:${port}`}/syscraft`,
 		BETTER_AUTH_URL: url.origin,
 		BETTER_AUTH_SECRET: auth,
-		FERRIX_DATABASE_ENCRYPTION_KEY: databaseKey,
+		SYSCRAFT_DATABASE_ENCRYPTION_KEY: databaseKey,
 		...databaseKeyConfiguration(source),
-		FERRIX_AGENT_SOCKET: socket,
-		FERRIX_AGENT_TOKEN: agent,
-		FERRIX_AGENT_ID: 'ferrix-local',
+		SYSCRAFT_AGENT_SOCKET: socket,
+		SYSCRAFT_AGENT_TOKEN: agent,
+		SYSCRAFT_AGENT_ID: 'syscraft-local',
 	};
 	const agentEnv = {
-		FERRIX_AGENT_STATE: source.FERRIX_AGENT_STATE ?? '/srv/ferrix/agent/operations.json',
-		FERRIX_VOLUME_ROOT: '/srv/ferrix',
-		FERRIX_BACKUP_ROOT: '/srv/ferrix/backups',
-		FERRIX_AGENT_SOCKET: socket,
-		FERRIX_AGENT_TOKEN: agent,
-		FERRIX_AGENT_ID: 'ferrix-local',
+		SYSCRAFT_AGENT_STATE:
+			source.SYSCRAFT_AGENT_STATE ?? '/var/lib/syscraft/agent/operations.json',
+		SYSCRAFT_VOLUME_ROOT: '/var/lib/syscraft',
+		SYSCRAFT_BACKUP_ROOT: '/var/lib/syscraft/backups',
+		SYSCRAFT_AGENT_SOCKET: socket,
+		SYSCRAFT_AGENT_TOKEN: agent,
+		SYSCRAFT_AGENT_ID: 'syscraft-local',
 		RUST_LOG: 'info',
 	};
 	const encode = (values: Record<string, string>) =>
@@ -79,6 +77,6 @@ export async function prepareProduction(
 		directory,
 		port,
 		app,
-		composeEnv: { FERRIX_DEPLOY_DIRECTORY: directory, FERRIX_POSTGRES_PORT: String(port) },
+		composeEnv: { SYSCRAFT_DEPLOY_DIRECTORY: directory, SYSCRAFT_POSTGRES_PORT: String(port) },
 	};
 }

@@ -1,5 +1,5 @@
 {
-	"name": "@ferrix/rust",
+	"name": "@syscraft/rust",
 	"private": true,
 	"scripts": {
 		"build": "cd ../.. && cargo build --workspace --locked",

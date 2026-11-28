@@ -3,8 +3,8 @@ import { createStartHandler, defaultStreamHandler } from '@tanstack/react-start/
 import { ensureWorker } from './lib/server/operations';
 
 if (
-	process.env.FERRIX_MODE !== 'demo' &&
-	(process.env.DATABASE_URL || process.env.FERRIX_DEV_MANAGED === '1')
+	process.env.SYSCRAFT_MODE !== 'demo' &&
+	(process.env.DATABASE_URL || process.env.SYSCRAFT_DEV_MANAGED === '1')
 )
 	ensureWorker();
 

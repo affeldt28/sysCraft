@@ -8,11 +8,11 @@ import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 
 if (process.env.CI !== 'true') throw Error('Use CI=true for isolated backup storage tests');
-const binary = process.env.FERRIX_TEST_MINIO_BIN,
-	restic = process.env.FERRIX_RESTIC_BIN;
+const binary = process.env.SYSCRAFT_TEST_MINIO_BIN,
+	restic = process.env.SYSCRAFT_RESTIC_BIN;
 if (!binary?.startsWith('/') || !restic?.startsWith('/'))
 	throw Error('Supply absolute paths to official MinIO and Restic executables');
-const directory = await mkdtemp('/tmp/ferrix-backup-s3-'),
+const directory = await mkdtemp('/tmp/syscraft-backup-s3-'),
 	root = realpathSync(directory),
 	certs = join(root, 'certs');
 await mkdir(certs, { mode: 0o700 });
@@ -26,6 +26,8 @@ async function command(executable: string, args: string[], env = process.env) {
 	child.stdout.on('data', (value) => {
 		output = (output + value).slice(-5000);
 	});
+	// OpenSSL key-generation progress can fill stderr and block the fixture.
+	child.stderr.resume();
 	const code = await new Promise<number | null>((done, reject) => {
 		child.once('error', reject);
 		child.once('exit', done);
@@ -109,7 +111,7 @@ try {
 			'test',
 			'--locked',
 			'-p',
-			'ferrix-agent',
+			'syscraft-agent',
 			'--test',
 			'backup_repository',
 			'https_s3_repository',
@@ -118,12 +120,12 @@ try {
 		],
 		{
 			...process.env,
-			FERRIX_RESTIC_BIN: restic,
-			FERRIX_BACKUP_CACERT: join(certs, 'public.crt'),
-			FERRIX_BACKUP_S3_TEST: 'disposable-https-minio',
-			FERRIX_BACKUP_S3_ENDPOINT: `https://127.0.0.1:${port}`,
-			FERRIX_BACKUP_S3_ACCESS: access,
-			FERRIX_BACKUP_S3_SECRET: secret,
+			SYSCRAFT_RESTIC_BIN: restic,
+			SYSCRAFT_BACKUP_CACERT: join(certs, 'public.crt'),
+			SYSCRAFT_BACKUP_S3_TEST: 'disposable-https-minio',
+			SYSCRAFT_BACKUP_S3_ENDPOINT: `https://127.0.0.1:${port}`,
+			SYSCRAFT_BACKUP_S3_ACCESS: access,
+			SYSCRAFT_BACKUP_S3_SECRET: secret,
 		},
 	);
 	process.stdout.write(result.replaceAll(access, '[REDACTED]').replaceAll(secret, '[REDACTED]'));

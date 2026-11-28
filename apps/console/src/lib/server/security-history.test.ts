@@ -11,10 +11,10 @@ import { securityEvents, servers } from './db/schema';
 import { recordSecurityAlerts, securityAnalytics } from './security-history';
 
 it('deduplicates native detections across polls, isolates servers and caps historical retention', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-security-history-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-security-history-'));
 	const previous = { ...process.env };
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	try {
 		await initializeDatabase();
 		const db = database().db;
@@ -55,7 +55,7 @@ it('deduplicates native detections across polls, isolates servers and caps histo
 					{
 						...observation.alerts[0]!,
 						id: 2,
-						scenario: 'ferrix:fixture-operation:manual test',
+						scenario: 'syscraft:fixture-operation:manual test',
 					},
 				],
 			},

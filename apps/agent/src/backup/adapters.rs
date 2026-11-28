@@ -14,12 +14,12 @@ use bollard::{
     Docker,
     query_parameters::{StartContainerOptions, StopContainerOptions},
 };
-use ferrix_database::{
-    client::Client, credentials::Password, models::Engine, validation::Identifier,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
+use syscraft_database::{
+    client::Client, credentials::Password, models::Engine, validation::Identifier,
+};
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseSource {
@@ -138,7 +138,7 @@ async fn helper(
     let docker = crate::docker::connect()?;
     let role = format!("backup-{}", op.id.replace('-', ""));
     let mut configuration = config(
-        format!("ferrix-backup-{}", op.id.replace('-', "")),
+        format!("syscraft-backup-{}", op.id.replace('-', "")),
         image.into(),
         BTreeMap::new(),
         mounts,
@@ -147,7 +147,7 @@ async fn helper(
         0.5,
     );
     configuration.labels.insert(
-        "ferrix.backup-helper".into(),
+        "syscraft.backup-helper".into(),
         if configuration.networks.is_empty() {
             "isolated"
         } else {
@@ -614,7 +614,7 @@ async fn capture_database(
   }else{
    let config=format!("[client]\nuser={}\npassword={}\nhost={}\nprotocol=tcp\n",reader.as_str(),password.expose(),host);
    upload_secret(&docker,&h.owned.docker_id,config.as_bytes()).await?;
-   let mut argv=vec!["mariadb-dump".into(),"--defaults-extra-file=/run/ferrix-backup.cnf".into(),"--single-transaction".into(),"--skip-lock-tables".into(),"--quick".into(),"--hex-blob".into(),"--triggers".into(),"--default-character-set=utf8mb4".into()];
+   let mut argv=vec!["mariadb-dump".into(),"--defaults-extra-file=/run/syscraft-backup.cnf".into(),"--single-transaction".into(),"--skip-lock-tables".into(),"--quick".into(),"--hex-blob".into(),"--triggers".into(),"--default-character-set=utf8mb4".into()];
    if routines{argv.push("--routines".into());}
 if events{argv.push("--events".into());}argv.extend(["--".into(),name.as_str().into()]);(argv,vec![])
   };
@@ -638,7 +638,7 @@ async fn upload_secret(
     h.set_gid(0);
     h.set_cksum();
     archive
-        .append_data(&mut h, "ferrix-backup.cnf", content)
+        .append_data(&mut h, "syscraft-backup.cnf", content)
         .map_err(|_| ApiError::Internal)?;
     docker
         .upload_to_container(
@@ -743,7 +743,7 @@ pub async fn capture(
             }
             private_file(&payload.join("configuration.json"), &content)?;
             (
-                json!({"schema":"ferrix-recovery-v1"}),
+                json!({"schema":"syscraft-recovery-v1"}),
                 content.len() as u64,
                 vec!["configuration.json".into()],
             )
@@ -813,7 +813,7 @@ mod tests {
         let root = std::env::temp_dir()
             .canonicalize()
             .unwrap()
-            .join(format!("ferrix-archive-{}", uuid::Uuid::new_v4()));
+            .join(format!("syscraft-archive-{}", uuid::Uuid::new_v4()));
         private_directory(&root).unwrap();
         archive_fixture(&root.join("input"), None, 0o640);
         normalize_archive(&root.join("input"), &root.join("output"), 1048576).unwrap();
@@ -830,7 +830,7 @@ mod tests {
         let root = std::env::temp_dir()
             .canonicalize()
             .unwrap()
-            .join(format!("ferrix-unsafe-archive-{}", uuid::Uuid::new_v4()));
+            .join(format!("syscraft-unsafe-archive-{}", uuid::Uuid::new_v4()));
         private_directory(&root).unwrap();
         archive_fixture(&root.join("link"), Some("../../outside"), 0o777);
         assert!(normalize_archive(&root.join("link"), &root.join("a"), 1048576).is_err());

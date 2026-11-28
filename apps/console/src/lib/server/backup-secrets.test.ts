@@ -9,7 +9,7 @@ import {
 } from './backup-secrets';
 
 it('authenticates backup secret subject and purpose without exposing credentials in envelopes', () => {
-	const env = { FERRIX_DATABASE_ENCRYPTION_KEY: 'b'.repeat(64) } as NodeJS.ProcessEnv;
+	const env = { SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'b'.repeat(64) } as NodeJS.ProcessEnv;
 	const subjectId = crypto.randomUUID(),
 		password = generateRepositoryPassword();
 	const envelope = encryptBackupSecret({ subjectId, purpose: 'repository', password }, env);
@@ -23,7 +23,7 @@ it('authenticates backup secret subject and purpose without exposing credentials
 	);
 	expect(() =>
 		decryptBackupSecret(envelope, subjectId, 'repository', {
-			FERRIX_DATABASE_ENCRYPTION_KEY: 'a'.repeat(64),
+			SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'a'.repeat(64),
 		}),
 	).toThrow('authentication failed');
 });

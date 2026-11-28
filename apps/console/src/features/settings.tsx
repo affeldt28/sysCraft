@@ -273,7 +273,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
 									service.saveSettings({ collapsed });
 									try {
 										localStorage.setItem(
-											'ferrix-sidebar',
+											'syscraft-sidebar',
 											collapsed ? 'collapsed' : 'expanded',
 										);
 									} catch {

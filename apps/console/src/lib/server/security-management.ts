@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
-import { type SecurityCommand, securityCommandSchema } from '@ferrix/api-contract';
+import { type SecurityCommand, securityCommandSchema } from '@syscraft/api-contract';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { database } from './db';
 import {
@@ -321,7 +321,7 @@ export async function applySecurityResult(
 			);
 	}
 	if (row.type === 'security_configure') {
-		const { securityPolicySchema } = await import('@ferrix/api-contract');
+		const { securityPolicySchema } = await import('@syscraft/api-contract');
 		const policy = securityPolicySchema.parse(request.policy);
 		const revision =
 			z.number().int().nonnegative().max(1000000).parse(request.expected_revision) + 1;

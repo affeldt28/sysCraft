@@ -408,7 +408,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &Spec) -> Result<(), A
             for (role, destination) in [
                 ("security-config", "/etc/crowdsec"),
                 ("security-data", "/var/lib/crowdsec/data"),
-                ("security-logs", "/var/log/ferrix"),
+                ("security-logs", "/var/log/syscraft"),
             ] {
                 let volume = resource(
                     store,
@@ -440,7 +440,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &Spec) -> Result<(), A
                 1.0,
             );
             c.labels
-                .insert("io.ferrix.security".into(), "crowdsec".into());
+                .insert("io.syscraft.security".into(), "crowdsec".into());
             let container = resource(
                 store,
                 op,
@@ -495,7 +495,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &Spec) -> Result<(), A
                     }
                 }
             }
-            let scenario = format!("ferrix:{}:{reason}", op.id);
+            let scenario = format!("syscraft:{}:{reason}", op.id);
             {
                 let mut j = store.journal.lock().await;
                 j.security_decisions.insert(

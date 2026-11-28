@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.skip(
-	process.env.FERRIX_TEST_BROWSER_HOSTING !== '1',
+	process.env.SYSCRAFT_TEST_BROWSER_HOSTING !== '1',
 	'Requires disposable Linux agent and real database engines',
 );
 test('manages PostgreSQL databases, roles, permissions, rotation and guarded deletion', async ({

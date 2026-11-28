@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 pub fn connect() -> Result<Docker, ApiError> {
     let socket =
-        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     connect_at(&socket)
 }
 pub fn connect_at(socket: &str) -> Result<Docker, ApiError> {
@@ -46,10 +46,10 @@ pub fn docker_error(error: bollard::errors::Error) -> ApiError {
 pub fn safe_labels(value: &Value) -> Value {
     let mut labels = serde_json::Map::new();
     for key in [
-        "ferrix.managed",
-        "io.ferrix.managed",
-        "io.ferrix.resource-id",
-        "io.ferrix.project-id",
+        "syscraft.managed",
+        "io.syscraft.managed",
+        "io.syscraft.resource-id",
+        "io.syscraft.project-id",
         "com.docker.compose.service",
         "com.docker.compose.project",
     ] {
@@ -267,7 +267,7 @@ pub async fn follow(
         .try_acquire_owned()
         .map_err(|_| ApiError::Conflict)?;
     let socket =
-        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
         return Err(ApiError::DockerUnavailable);
     }
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn redacts_configuration_and_preserves_only_safe_fields() {
         let mapped = map_details(
-            json!({"Config":{"Env":["PASSWORD=secret"],"Labels":{"token":"secret","ferrix.managed":"true"}},"HostConfig":{"Binds":["/secret:/x"]}}),
+            json!({"Config":{"Env":["PASSWORD=secret"],"Labels":{"token":"secret","syscraft.managed":"true"}},"HostConfig":{"Binds":["/secret:/x"]}}),
         );
         let text = mapped.to_string();
         assert!(!text.contains("secret"));

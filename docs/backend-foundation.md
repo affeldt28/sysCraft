@@ -2,50 +2,48 @@
 
 # Phase 3 — persistent, read-only infrastructure monitoring
 
-Ferrix has two explicit data modes. `FERRIX_MODE=demo` preserves the click prototype
-without PostgreSQL or an agent. `FERRIX_MODE=live` enables administrator login,
+SysCraft has two explicit data modes. `SYSCRAFT_MODE=demo` preserves the click prototype
+without PostgreSQL or an agent. `SYSCRAFT_MODE=live` enables administrator login,
 persistent registration/settings/auditing, real host monitoring and Docker discovery.
 Development defaults to demo; production defaults to live. There is no fallback from
 live failures to demo data. Websites, databases, PHP installations, backups, security,
 and notifications remain clearly labeled prototypes. Their simulated operations have
 no backend implementation.
 
-## Zero-configuration local development
+## Containerized local development
+
+From the host, run:
 
 ```sh
-bun install
-bun run dev
+sh syscraft dev
 ```
 
-Turborepo prepares development configuration before either persistent task starts.
-Development uses file-backed **PGlite**, the same Drizzle PostgreSQL schema and migrations,
-and a private local Rust agent. There is no separate database service and Docker is
-optional. Open `http://127.0.0.1:3000`; the first visit opens `/setup` to choose your own
-administrator name, email and password. Later visits require login.
+The launcher builds the development container and prepares configuration before
+starting the console and private Rust agent. Docker Engine and Compose are
+required; Bun and Rust run only inside the container. Development uses file-backed
+PGlite with the same Drizzle PostgreSQL schema and migrations. Open
+`http://127.0.0.1:3000`; the first visit provisions your administrator. Later visits
+require login. Public signup remains disabled.
 
-Local data and independent generated secrets live in ignored `.ferrix/development`
-with private filesystem permissions. Accounts, settings, local enrollment and sessions
-survive development restarts. The local agent is registered automatically. PGlite
-migrations run once before the first database access; production PostgreSQL migrations
-remain explicit. The setup form is enabled only for managed development, accepts only
-the configured loopback origin, and closes transactionally after the first user exists.
-There are no shipped credentials and public better-auth signup remains disabled.
+Private generated secrets and local state live under
+`/var/lib/syscraft/console/development` and survive container restarts. The local
+agent is registered automatically. Setup is limited to managed development and
+the configured origin, and closes transactionally after the first administrator.
+Managed development isolates itself from an external `DATABASE_URL`.
 
-`FERRIX_DEV_PORT=3012 bun run dev` changes the web port. `FERRIX_MODE=demo bun run dev`
-retains explicit demo mode. The standalone `bun run --filter web dev` keeps externally
-supplied configuration; `FERRIX_MODE=demo bun run --filter web dev` starts the UI alone.
-Managed development isolates itself from any external `DATABASE_URL` so startup never
-migrates an existing PostgreSQL database. Source watching is built in; no `cargo-watch`
-installation is needed. Bun and the pinned Rust toolchain remain prerequisites.
+All Bun/Cargo examples elsewhere in this guide are container commands. Use the
+host launcher for normal development and deployment. Runtime settings use only
+`SYSCRAFT_*` names; no prior-name aliases are supported. Source watching is built
+into the existing container development workflow.
 
 Do not use the managed development launcher as a production deployment. Production
 requires PostgreSQL, HTTPS, operator-managed secrets and the explicit setup below.
 
 ## Default production database
 
-Deployment now sets up a Ferrix-managed PostgreSQL instance and dedicated control-plane
+Deployment now sets up a SysCraft-managed PostgreSQL instance and dedicated control-plane
 database through `bun run deploy:setup`. See [production deployment](production-deployment.md).
-The same instance is reserved for future isolated website databases; Ferrix's own
+The same instance is reserved for future isolated website databases; SysCraft's own
 credentials and database are never shared. The manual setup below is an alternative,
 not the default deployment flow.
 
@@ -53,8 +51,8 @@ not the default deployment flow.
 
 1. Copy `.env.example` to `.env`. Generate **independent** database, authentication,
    and agent secrets with `openssl rand -hex 32`; do not use example/test passwords.
-2. Set `FERRIX_POSTGRES_PASSWORD`, a matching `DATABASE_URL` (URL-encode its password),
-   `BETTER_AUTH_SECRET`, `FERRIX_AGENT_TOKEN`, and `FERRIX_MODE=live`. Keep the web
+2. Set `SYSCRAFT_POSTGRES_PASSWORD`, a matching `DATABASE_URL` (URL-encode its password),
+   `BETTER_AUTH_SECRET`, `SYSCRAFT_AGENT_TOKEN`, and `SYSCRAFT_MODE=live`. Keep the web
    and agent socket path, identity and token consistent.
 3. With a development Docker engine running, start only the dependency:
 
@@ -68,11 +66,11 @@ not the default deployment flow.
    rather than a command-line argument or persisted setup token. For example, in zsh:
 
    ```sh
-   export FERRIX_ADMIN_EMAIL='your-admin-email'
-   export FERRIX_ADMIN_NAME='Your name'
-   read -s 'ferrix_password?Choose a password of at least 12 characters: '
-   printf '%s' "$ferrix_password" | bun run --filter web admin:setup
-   unset ferrix_password
+   export SYSCRAFT_ADMIN_EMAIL='your-admin-email'
+   export SYSCRAFT_ADMIN_NAME='Your name'
+   read -s 'syscraft_password?Choose a password of at least 12 characters: '
+   printf '%s' "$syscraft_password" | bun run --filter web admin:setup
+   unset syscraft_password
    ```
 
    Setup takes a PostgreSQL advisory lock and refuses to run if any user exists.
@@ -81,7 +79,7 @@ not the default deployment flow.
    Use your database administration/recovery procedure if the only administrator loses
    access; email recovery and additional administrator management are not implemented.
 
-5. Run `cargo run -p ferrix-agent --locked` and
+5. Run `cargo run -p syscraft-agent --locked` and
    `bun run --filter web dev` in separate terminals. Root `bun run dev` uses its isolated
    PGlite configuration instead of this external PostgreSQL setup. Open the web app and sign in.
 6. Register a server under **Servers → Register server** using the `local` enrolled
@@ -89,13 +87,13 @@ not the default deployment flow.
 
 PostgreSQL is exposed only on loopback by Compose. The web process receives no Docker
 socket mount. The agent alone needs permission to read the Docker socket. Docker
-socket access itself is effectively host-administrator access, even though Ferrix
+socket access itself is effectively host-administrator access, even though SysCraft
 exposes only queries. Run the agent under a dedicated service account with carefully
 reviewed permissions. Do not use production containers in integration tests.
 
 Without Docker, system monitoring still works and the UI reports Docker unavailable.
 On Docker Desktop, the socket usually differs from `/var/run/docker.sock`; set
-`FERRIX_DOCKER_SOCKET` on the agent to the explicitly chosen local socket.
+`SYSCRAFT_DOCKER_SOCKET` on the agent to the explicitly chosen local socket.
 
 ## Persistence and migrations
 
@@ -150,7 +148,7 @@ with agents. The Rust agent binds a Unix socket; its parent must have mode `0700
 the socket has mode `0600`. Both processes initially run under the same service account.
 An existing socket is never removed automatically, since it may be a running agent's.
 After a crash, verify the old process is gone before removing its stale socket.
-Use a service-manager-owned runtime directory such as `/run/ferrix` in production,
+Use a service-manager-owned runtime directory such as `/run/syscraft` in production,
 rather than relying on `/tmp` across host reboots.
 
 All infrastructure endpoints require a constant-time-checked bearer token. Responses
@@ -161,25 +159,25 @@ authentication bodies or Docker logs. There are no command execution, filesystem
 or infrastructure mutation endpoints.
 
 Server registration accepts an enrollment reference, never a URL, socket path or
-credential. Operator-owned `FERRIX_AGENTS` is the explicit SSRF allowlist. With no map,
+credential. Operator-owned `SYSCRAFT_AGENTS` is the explicit SSRF allowlist. With no map,
 only the configured `local` Unix socket is enrolled. Example remote enrollment:
 
 ```json
 {
   "local": {
     "transport": "unix",
-    "socket": "/run/ferrix/agent.sock",
+    "socket": "/run/syscraft/agent.sock",
     "identity": "host-local",
-    "tokenEnv": "FERRIX_AGENT_TOKEN"
+    "tokenEnv": "SYSCRAFT_AGENT_TOKEN"
   },
   "remote": {
     "transport": "mtls",
     "origin": "https://agent.internal.example:8443",
     "identity": "host-remote",
-    "tokenEnv": "FERRIX_REMOTE_AGENT_TOKEN",
-    "caFile": "/etc/ferrix/agent-ca.pem",
-    "certFile": "/etc/ferrix/control-plane.pem",
-    "keyFile": "/etc/ferrix/control-plane.key"
+    "tokenEnv": "SYSCRAFT_REMOTE_AGENT_TOKEN",
+    "caFile": "/etc/syscraft/agent-ca.pem",
+    "certFile": "/etc/syscraft/control-plane.pem",
+    "keyFile": "/etc/syscraft/control-plane.key"
   }
 }
 ```
@@ -226,7 +224,7 @@ Logs are on demand, tail-limited to 1–500 lines, capped at 64 KiB / 1,000 fram
 subject to an eight-second agent deadline. Container logs can still contain secrets;
 only administrators may retrieve them over the secure transport. They are not written
 to PostgreSQL or server logs, are not polled, and leave client memory on navigation.
-Docker's own daemon/frame buffering is outside Ferrix's control; do not expose the
+Docker's own daemon/frame buffering is outside SysCraft's control; do not expose the
 agent to untrusted Docker API implementations.
 
 ## UI, providers and freshness
@@ -266,11 +264,11 @@ serialization, CPU calculations, redaction, configuration, protected APIs and mi
 Socket tests need permission to bind a temporary local Unix socket.
 
 For repeatable browser integration, prepare a **fresh, dedicated** PostgreSQL database
-named `ferrix_e2e` on loopback, then run:
+named `syscraft_e2e` on loopback, then run:
 
 ```sh
-export FERRIX_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/ferrix_e2e'
-export FERRIX_TEST_AGENT_PID_FILE=/tmp/ferrix-e2e-agent.pid
+export SYSCRAFT_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/syscraft_e2e'
+export SYSCRAFT_TEST_AGENT_PID_FILE=/tmp/syscraft-e2e-agent.pid
 bunx --cwd apps/console playwright install chromium
 bun run --filter web test:e2e
 ```

@@ -92,7 +92,7 @@ export const containerConfigSchema = z
 				z
 					.string()
 					.max(128)
-					.refine((v) => !v.startsWith('io.ferrix.')),
+					.refine((v) => !v.startsWith('io.syscraft.')),
 				z.string().max(256),
 			)
 			.refine((v) => Object.keys(v).length <= 20)

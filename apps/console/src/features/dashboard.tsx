@@ -1,4 +1,4 @@
-import type { AgentConnection } from '@ferrix/api-contract';
+import type { AgentConnection } from '@syscraft/api-contract';
 import { useState } from 'react';
 import { MetricsChart } from '@/components/shared/charts';
 import { Badge, Card, DataTable, Metric, NavLink, PageHeader, Usage } from '@/components/shared/ui';

@@ -17,7 +17,7 @@ pub mod hosting;
 
 pub mod proxy;
 
-pub use ferrix_database as database;
+pub use syscraft_database as database;
 
 pub mod databases;
 

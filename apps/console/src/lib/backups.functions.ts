@@ -3,7 +3,7 @@ import {
 	backupRepositoryCommandSchema,
 	backupRepositoryCreateSchema,
 	backupRequestSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 

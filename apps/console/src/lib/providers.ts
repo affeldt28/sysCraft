@@ -3,7 +3,7 @@ import type {
 	ContainerLogs,
 	ContainerStats,
 	LiveContainer,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { getInfrastructure, getLiveContainer, getLiveLogs } from './infrastructure.functions';
 import type { MockService } from './mock/service';
 export const keys = {
@@ -60,7 +60,7 @@ export class MockContainerProvider implements ContainerProvider {
 				status: `Demo · ${row.status}`,
 				created: Date.parse(row.created) / 1000,
 				ports: [],
-				labels: { 'ferrix.demo': 'true' },
+				labels: { 'syscraft.demo': 'true' },
 				health: null,
 			}));
 	}
@@ -79,7 +79,7 @@ export class MockContainerProvider implements ContainerProvider {
 				health: null,
 			},
 			environment: [],
-			labels: { 'ferrix.demo': 'true' },
+			labels: { 'syscraft.demo': 'true' },
 			restart_policy: null,
 			networks: [],
 			mounts: [],

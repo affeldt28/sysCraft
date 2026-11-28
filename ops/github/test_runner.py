@@ -24,7 +24,7 @@ class ComposePolicyTests(unittest.TestCase):
         web = value["services"]["web"]
         self.assertNotIn("ports", web)
         self.assertEqual(web["networks"], ["site"])
-        self.assertEqual(web["labels"]["io.ferrix.resource-id"], component(self.request["id"], roles["web"]))
+        self.assertEqual(web["labels"]["io.syscraft.resource-id"], component(self.request["id"], roles["web"]))
         self.assertTrue(web["volumes"][0]["source"].startswith(str(self.root / "site/data")))
         self.assertEqual(web["mem_limit"], "512m")
 

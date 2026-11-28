@@ -1,5 +1,5 @@
-use ferrix_core::ConfigError;
 use std::{env, path::PathBuf};
+use syscraft_core::ConfigError;
 pub struct Config {
     pub socket: PathBuf,
     pub token: String,
@@ -9,14 +9,13 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         let mut config = Self::parse(
-            env::var("FERRIX_AGENT_SOCKET")
-                .unwrap_or_else(|_| "/tmp/ferrix-agent/agent.sock".into()),
-            env::var("FERRIX_AGENT_TOKEN").unwrap_or_default(),
-            env::var("FERRIX_AGENT_ID").unwrap_or_else(|_| "ferrix-local".into()),
+            env::var("SYSCRAFT_AGENT_SOCKET").unwrap_or_else(|_| "/run/syscraft/agent.sock".into()),
+            env::var("SYSCRAFT_AGENT_TOKEN").unwrap_or_default(),
+            env::var("SYSCRAFT_AGENT_ID").unwrap_or_else(|_| "syscraft-local".into()),
         )?;
         match (
-            env::var("FERRIX_AGENT_PREVIOUS_TOKEN").ok(),
-            env::var("FERRIX_AGENT_PREVIOUS_TOKEN_EXPIRES_AT").ok(),
+            env::var("SYSCRAFT_AGENT_PREVIOUS_TOKEN").ok(),
+            env::var("SYSCRAFT_AGENT_PREVIOUS_TOKEN_EXPIRES_AT").ok(),
         ) {
             (None, None) => {}
             (Some(token), Some(expires)) => {
@@ -65,7 +64,7 @@ impl Config {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         {
             return Err(ConfigError::Invalid(
-                "FERRIX_AGENT_TOKEN must contain 64 lowercase hex characters",
+                "SYSCRAFT_AGENT_TOKEN must contain 64 lowercase hex characters",
             ));
         }
         if identity.is_empty()

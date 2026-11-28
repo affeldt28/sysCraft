@@ -11,10 +11,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 const DIRECTORY: &str = "/etc/traefik/dynamic";
 const ACQUISITION_FILES: [&str; 4] = [
-    "/etc/crowdsec/acquis.d/ferrix-traefik.yaml",
-    "/etc/crowdsec/acquis.d/ferrix-appsec.yaml",
-    "/etc/crowdsec/parsers/s02-enrich/00-ferrix-client-ip.yaml",
-    "/etc/crowdsec/parsers/s02-enrich/zz-ferrix-detection-allowlist.yaml",
+    "/etc/crowdsec/acquis.d/syscraft-traefik.yaml",
+    "/etc/crowdsec/acquis.d/syscraft-appsec.yaml",
+    "/etc/crowdsec/parsers/s02-enrich/00-syscraft-client-ip.yaml",
+    "/etc/crowdsec/parsers/s02-enrich/zz-syscraft-detection-allowlist.yaml",
 ];
 async fn snapshot_file(docker: &Docker, id: &str, path: &str) -> Result<Option<String>, ApiError> {
     let (directory, name) = path.rsplit_once('/').ok_or(ApiError::Validation)?;
@@ -171,7 +171,7 @@ async fn replace_proxy(
     if actual["Mounts"].as_array().is_none_or(|mounts| {
         mounts.iter().any(|mount| {
             mount["Type"] != "volume"
-                || ![DIRECTORY, "/var/lib/traefik", "/var/log/ferrix"]
+                || ![DIRECTORY, "/var/lib/traefik", "/var/log/syscraft"]
                     .contains(&mount["Destination"].as_str().unwrap_or_default())
         })
     }) {
@@ -215,7 +215,7 @@ async fn replace_proxy(
     for (role, target, read_only) in [
         ("routes", DIRECTORY, false),
         ("certificates", "/var/lib/traefik", false),
-        ("security-logs", "/var/log/ferrix", false),
+        ("security-logs", "/var/log/syscraft", false),
     ] {
         let volume = resource(
             store,
@@ -270,7 +270,7 @@ async fn replace_proxy(
         return Err(ApiError::Conflict);
     }
     c.command.retain(|s| {
-        !s.starts_with("--experimental.plugins.ferrixcrowdsec.")
+        !s.starts_with("--experimental.plugins.syscraftcrowdsec.")
             && !s.starts_with("--accesslog")
             && ![
                 "--entrypoints.web.forwardedheaders.",
@@ -303,9 +303,9 @@ async fn replace_proxy(
         c.restart_policy = restart.to_owned();
     }
     c.command.extend([
-        format!("--experimental.plugins.ferrixcrowdsec.modulename={PLUGIN_MODULE}"),
-        format!("--experimental.plugins.ferrixcrowdsec.version={PLUGIN_VERSION}"),
-        "--accesslog.filepath=/var/log/ferrix/access.json".into(),
+        format!("--experimental.plugins.syscraftcrowdsec.modulename={PLUGIN_MODULE}"),
+        format!("--experimental.plugins.syscraftcrowdsec.version={PLUGIN_VERSION}"),
+        "--accesslog.filepath=/var/log/syscraft/access.json".into(),
         "--accesslog.fields.headers.defaultmode=drop".into(),
         "--accesslog.fields.headers.names.User-Agent=keep".into(),
         "--accesslog.fields.queryparameters.defaultmode=drop".into(),
@@ -472,7 +472,7 @@ pub async fn configure(
         );
     }
     let mut files = BTreeMap::new();
-    for name in std::iter::once("ferrix-security.yaml".to_owned())
+    for name in std::iter::once("syscraft-security.yaml".to_owned())
         .chain(sites.iter().map(|(id, _)| format!("site-{id}.yaml")))
     {
         let content = snapshot_file(
@@ -494,7 +494,7 @@ pub async fn configure(
     }
     if old_configuration.is_none()
         && files
-            .get("ferrix-security.yaml")
+            .get("syscraft-security.yaml")
             .is_some_and(Option::is_some)
     {
         return Err(ApiError::Conflict);
@@ -519,7 +519,7 @@ pub async fn configure(
             &docker,
             &proxy.docker_id,
             "/var/lib/traefik",
-            "ferrix-bouncer.key",
+            "syscraft-bouncer.key",
             key.as_bytes(),
         )
         .await?;
@@ -529,7 +529,7 @@ pub async fn configure(
             &docker,
             &proxy.docker_id,
             DIRECTORY,
-            "ferrix-security.pending",
+            "syscraft-security.pending",
             &bytes,
         )
         .await?;
@@ -539,8 +539,8 @@ pub async fn configure(
             vec![
                 "mv".into(),
                 "-f".into(),
-                format!("{DIRECTORY}/ferrix-security.pending"),
-                format!("{DIRECTORY}/ferrix-security.yaml"),
+                format!("{DIRECTORY}/syscraft-security.pending"),
+                format!("{DIRECTORY}/syscraft-security.yaml"),
             ],
             vec![],
             None,
@@ -555,7 +555,9 @@ pub async fn configure(
         for _ in 0..60 {
             if crate::proxy::api(&docker, &proxy, "/api/rawdata")
                 .await
-                .is_ok_and(|raw| raw["middlewares"]["ferrix-security@file"]["status"] == "enabled")
+                .is_ok_and(|raw| {
+                    raw["middlewares"]["syscraft-security@file"]["status"] == "enabled"
+                })
             {
                 break;
             }
@@ -563,7 +565,7 @@ pub async fn configure(
         }
         crate::backup::coordinator::stage(store, op, "middleware_inspecting", 70).await?;
         let raw = crate::proxy::api(&docker, &proxy, "/api/rawdata").await?;
-        if raw["middlewares"]["ferrix-security@file"]["status"] != "enabled" {
+        if raw["middlewares"]["syscraft-security@file"]["status"] != "enabled" {
             return Err(ApiError::Conflict);
         }
         let sites = store
@@ -621,7 +623,7 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
     let actual = verify(&docker, &engine, store).await?;
     if !actual["Mounts"].as_array().is_some_and(|m| {
         m.iter()
-            .any(|m| m["Destination"] == "/var/log/ferrix" && m["RW"] == false)
+            .any(|m| m["Destination"] == "/var/log/syscraft" && m["RW"] == false)
     }) {
         return Err(ApiError::Conflict);
     }
@@ -650,13 +652,12 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
         None,
     )
     .await?;
-    let source =
-        json!({"source":"file","filenames":["/var/log/ferrix/*.json"],"labels":{"type":"traefik"}});
+    let source = json!({"source":"file","filenames":["/var/log/syscraft/*.json"],"labels":{"type":"traefik"}});
     private_upload(
         &docker,
         &engine.docker_id,
         "/etc/crowdsec/acquis.d",
-        "ferrix-traefik.yaml",
+        "syscraft-traefik.yaml",
         &serde_json::to_vec(&source).map_err(|_| ApiError::Internal)?,
     )
     .await?;
@@ -666,7 +667,7 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
             &docker,
             &engine.docker_id,
             "/etc/crowdsec/acquis.d",
-            "ferrix-appsec.yaml",
+            "syscraft-appsec.yaml",
             &serde_json::to_vec(&source).map_err(|_| ApiError::Internal)?,
         )
         .await?;
@@ -678,7 +679,7 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
                 "rm".into(),
                 "-f".into(),
                 "--".into(),
-                "/etc/crowdsec/acquis.d/ferrix-appsec.yaml".into(),
+                "/etc/crowdsec/acquis.d/syscraft-appsec.yaml".into(),
             ],
             vec![],
             None,
@@ -705,7 +706,7 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
                 "rm".into(),
                 "-f".into(),
                 "--".into(),
-                "/etc/crowdsec/parsers/s02-enrich/00-ferrix-client-ip.yaml".into(),
+                "/etc/crowdsec/parsers/s02-enrich/00-syscraft-client-ip.yaml".into(),
             ],
             vec![],
             None,
@@ -721,17 +722,17 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
         let expression = format!(
             "let hops = filter(map(Split(evt.Unmarshaled.traefik.ClientHost, ','), {{TrimSpace(#)}}), {{# != '' && IsIP(#)}}); let candidates = filter(hops, {{!({trusted})}}); len(candidates) > 0 ? candidates[-1] : (evt.Unmarshaled.traefik.ClientAddr startsWith '[' ? Split(Split(evt.Unmarshaled.traefik.ClientAddr, ']')[0], '[')[1] : Split(evt.Unmarshaled.traefik.ClientAddr, ':')[0])"
         );
-        let parser = json!({"name":"ferrix/trusted-client-ip","description":"Align trusted forwarded-chain identity with the pinned Traefik bouncer","filter":"evt.Parsed.program startsWith 'traefik' && evt.Unmarshaled.traefik.ClientHost != nil","statics":[{"meta":"source_ip","expression":expression},{"parsed":"remote_addr","expression":"evt.Meta.source_ip"}]});
+        let parser = json!({"name":"syscraft/trusted-client-ip","description":"Align trusted forwarded-chain identity with the pinned Traefik bouncer","filter":"evt.Parsed.program startsWith 'traefik' && evt.Unmarshaled.traefik.ClientHost != nil","statics":[{"meta":"source_ip","expression":expression},{"parsed":"remote_addr","expression":"evt.Meta.source_ip"}]});
         private_upload(
             &docker,
             &engine.docker_id,
             "/etc/crowdsec/parsers/s02-enrich",
-            "00-ferrix-client-ip.yaml",
+            "00-syscraft-client-ip.yaml",
             &serde_json::to_vec(&parser).map_err(|_| ApiError::Internal)?,
         )
         .await?;
     }
-    let whitelist_path = "/etc/crowdsec/parsers/s02-enrich/zz-ferrix-detection-allowlist.yaml";
+    let whitelist_path = "/etc/crowdsec/parsers/s02-enrich/zz-syscraft-detection-allowlist.yaml";
     if policy.detection_allowlist.is_empty() {
         exec(
             &docker,
@@ -752,12 +753,12 @@ async fn acquisition(store: &Store, server: &str, policy: &Policy) -> Result<(),
             .iter()
             .filter(|s| s.contains('/'))
             .collect::<Vec<_>>();
-        let parser = json!({"name":"ferrix/detection-allowlist","description":"Explicit HTTP detection exceptions, separate from remediation exclusions","filter":"evt.Meta.service == 'http'","whitelist":{"reason":"Ferrix-managed detection exception","ip":ips,"cidr":nets}});
+        let parser = json!({"name":"syscraft/detection-allowlist","description":"Explicit HTTP detection exceptions, separate from remediation exclusions","filter":"evt.Meta.service == 'http'","whitelist":{"reason":"SysCraft-managed detection exception","ip":ips,"cidr":nets}});
         private_upload(
             &docker,
             &engine.docker_id,
             "/etc/crowdsec/parsers/s02-enrich",
-            "zz-ferrix-detection-allowlist.yaml",
+            "zz-syscraft-detection-allowlist.yaml",
             &serde_json::to_vec(&parser).map_err(|_| ApiError::Internal)?,
         )
         .await?;
@@ -822,7 +823,7 @@ pub async fn recover(store: &Store, server: &str) -> Result<(), ApiError> {
         .ok_or(ApiError::Conflict)?;
     verify(&docker, &proxy, store).await?;
     for (name, content) in &files {
-        if name != "ferrix-security.yaml"
+        if name != "syscraft-security.yaml"
             && (!name.starts_with("site-")
                 || !name.ends_with(".yaml")
                 || uuid::Uuid::parse_str(
@@ -895,10 +896,10 @@ fn restored_routes_loaded(
             if !crate::proxy::effective(actual, &expected) {
                 return Ok(false);
             }
-            if name == "ferrix-security.yaml" && !security_middleware_loaded(actual, &expected) {
+            if name == "syscraft-security.yaml" && !security_middleware_loaded(actual, &expected) {
                 return Ok(false);
             }
-        } else if name == "ferrix-security.yaml" {
+        } else if name == "syscraft-security.yaml" {
             if !security_middleware_loaded(actual, &json!({})) {
                 return Ok(false);
             }
@@ -917,10 +918,10 @@ fn restored_routes_loaded(
 
 fn security_middleware_loaded(actual: &Value, expected: &Value) -> bool {
     [
-        "ferrix-security",
-        "ferrix-headers",
-        "ferrix-rate",
-        "ferrix-route-allowlist",
+        "syscraft-security",
+        "syscraft-headers",
+        "syscraft-rate",
+        "syscraft-route-allowlist",
     ]
     .iter()
     .all(|key| {
@@ -940,7 +941,7 @@ mod recovery_tests {
     fn recovery_requires_loaded_routes_and_removed_middleware() {
         let files = BTreeMap::from([
             ("site-example.yaml".into(), Some(json!({"http":{"routers":{"site-example":{"rule":"Host(`example.test`)","service":"site-example","entryPoints":["web"]}},"services":{"site-example":{"loadBalancer":{"servers":[{"url":"http://backend:8080"}]}}}}}).to_string())),
-            ("ferrix-security.yaml".into(), None),
+            ("syscraft-security.yaml".into(), None),
         ]);
         assert!(!restored_routes_loaded(&json!({}), &files).unwrap());
         let expected: Value =
@@ -953,7 +954,7 @@ mod recovery_tests {
             }
         }
         assert!(restored_routes_loaded(&actual, &files).unwrap());
-        actual["middlewares"]["ferrix-security@file"] = json!({"status":"enabled"});
+        actual["middlewares"]["syscraft-security@file"] = json!({"status":"enabled"});
         assert!(!restored_routes_loaded(&actual, &files).unwrap());
         assert!(
             !restored_routes_loaded(

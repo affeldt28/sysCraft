@@ -2,7 +2,7 @@ import {
 	type WebsiteCommand,
 	type WebsiteRuntime,
 	websiteObservationSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -719,7 +719,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						</dl>
 					</Card>
 					<Card title="Persistent storage">
-						<p className="break-all">/srv/ferrix/github-{id}</p>
+						<p className="break-all">/var/lib/syscraft/github-{id}</p>
 						<p className="text-sm text-muted-foreground mt-3">
 							Website files and Compose data remain when containers are rebuilt.
 							GitHub credentials are not passed to builds or applications.

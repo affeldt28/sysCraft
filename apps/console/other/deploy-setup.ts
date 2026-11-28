@@ -36,10 +36,19 @@ function run(command: string, args: string[], input?: string) {
 }
 process.stdout.write('Starting the managed production PostgreSQL instance…\n');
 await run('docker', [...compose, 'up', '-d', '--wait', 'postgres']);
-const password = await readFile(resolve(config.directory, 'ferrix-database-password'), 'utf8');
+const password = await readFile(resolve(config.directory, 'syscraft-database-password'), 'utf8');
 await run(
 	'docker',
-	[...compose, 'exec', '-T', '--user', 'postgres', 'postgres', 'sh', '/opt/ferrix/bootstrap.sh'],
+	[
+		...compose,
+		'exec',
+		'-T',
+		'--user',
+		'postgres',
+		'postgres',
+		'sh',
+		'/opt/syscraft/bootstrap.sh',
+	],
 	password,
 );
 await run('bun', ['other/migrate.ts']);
@@ -47,9 +56,9 @@ const pool = new Pool({ connectionString: config.app.DATABASE_URL });
 try {
 	const users = await pool.query('SELECT id FROM "user" LIMIT 1');
 	if (!users.rowCount) {
-		if (!process.env.FERRIX_ADMIN_EMAIL || !process.env.FERRIX_ADMIN_NAME)
+		if (!process.env.SYSCRAFT_ADMIN_EMAIL || !process.env.SYSCRAFT_ADMIN_NAME)
 			throw new Error(
-				'Set FERRIX_ADMIN_EMAIL and FERRIX_ADMIN_NAME and provide the initial password on standard input',
+				'Set SYSCRAFT_ADMIN_EMAIL and SYSCRAFT_ADMIN_NAME and provide the initial password on standard input',
 			);
 		const input = readFileSync(0, 'utf8');
 		await run('bun', ['other/setup-admin.ts'], input);
@@ -61,8 +70,8 @@ await writeFile(
 	resolve(config.directory, 'deployment.json'),
 	JSON.stringify(
 		{
-			database: 'ferrix',
-			role: 'ferrix_control',
+			database: 'syscraft',
+			role: 'syscraft_control',
 			service: 'postgres',
 			managed: true,
 			origin: config.app.BETTER_AUTH_URL,

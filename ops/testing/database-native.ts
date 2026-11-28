@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 
 if (process.env.CI !== 'true')
 	throw Error('Use CI=true to acknowledge disposable database fixtures');
-const directory = await mkdtemp('/tmp/ferrix-native-db-'),
+const directory = await mkdtemp('/tmp/syscraft-native-db-'),
 	containers: string[] = [],
 	root = resolve(import.meta.dirname, '../..');
 const admin = randomBytes(32).toString('hex'),
@@ -46,7 +46,7 @@ try {
 		'-days',
 		'1',
 		'-subj',
-		'/CN=Ferrix disposable test CA',
+		'/CN=SysCraft disposable test CA',
 	]);
 	await command('openssl', [
 		'req',
@@ -99,34 +99,34 @@ try {
 	]);
 	await writeFile(
 		`${directory}/postgres.sql`,
-		`CREATE ROLE ferrix_monitor_probe LOGIN PASSWORD '${monitor}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;\nCREATE DATABASE ferrix_metadata_test;\n`,
+		`CREATE ROLE syscraft_monitor_probe LOGIN PASSWORD '${monitor}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;\nCREATE DATABASE syscraft_metadata_test;\n`,
 		{ mode: 0o600 },
 	);
 	await writeFile(
 		`${directory}/mariadb.sql`,
-		`CREATE USER 'ferrix_monitor_probe'@'%' IDENTIFIED BY '${monitor}' REQUIRE SSL;\n`,
+		`CREATE USER 'syscraft_monitor_probe'@'%' IDENTIFIED BY '${monitor}' REQUIRE SSL;\n`,
 		{ mode: 0o600 },
 	);
 	const common = [
 		'run',
 		'--detach',
 		'--label',
-		'io.ferrix.integration=true',
+		'io.syscraft.integration=true',
 		'--label',
-		`io.ferrix.test-run=${directory.split('/').at(-1)}`,
+		`io.syscraft.test-run=${directory.split('/').at(-1)}`,
 		'--mount',
-		`type=bind,source=${directory},target=/run/ferrix-fixture,readonly`,
+		`type=bind,source=${directory},target=/run/syscraft-fixture,readonly`,
 	];
 	const postgres = await command('docker', [
 		...common,
 		'--publish',
 		'127.0.0.1::5432',
 		'--env',
-		'POSTGRES_PASSWORD_FILE=/tmp/ferrix-fixture/admin-password',
+		'POSTGRES_PASSWORD_FILE=/tmp/syscraft-fixture/admin-password',
 		'postgres:18',
 		'bash',
 		'-c',
-		'cp -R /run/ferrix-fixture /tmp/ferrix-fixture && chown -R postgres:postgres /tmp/ferrix-fixture && chmod 600 /tmp/ferrix-fixture/server.key && cp /tmp/ferrix-fixture/postgres.sql /docker-entrypoint-initdb.d/01-fixture.sql && chown postgres:postgres /docker-entrypoint-initdb.d/01-fixture.sql && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/ferrix-fixture/server.crt -c ssl_key_file=/tmp/ferrix-fixture/server.key',
+		'cp -R /run/syscraft-fixture /tmp/syscraft-fixture && chown -R postgres:postgres /tmp/syscraft-fixture && chmod 600 /tmp/syscraft-fixture/server.key && cp /tmp/syscraft-fixture/postgres.sql /docker-entrypoint-initdb.d/01-fixture.sql && chown postgres:postgres /docker-entrypoint-initdb.d/01-fixture.sql && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/syscraft-fixture/server.crt -c ssl_key_file=/tmp/syscraft-fixture/server.key',
 	]);
 	containers.push(postgres);
 	const maria = await command('docker', [
@@ -134,11 +134,11 @@ try {
 		'--publish',
 		'127.0.0.1::3306',
 		'--env',
-		'MARIADB_ROOT_PASSWORD_FILE=/tmp/ferrix-fixture/admin-password',
+		'MARIADB_ROOT_PASSWORD_FILE=/tmp/syscraft-fixture/admin-password',
 		'mariadb:11.8',
 		'bash',
 		'-c',
-		'cp -R /run/ferrix-fixture /tmp/ferrix-fixture && chown -R mysql:mysql /tmp/ferrix-fixture && chmod 600 /tmp/ferrix-fixture/server.key && cp /tmp/ferrix-fixture/mariadb.sql /docker-entrypoint-initdb.d/01-fixture.sql && chown mysql:mysql /docker-entrypoint-initdb.d/01-fixture.sql && exec docker-entrypoint.sh mariadbd --ssl-ca=/tmp/ferrix-fixture/ca.crt --ssl-cert=/tmp/ferrix-fixture/server.crt --ssl-key=/tmp/ferrix-fixture/server.key --require-secure-transport=ON',
+		'cp -R /run/syscraft-fixture /tmp/syscraft-fixture && chown -R mysql:mysql /tmp/syscraft-fixture && chmod 600 /tmp/syscraft-fixture/server.key && cp /tmp/syscraft-fixture/mariadb.sql /docker-entrypoint-initdb.d/01-fixture.sql && chown mysql:mysql /docker-entrypoint-initdb.d/01-fixture.sql && exec docker-entrypoint.sh mariadbd --ssl-ca=/tmp/syscraft-fixture/ca.crt --ssl-cert=/tmp/syscraft-fixture/server.crt --ssl-key=/tmp/syscraft-fixture/server.key --require-secure-transport=ON',
 	]);
 	containers.push(maria);
 	const port = async (id: string, key: string) => {
@@ -167,7 +167,7 @@ try {
 		['other/migrate.ts'],
 		{
 			...process.env,
-			DATABASE_URL: `postgresql://postgres:${admin}@127.0.0.1:${postgresPort}/ferrix_metadata_test`,
+			DATABASE_URL: `postgresql://postgres:${admin}@127.0.0.1:${postgresPort}/syscraft_metadata_test`,
 		},
 		resolve(root, 'apps/console'),
 	);
@@ -179,7 +179,7 @@ try {
 			'--manifest-path',
 			`${root}/Cargo.toml`,
 			'-p',
-			'ferrix-database',
+			'syscraft-database',
 			'--test',
 			'native',
 			'--locked',
@@ -188,10 +188,10 @@ try {
 		],
 		{
 			...process.env,
-			FERRIX_NATIVE_DATABASE_TEST: '1',
-			FERRIX_NATIVE_DATABASE_DIRECTORY: directory,
-			FERRIX_NATIVE_POSTGRES_PORT: await port(postgres, '5432/tcp'),
-			FERRIX_NATIVE_MARIADB_PORT: await port(maria, '3306/tcp'),
+			SYSCRAFT_NATIVE_DATABASE_TEST: '1',
+			SYSCRAFT_NATIVE_DATABASE_DIRECTORY: directory,
+			SYSCRAFT_NATIVE_POSTGRES_PORT: await port(postgres, '5432/tcp'),
+			SYSCRAFT_NATIVE_MARIADB_PORT: await port(maria, '3306/tcp'),
 		},
 	);
 	process.stdout.write(output + '\n');

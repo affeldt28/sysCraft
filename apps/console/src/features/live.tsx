@@ -1,4 +1,4 @@
-import type { SystemMetrics } from '@ferrix/api-contract';
+import type { SystemMetrics } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { type ReactNode } from 'react';

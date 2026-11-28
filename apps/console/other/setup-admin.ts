@@ -3,8 +3,8 @@ import { hashPassword } from 'better-auth/crypto';
 import { Pool } from 'pg';
 import { z } from 'zod';
 
-const email = z.email().parse(process.env.FERRIX_ADMIN_EMAIL);
-const name = z.string().trim().min(1).max(100).parse(process.env.FERRIX_ADMIN_NAME);
+const email = z.email().parse(process.env.SYSCRAFT_ADMIN_EMAIL);
+const name = z.string().trim().min(1).max(100).parse(process.env.SYSCRAFT_ADMIN_NAME);
 const password = z
 	.string()
 	.min(12)

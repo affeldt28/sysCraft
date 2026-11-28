@@ -4,8 +4,9 @@ set -eu
 cd "$(dirname "$0")"
 production() { docker compose -f ops/production/compose.yaml "$@"; }
 start_runtime() {
+  production run --rm --no-deps prepare </dev/null
   production up -d --wait --wait-timeout 180 console agent </dev/null
-  if [ "${FERRIX_HTTPS_PROXY:-external}" = caddy ]; then
+  if [ "${SYSCRAFT_HTTPS_PROXY:-external}" = caddy ]; then
     production --profile edge up -d --wait --wait-timeout 180 caddy </dev/null
   fi
 }
@@ -15,7 +16,7 @@ case "${1:-}" in
     production build console </dev/null
     production run --rm --no-deps prepare </dev/null
     production up -d --wait postgres </dev/null
-    production exec -T postgres sh -c 'sh /opt/ferrix/bootstrap.sh < /run/secrets/ferrix_database_password' </dev/null
+    production exec -T postgres sh -c 'sh /opt/syscraft/bootstrap.sh < /run/secrets/syscraft_database_password' </dev/null
     production run --rm -T setup
     start_runtime
     ;;
@@ -28,5 +29,5 @@ case "${1:-}" in
     docker compose build development
     docker compose run --rm --no-deps development bun run "$task" "$@"
     ;;
-  *) echo 'Usage: sh ferrix {dev|setup|up|down|logs|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
+  *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
 esac

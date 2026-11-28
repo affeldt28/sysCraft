@@ -13,9 +13,9 @@ pub(crate) fn model<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, A
 }
 pub(crate) fn tags(op: &Operation) -> BTreeMap<String, String> {
     BTreeMap::from([
-        ("io.ferrix.managed".into(), "true".into()),
-        ("io.ferrix.resource-id".into(), op.resource_id.clone()),
-        ("io.ferrix.project-id".into(), op.project_id.clone()),
+        ("io.syscraft.managed".into(), "true".into()),
+        ("io.syscraft.resource-id".into(), op.resource_id.clone()),
+        ("io.syscraft.project-id".into(), op.project_id.clone()),
     ])
 }
 pub(crate) async fn persist_owned(
@@ -145,7 +145,7 @@ pub(crate) async fn pull(
 ) -> Result<(String, Option<String>), ApiError> {
     let credentials = if let Some(reference) = credential_ref {
         let key = format!(
-            "FERRIX_REGISTRY_{}",
+            "SYSCRAFT_REGISTRY_{}",
             reference.to_ascii_uppercase().replace('-', "_")
         );
         Some(
@@ -255,7 +255,7 @@ pub(crate) async fn execute_internal(
     hosting: bool,
 ) -> Result<(), ApiError> {
     let socket =
-        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
         return Err(ApiError::DockerUnavailable);
     }
@@ -326,7 +326,7 @@ pub(crate) async fn execute_internal(
                         if hosting
                             && config
                                 .labels
-                                .get("ferrix.backup-helper")
+                                .get("syscraft.backup-helper")
                                 .is_some_and(|v| v == "isolated")
                         {
                             body["HostConfig"]["NetworkMode"] = json!("none");
@@ -388,7 +388,7 @@ pub(crate) async fn execute_internal(
                 Err(e) => return Err(docker_error(e)),
             }
             let mut volume = json!({"Name":name,"Driver":"local","Labels":tags(op)});
-            if let Some(root) = std::env::var_os("FERRIX_VOLUME_ROOT") {
+            if let Some(root) = std::env::var_os("SYSCRAFT_VOLUME_ROOT") {
                 let path = std::path::PathBuf::from(root).join(name);
                 tokio::fs::create_dir_all(&path)
                     .await

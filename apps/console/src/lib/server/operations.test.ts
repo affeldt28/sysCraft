@@ -37,16 +37,16 @@ import { seal } from './operation-security';
 import { cancelOperation, enqueue, history, tick } from './operations';
 
 it('persists encrypted requests, rejects idempotency reuse and conflicting work, and completes leased jobs', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-operation-db-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-operation-db-'));
 	const previous = { ...process.env };
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'a'.repeat(64);
-	process.env.FERRIX_AGENT_ID = 'test-host';
-	delete process.env.FERRIX_AGENTS;
+	process.env.SYSCRAFT_AGENT_ID = 'test-host';
+	delete process.env.SYSCRAFT_AGENTS;
 	const global = globalThis as typeof globalThis & {
-		__ferrixWorker?: ReturnType<typeof setInterval>;
-		__ferrixWorkerBusy?: boolean;
+		__sysCraftWorker?: ReturnType<typeof setInterval>;
+		__sysCraftWorkerBusy?: boolean;
 	};
 	try {
 		await initializeDatabase();
@@ -101,11 +101,11 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 				'admin',
 			),
 		).rejects.toThrow();
-		if (global.__ferrixWorker) {
-			clearInterval(global.__ferrixWorker);
-			delete global.__ferrixWorker;
+		if (global.__sysCraftWorker) {
+			clearInterval(global.__sysCraftWorker);
+			delete global.__sysCraftWorker;
 		}
-		while (global.__ferrixWorkerBusy) await new Promise((r) => setTimeout(r, 10));
+		while (global.__sysCraftWorkerBusy) await new Promise((r) => setTimeout(r, 10));
 		transport.hold = false;
 		await db.update(operations).set({ leaseUntil: new Date(0) });
 		await tick();
@@ -114,7 +114,7 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 		expect(completed!.payload).toBeNull();
 		expect((await db.select().from(dockerResources))[0]?.dockerId).toBe('a'.repeat(64));
 		await expect(cancelOperation(queued.id, 'admin')).rejects.toThrow();
-		global.__ferrixWorkerBusy = true;
+		global.__sysCraftWorkerBusy = true;
 		try {
 			const pending = await enqueue(
 				{
@@ -131,12 +131,12 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 			expect(cancelled.status).toBe('Cancelled');
 			expect(cancelled.payload).toBeNull();
 		} finally {
-			global.__ferrixWorkerBusy = false;
+			global.__sysCraftWorkerBusy = false;
 		}
 
-		if (global.__ferrixWorker) {
-			clearInterval(global.__ferrixWorker);
-			delete global.__ferrixWorker;
+		if (global.__sysCraftWorker) {
+			clearInterval(global.__sysCraftWorker);
+			delete global.__sysCraftWorker;
 		}
 		const resourceId = crypto.randomUUID(),
 			operationId = crypto.randomUUID();
@@ -181,11 +181,11 @@ it('persists encrypted requests, rejects idempotency reuse and conflicting work,
 		).toBe('Succeeded');
 		expect([...new Set(transport.sentIds)]).toEqual([operationId]);
 	} finally {
-		if (global.__ferrixWorker) {
-			clearInterval(global.__ferrixWorker);
-			delete global.__ferrixWorker;
+		if (global.__sysCraftWorker) {
+			clearInterval(global.__sysCraftWorker);
+			delete global.__sysCraftWorker;
 		}
-		while (global.__ferrixWorkerBusy) await new Promise((r) => setTimeout(r, 10));
+		while (global.__sysCraftWorkerBusy) await new Promise((r) => setTimeout(r, 10));
 		await closeDatabase();
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });

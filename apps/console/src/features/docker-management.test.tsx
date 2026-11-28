@@ -51,9 +51,9 @@ it('keeps external resources read only', async () => {
 	wrap(
 		<LifecycleControls
 			labels={{
-				'io.ferrix.managed': 'true',
-				'io.ferrix.resource-id': String(mocks.owned[0]?.id ?? 'external'),
-				'io.ferrix.project-id': 'project',
+				'io.syscraft.managed': 'true',
+				'io.syscraft.resource-id': String(mocks.owned[0]?.id ?? 'external'),
+				'io.syscraft.project-id': 'project',
 			}}
 			serverId="s"
 			dockerId="d"
@@ -70,9 +70,9 @@ it('requires confirmation and preserves volumes when deleting a managed stopped 
 	wrap(
 		<LifecycleControls
 			labels={{
-				'io.ferrix.managed': 'true',
-				'io.ferrix.resource-id': String(mocks.owned[0]?.id ?? 'external'),
-				'io.ferrix.project-id': 'project',
+				'io.syscraft.managed': 'true',
+				'io.syscraft.resource-id': String(mocks.owned[0]?.id ?? 'external'),
+				'io.syscraft.project-id': 'project',
 			}}
 			serverId="server"
 			dockerId="docker"
@@ -100,9 +100,9 @@ it('disables deletion while running and exposes safe operation errors', async ()
 	wrap(
 		<LifecycleControls
 			labels={{
-				'io.ferrix.managed': 'true',
-				'io.ferrix.resource-id': String(mocks.owned[0]?.id ?? 'external'),
-				'io.ferrix.project-id': 'project',
+				'io.syscraft.managed': 'true',
+				'io.syscraft.resource-id': String(mocks.owned[0]?.id ?? 'external'),
+				'io.syscraft.project-id': 'project',
 			}}
 			serverId="s"
 			dockerId="d"

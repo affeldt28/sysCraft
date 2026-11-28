@@ -1,7 +1,7 @@
 //! Operator-controlled bounded overlap for deployment-time agent credential rotation.
-use ferrix_core::ConfigError;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
+use syscraft_core::ConfigError;
 use zeroize::Zeroize;
 
 #[derive(Clone)]

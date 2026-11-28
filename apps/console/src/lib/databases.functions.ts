@@ -2,7 +2,7 @@ import {
 	databaseInstanceCommandSchema,
 	databaseInstanceCreateSchema,
 	databaseProvisionSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 

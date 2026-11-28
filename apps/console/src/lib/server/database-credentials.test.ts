@@ -7,7 +7,7 @@ import {
 	reencryptDatabaseCredential,
 } from './database-credentials';
 
-const env = { FERRIX_DATABASE_ENCRYPTION_KEY: 'a'.repeat(64), FERRIX_DATABASE_KEY_ID: 'first' };
+const env = { SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'a'.repeat(64), SYSCRAFT_DATABASE_KEY_ID: 'first' };
 it('authenticates secret values, resource identity and purpose under a dedicated key', () => {
 	const subject = crypto.randomUUID(),
 		password = generateDatabasePassword();
@@ -38,10 +38,10 @@ it('rotates the encryption key without rotating application passwords and fails 
 		password = generateDatabasePassword(),
 		old = encryptDatabaseCredential(subject, 'instance_admin', password, env);
 	const next = {
-		FERRIX_DATABASE_ENCRYPTION_KEY: 'b'.repeat(64),
-		FERRIX_DATABASE_KEY_ID: 'second',
-		FERRIX_DATABASE_PREVIOUS_KEYS: JSON.stringify({
-			first: env.FERRIX_DATABASE_ENCRYPTION_KEY,
+		SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'b'.repeat(64),
+		SYSCRAFT_DATABASE_KEY_ID: 'second',
+		SYSCRAFT_DATABASE_PREVIOUS_KEYS: JSON.stringify({
+			first: env.SYSCRAFT_DATABASE_ENCRYPTION_KEY,
 		}),
 	};
 	const updated = reencryptDatabaseCredential(old, subject, 'instance_admin', next);
@@ -49,13 +49,13 @@ it('rotates the encryption key without rotating application passwords and fails 
 	expect(
 		decryptDatabaseCredential(updated, subject, 'instance_admin', {
 			...next,
-			FERRIX_DATABASE_PREVIOUS_KEYS: '{}',
+			SYSCRAFT_DATABASE_PREVIOUS_KEYS: '{}',
 		}),
 	).toBe(password);
 	expect(() =>
 		decryptDatabaseCredential(old, subject, 'instance_admin', {
 			...next,
-			FERRIX_DATABASE_PREVIOUS_KEYS: '{}',
+			SYSCRAFT_DATABASE_PREVIOUS_KEYS: '{}',
 		}),
 	).toThrow('key is unavailable');
 });
@@ -64,17 +64,17 @@ it('preserves operator key labels and rejects malformed keyrings without echoing
 	const previous = JSON.stringify({ old: 'a'.repeat(64) });
 	expect(
 		databaseKeyConfiguration({
-			FERRIX_DATABASE_KEY_ID: 'current',
-			FERRIX_DATABASE_PREVIOUS_KEYS: previous,
+			SYSCRAFT_DATABASE_KEY_ID: 'current',
+			SYSCRAFT_DATABASE_PREVIOUS_KEYS: previous,
 		}),
-	).toEqual({ FERRIX_DATABASE_KEY_ID: 'current', FERRIX_DATABASE_PREVIOUS_KEYS: previous });
+	).toEqual({ SYSCRAFT_DATABASE_KEY_ID: 'current', SYSCRAFT_DATABASE_PREVIOUS_KEYS: previous });
 	expect(() =>
 		databaseKeyConfiguration({
-			FERRIX_DATABASE_KEY_ID: 'old',
-			FERRIX_DATABASE_PREVIOUS_KEYS: previous,
+			SYSCRAFT_DATABASE_KEY_ID: 'old',
+			SYSCRAFT_DATABASE_PREVIOUS_KEYS: previous,
 		}),
 	).toThrow('Invalid database encryption key configuration');
 	expect(() =>
-		databaseKeyConfiguration({ FERRIX_DATABASE_PREVIOUS_KEYS: 'private-invalid-key-value' }),
+		databaseKeyConfiguration({ SYSCRAFT_DATABASE_PREVIOUS_KEYS: 'private-invalid-key-value' }),
 	).toThrow('Invalid database encryption key configuration');
 });

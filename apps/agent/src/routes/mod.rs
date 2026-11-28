@@ -19,7 +19,7 @@ pub struct AppState {
     pub operations: crate::operations::Store,
 }
 pub fn router(token: String) -> Router {
-    router_with_identity(token, "ferrix-local".into())
+    router_with_identity(token, "syscraft-local".into())
 }
 pub fn router_with_identity(token: String, identity: String) -> Router {
     router_with_store(
@@ -133,11 +133,11 @@ async fn authenticate(
     Ok(response)
 }
 
-async fn status(State(state): State<AppState>) -> Json<ferrix_core::AgentStatus> {
-    Json(ferrix_core::AgentStatus {
+async fn status(State(state): State<AppState>) -> Json<syscraft_core::AgentStatus> {
+    Json(syscraft_core::AgentStatus {
         api_version: "v1",
         status: "healthy",
-        service: "ferrix-agent",
+        service: "syscraft-agent",
         version: env!("CARGO_PKG_VERSION"),
         identity: state.identity,
     })
@@ -237,11 +237,11 @@ async fn submit(
         return Err(ApiError::Validation);
     }
     let expires = headers
-        .get("x-ferrix-expires")
+        .get("x-syscraft-expires")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     let signature = headers
-        .get("x-ferrix-capability")
+        .get("x-syscraft-capability")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     state.operations.verify(expires, signature, &body)?;
@@ -323,11 +323,11 @@ async fn database_probe(
         return Err(ApiError::Validation);
     }
     let expires = headers
-        .get("x-ferrix-expires")
+        .get("x-syscraft-expires")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     let signature = headers
-        .get("x-ferrix-capability")
+        .get("x-syscraft-capability")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     state.operations.verify(expires, signature, &body)?;
@@ -346,11 +346,11 @@ async fn database_catalog(
         return Err(ApiError::Validation);
     }
     let expires = headers
-        .get("x-ferrix-expires")
+        .get("x-syscraft-expires")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     let signature = headers
-        .get("x-ferrix-capability")
+        .get("x-syscraft-capability")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     state.operations.verify(expires, signature, &body)?;

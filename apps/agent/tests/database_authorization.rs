@@ -1,14 +1,14 @@
-use ferrix_agent::{
+use serde_json::json;
+use syscraft_agent::{
     error::ApiError,
     mutations,
     operations::{Receipt, Store},
 };
-use serde_json::json;
 #[tokio::test]
 async fn recovery_capabilities_cannot_clear_another_instances_or_another_actions_intervention_lock()
 {
     let root = std::path::PathBuf::from(format!(
-        "/tmp/ferrix-database-authorization-{}",
+        "/tmp/syscraft-database-authorization-{}",
         uuid::Uuid::new_v4()
     ));
     let store = Store::open(

@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
-const directory = process.env.FERRIX_TEST_BACKUP_TOOLS;
+const directory = process.env.SYSCRAFT_TEST_BACKUP_TOOLS;
 if (!directory || !isAbsolute(directory))
-	throw Error('Set FERRIX_TEST_BACKUP_TOOLS to an absolute temporary test directory');
+	throw Error('Set SYSCRAFT_TEST_BACKUP_TOOLS to an absolute temporary test directory');
 const platform =
 	process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : null;
 const architecture = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : null;
@@ -31,9 +31,17 @@ if (createHash('sha256').update(compressed).digest('hex') !== expected)
 const compressedPath = join(directory, 'restic.bz2');
 await writeFile(compressedPath, compressed, { mode: 0o600 });
 const output = await new Promise<Uint8Array>((done, reject) => {
-	const child = spawn('/usr/bin/bzip2', ['--decompress', '--stdout', compressedPath], {
-		stdio: ['ignore', 'pipe', 'ignore'],
-	});
+	const child = spawn(
+		'python3',
+		[
+			'-c',
+			'import bz2,sys; sys.stdout.buffer.write(bz2.open(sys.argv[1], "rb").read())',
+			compressedPath,
+		],
+		{
+			stdio: ['ignore', 'pipe', 'ignore'],
+		},
+	);
 	const chunks: Buffer[] = [];
 	child.stdout.on('data', (chunk) => chunks.push(chunk));
 	child.once('error', reject);

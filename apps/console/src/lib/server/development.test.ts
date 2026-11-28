@@ -8,28 +8,28 @@ import { servers, user } from './db/schema';
 import { createInitialAdmin } from './initial-admin';
 
 it('prepares persistent private dev secrets without external database configuration', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-dev-config-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-dev-config-'));
 	try {
-		const first = await prepareDevelopment({ FERRIX_DEV_PORT: '3014' }, directory);
+		const first = await prepareDevelopment({ SYSCRAFT_DEV_PORT: '3014' }, directory);
 		const second = await prepareDevelopment({}, directory);
 		expect(first.env.BETTER_AUTH_SECRET).toBe(second.env.BETTER_AUTH_SECRET);
-		expect(first.env.FERRIX_AGENT_TOKEN).toBe(second.env.FERRIX_AGENT_TOKEN);
-		expect(first.env.FERRIX_DATABASE_ENCRYPTION_KEY).toBe(
-			second.env.FERRIX_DATABASE_ENCRYPTION_KEY,
+		expect(first.env.SYSCRAFT_AGENT_TOKEN).toBe(second.env.SYSCRAFT_AGENT_TOKEN);
+		expect(first.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY).toBe(
+			second.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY,
 		);
-		expect(first.env.FERRIX_DATABASE_ENCRYPTION_KEY).not.toBe(first.env.BETTER_AUTH_SECRET);
+		expect(first.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY).not.toBe(first.env.BETTER_AUTH_SECRET);
 		expect((await stat(join(directory, 'database-encryption-key'))).mode & 0o777).toBe(0o600);
-		expect(first.env.BETTER_AUTH_SECRET).not.toBe(first.env.FERRIX_AGENT_TOKEN);
-		expect(first.env.FERRIX_MODE).toBe('live');
+		expect(first.env.BETTER_AUTH_SECRET).not.toBe(first.env.SYSCRAFT_AGENT_TOKEN);
+		expect(first.env.SYSCRAFT_MODE).toBe('live');
 		expect(first.env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3014');
 		expect((await stat(join(directory, 'secrets.json'))).mode & 0o777).toBe(0o600);
 		expect(
 			JSON.parse(await readFile(join(directory, 'runtime.json'), 'utf8')).env
-				.FERRIX_DEV_DATABASE,
+				.SYSCRAFT_DEV_DATABASE,
 		).toBe(join(directory, 'database'));
 		await expect(prepareDevelopment({ NODE_ENV: 'production' }, directory)).rejects.toThrow();
 		await expect(
-			prepareDevelopment({ FERRIX_DEV_PORT: 'invalid' }, directory),
+			prepareDevelopment({ SYSCRAFT_DEV_PORT: 'invalid' }, directory),
 		).rejects.toThrow();
 		await chmod(join(directory, 'database-encryption-key'), 0o644);
 		await expect(prepareDevelopment({}, directory)).rejects.toThrow('private permissions');
@@ -38,9 +38,9 @@ it('prepares persistent private dev secrets without external database configurat
 	}
 });
 it('migrates file-backed PGlite, provisions exactly one administrator and preserves state after reopening', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-dev-database-'));
-	vi.stubEnv('FERRIX_DEV_MANAGED', '1');
-	vi.stubEnv('FERRIX_DEV_DATABASE', join(directory, 'database'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-dev-database-'));
+	vi.stubEnv('SYSCRAFT_DEV_MANAGED', '1');
+	vi.stubEnv('SYSCRAFT_DEV_DATABASE', join(directory, 'database'));
 	vi.stubEnv('NODE_ENV', 'development');
 	try {
 		expect(managedDevelopment()).toBe(true);
@@ -66,8 +66,8 @@ it('migrates file-backed PGlite, provisions exactly one administrator and preser
 		expect(
 			managedDevelopment({
 				NODE_ENV: 'production',
-				FERRIX_DEV_MANAGED: '1',
-				FERRIX_DEV_DATABASE: 'somewhere',
+				SYSCRAFT_DEV_MANAGED: '1',
+				SYSCRAFT_DEV_DATABASE: 'somewhere',
 			}),
 		).toBe(false);
 	} finally {

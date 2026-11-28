@@ -4,7 +4,7 @@ import {
 	backupRepositoryCommandSchema,
 	backupRepositoryCreateSchema,
 	backupResultSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -411,10 +411,10 @@ export async function applyBackupResult(
 				!data.manifest ||
 				data.manifest.resource_id !== run.resourceId ||
 				![
-					`ferrix-repository:${run.repositoryId}`,
-					`ferrix-resource:${run.resourceId}`,
-					`ferrix-policy:${run.policyId}`,
-					`ferrix-run:${run.id}`,
+					`syscraft-repository:${run.repositoryId}`,
+					`syscraft-resource:${run.resourceId}`,
+					`syscraft-policy:${run.policyId}`,
+					`syscraft-run:${run.id}`,
 				].every((tag) => data.snapshot!.tags.includes(tag)))
 		)
 			throw new ControlError('agent_unavailable');
@@ -474,12 +474,12 @@ export async function exportRepositoryRecovery(id: string, confirmName: string, 
 		result: 'exported',
 	});
 	return {
-		format: 'ferrix-repository-recovery-v1',
+		format: 'syscraft-repository-recovery-v1',
 		repositoryId: id,
 		repositoryIdentifier: repo.repositoryIdentifier,
 		serverId: repo.serverId,
 		agentIdentity: identity,
-		namespace: `ferrix/${createHash('sha256').update(identity).digest('hex')}/${id}`,
+		namespace: `syscraft/${createHash('sha256').update(identity).digest('hex')}/${id}`,
 		relativeLocalPath: `repositories/${id}`,
 		destination: destination.configuration,
 		password: spec.password,
@@ -592,7 +592,7 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 			state[name] = rows;
 		}
 		const bundle = {
-			format: 'ferrix-recovery-v1',
+			format: 'syscraft-recovery-v1',
 			schemaVersion: 10,
 			createdAt: new Date().toISOString(),
 			agentVersion: '0.1.0',
@@ -605,11 +605,11 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 	throw new ControlError('validation_error');
 }
 export async function saveBackupPolicy(
-	value: import('@ferrix/api-contract').BackupPolicyInput,
+	value: import('@syscraft/api-contract').BackupPolicyInput,
 	actor: string,
 ) {
 	await administrator(actor);
-	const input = (await import('@ferrix/api-contract')).backupPolicySchema.parse(value);
+	const input = (await import('@syscraft/api-contract')).backupPolicySchema.parse(value);
 	const next = (await import('./backup-schedule')).nextBackupRun(
 		input.cron,
 		input.timezone,
@@ -735,11 +735,11 @@ async function reserveBackup(
 	return operation;
 }
 export async function requestBackup(
-	value: import('zod').infer<typeof import('@ferrix/api-contract').backupRequestSchema>,
+	value: import('zod').infer<typeof import('@syscraft/api-contract').backupRequestSchema>,
 	actor: string,
 ) {
 	await administrator(actor);
-	const input = (await import('@ferrix/api-contract')).backupRequestSchema.parse(value);
+	const input = (await import('@syscraft/api-contract')).backupRequestSchema.parse(value);
 	const row = await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
 		const [old] = await tx

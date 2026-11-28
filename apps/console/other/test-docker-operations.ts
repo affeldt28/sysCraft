@@ -7,20 +7,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { mutationFixture } from './docker-mutation-fixture';
 
-const directory = await mkdtemp(join(tmpdir(), 'ferrix-mutations-')),
+const directory = await mkdtemp(join(tmpdir(), 'syscraft-mutations-')),
 	token = randomBytes(32).toString('hex'),
 	fixture = mutationFixture(),
 	socket = join(directory, 'agent.sock'),
 	identity = 'isolated-mutations';
 await new Promise<void>((r) => fixture.server.listen(join(directory, 'docker.sock'), r));
 const start = () =>
-	spawn(resolve('../../target/debug/ferrix-agent'), [], {
+	spawn(resolve('../../target/debug/syscraft-agent'), [], {
 		env: {
 			...process.env,
-			FERRIX_AGENT_SOCKET: socket,
-			FERRIX_AGENT_ID: identity,
-			FERRIX_AGENT_TOKEN: token,
-			FERRIX_DOCKER_SOCKET: join(directory, 'docker.sock'),
+			SYSCRAFT_AGENT_SOCKET: socket,
+			SYSCRAFT_AGENT_ID: identity,
+			SYSCRAFT_AGENT_TOKEN: token,
+			SYSCRAFT_DOCKER_SOCKET: join(directory, 'docker.sock'),
 		},
 		stdio: 'ignore',
 	});
@@ -42,8 +42,8 @@ async function send(path: string, body?: unknown, signed = true) {
 					...(value
 						? {
 								'content-type': 'application/json',
-								'x-ferrix-expires': expires,
-								'x-ferrix-capability': signed ? signature : '0'.repeat(64),
+								'x-syscraft-expires': expires,
+								'x-syscraft-capability': signed ? signature : '0'.repeat(64),
 							}
 						: {}),
 				},
@@ -158,9 +158,9 @@ try {
 	const managed = fixture.containers.get(dockerId)!;
 	const originalLabels = managed.Config.Labels;
 	managed.Config.Labels = {
-		'io.ferrix.managed': 'true',
-		'io.ferrix.resource-id': crypto.randomUUID(),
-		'io.ferrix.project-id': project,
+		'io.syscraft.managed': 'true',
+		'io.syscraft.resource-id': crypto.randomUUID(),
+		'io.syscraft.project-id': project,
 	};
 	assert.equal(
 		(await run(op({ action: 'container_stop' }, create.resource_id, dockerId))).status,

@@ -101,7 +101,7 @@ pub fn validate(spec: &WebsiteSpec, op: &Operation) -> Result<(), ApiError> {
 }
 
 pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
-    if std::env::var("FERRIX_CONTAINER").as_deref() != Ok("1") {
+    if std::env::var("SYSCRAFT_CONTAINER").as_deref() != Ok("1") {
         return Err(ApiError::Forbidden);
     }
     let docker = connect()?;
@@ -116,7 +116,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     if current.deleted {
         return Err(ApiError::Conflict);
     }
-    let port = std::env::var("FERRIX_HOSTING_HTTP_PORT")
+    let port = std::env::var("SYSCRAFT_HOSTING_HTTP_PORT")
         .unwrap_or_else(|_| "8080".into())
         .parse()
         .map_err(|_| ApiError::Validation)?;
@@ -127,7 +127,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             &spec.server_id,
             &crate::proxy::Settings {
                 http_port: crate::proxy::http_port(store, &spec.server_id, port).await?,
-                https_port: std::env::var("FERRIX_HOSTING_HTTPS_PORT")
+                https_port: std::env::var("SYSCRAFT_HOSTING_HTTPS_PORT")
                     .unwrap_or_else(|_| "8443".into())
                     .parse()
                     .map_err(|_| ApiError::Validation)?,
@@ -158,7 +158,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     });
     let mut child = tokio::process::Command::new("python3")
         .arg("/workspace/ops/github/runner.py")
-        .env("FERRIX_CONTAINER", "1")
+        .env("SYSCRAFT_CONTAINER", "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())

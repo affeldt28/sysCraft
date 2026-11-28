@@ -154,7 +154,7 @@ describe('mock resource workflows', () => {
 			}),
 		);
 		expect(server.serverId).toBe('');
-		expect(service.getSnapshot().services[server.id]?.['Ferrix agent']).toBe(true);
+		expect(service.getSnapshot().services[server.id]?.['SysCraft agent']).toBe(true);
 		const database = await complete(
 			service.create('databases', {
 				name: 'demo_db',

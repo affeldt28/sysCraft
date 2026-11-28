@@ -66,8 +66,10 @@ impl Client {
         username: &str,
         password: &Password,
     ) -> Result<Self, DatabaseError> {
-        // Never use the Ferrix control-plane login, cluster bootstrap account or root for probing.
-        if !username.starts_with("ferrix_monitor_") && !username.starts_with("ferrix_provision_") {
+        // Never use the SysCraft control-plane login, cluster bootstrap account or root for probing.
+        if !username.starts_with("syscraft_monitor_")
+            && !username.starts_with("syscraft_provision_")
+        {
             return Err(DatabaseError::Protected);
         }
         if username.len() > 63
@@ -97,8 +99,8 @@ impl Client {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         };
-        if !expected(provision_user, "ferrix_provision_")
-            || !expected(monitor_user, "ferrix_monitor_")
+        if !expected(provision_user, "syscraft_provision_")
+            || !expected(monitor_user, "syscraft_monitor_")
         {
             return Err(DatabaseError::Validation);
         }
@@ -194,7 +196,7 @@ impl Client {
                         .username(username)
                         .password(password.expose())
                         .database(database.unwrap_or("postgres"))
-                        .application_name("ferrix-agent-database")
+                        .application_name("syscraft-agent-database")
                         .options([("statement_timeout", "5000")])
                         .disable_statement_logging();
                     options = match &target.tls {
@@ -220,7 +222,7 @@ impl Client {
         password: &Password,
         database: &crate::validation::Identifier,
     ) -> Result<Self, DatabaseError> {
-        if !username.starts_with("ferrix_provision_")
+        if !username.starts_with("syscraft_provision_")
             || username.len() > 63
             || !username
                 .bytes()
@@ -281,7 +283,12 @@ mod tests {
     async fn control_plane_and_root_logins_are_refused_before_connecting() {
         let target = Target::private_docker("172.20.0.2".parse().unwrap(), 5432).unwrap();
         let password = Password::generate().unwrap();
-        for user in ["root", "postgres", "ferrix_control", "ferrix_cluster_admin"] {
+        for user in [
+            "root",
+            "postgres",
+            "syscraft_control",
+            "syscraft_cluster_admin",
+        ] {
             assert!(matches!(
                 Client::connect(Engine::Postgres, &target, user, &password).await,
                 Err(DatabaseError::Protected)

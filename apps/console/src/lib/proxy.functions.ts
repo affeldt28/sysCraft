@@ -1,4 +1,4 @@
-import { proxyCommandSchema } from '@ferrix/api-contract';
+import { proxyCommandSchema } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 
 async function run<T>(name: string, fn: (actor: string, requestId: string) => Promise<T>) {

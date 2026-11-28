@@ -6,7 +6,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const socket = process.env.FERRIX_TEST_DOCKER_SOCKET;
+const socket = process.env.SYSCRAFT_TEST_DOCKER_SOCKET;
 if (!socket?.startsWith('/')) throw Error('Dedicated test Docker Unix socket required');
 async function http(
 	socketPath: string,
@@ -38,26 +38,29 @@ async function http(
 	});
 }
 const info = await http(socket, '/info');
-if (!Array.isArray(info.value.Labels) || !info.value.Labels.includes('io.ferrix.integration=true'))
+if (
+	!Array.isArray(info.value.Labels) ||
+	!info.value.Labels.includes('io.syscraft.integration=true')
+)
 	throw Error('Refusing Docker daemon without dedicated integration label');
 const discovered = await http(socket, '/containers/json?all=true');
 if (!Array.isArray(discovered.value) || discovered.value.length !== 0)
 	throw Error('Refusing a non-empty Docker test daemon');
-const directory = await mkdtemp(join(tmpdir(), 'ferrix-wordpress-')),
+const directory = await mkdtemp(join(tmpdir(), 'syscraft-wordpress-')),
 	agentSocket = join(directory, 'agent.sock'),
 	token = randomBytes(32).toString('hex'),
 	identity = 'isolated-real-engine',
 	project = crypto.randomUUID();
 const start = () =>
-	spawn(resolve('../../target/debug/ferrix-agent'), [], {
+	spawn(resolve('../../target/debug/syscraft-agent'), [], {
 		env: {
 			...process.env,
-			FERRIX_AGENT_SOCKET: agentSocket,
-			FERRIX_AGENT_TOKEN: token,
-			FERRIX_AGENT_ID: identity,
-			FERRIX_AGENT_STATE: join(directory, 'state/operations.json'),
-			FERRIX_DOCKER_SOCKET: socket,
-			FERRIX_HOSTING_HTTP_PORT: '8091',
+			SYSCRAFT_AGENT_SOCKET: agentSocket,
+			SYSCRAFT_AGENT_TOKEN: token,
+			SYSCRAFT_AGENT_ID: identity,
+			SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
+			SYSCRAFT_DOCKER_SOCKET: socket,
+			SYSCRAFT_HOSTING_HTTP_PORT: '8091',
 		},
 		stdio: 'ignore',
 	});
@@ -95,8 +98,8 @@ async function dispatch(input: ReturnType<typeof operation>) {
 			.digest('hex');
 	return await http(agentSocket, '/api/v1/docker/operations', input, {
 		authorization: `Bearer ${token}`,
-		'x-ferrix-expires': expires,
-		'x-ferrix-capability': signature,
+		'x-syscraft-expires': expires,
+		'x-syscraft-capability': signature,
 	});
 }
 async function run(input: ReturnType<typeof operation>) {
@@ -122,8 +125,8 @@ async function dockerCommand(args: string[]) {
 const site = crypto.randomUUID();
 const spec = {
 	server_id: project,
-	title: 'Ferrix integration',
-	hostnames: ['ferrix-test.localhost'],
+	title: 'SysCraft integration',
+	hostnames: ['syscraft-test.localhost'],
 	runtime: {
 		type: 'wordpress',
 		version_policy: 'stable',
@@ -141,7 +144,7 @@ const spec = {
 	secrets: {
 		database_password: randomBytes(32).toString('hex'),
 		admin_password: randomBytes(24).toString('hex'),
-		admin_username: 'ferrix-test-admin',
+		admin_username: 'syscraft-test-admin',
 		admin_email: 'owner@example.test',
 		language: 'en_US',
 		salts: Object.fromEntries(
@@ -196,7 +199,14 @@ try {
 		),
 	);
 	assert.equal(installed.status, 'Succeeded', JSON.stringify(installed));
-	assert.equal((installed.result as Record<string, unknown>).image, 'traefik:v3.7.15');
+	const proxyImage = await http(socket, '/images/traefik:v3.7.15/json');
+	assert.equal(proxyImage.status, 200);
+	assert(
+		['traefik:v3.7.15', proxyImage.value.Id].includes(
+			(installed.result as Record<string, unknown>).image,
+		),
+		'Installed proxy must match the pinned image or its verified immutable ID',
+	);
 	process.stdout.write('Deploying isolated WordPress…\n');
 	const observed = await successful();
 	assert.equal(observed.status, 'running');
@@ -207,19 +217,19 @@ try {
 	);
 	assert(observed.volume_id);
 	assert((observed.wordpress as { version: string }).version);
-	let response = await fetch(process.env.FERRIX_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080', {
-		headers: { host: 'ferrix-test.localhost:8080' },
+	let response = await fetch(process.env.SYSCRAFT_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080', {
+		headers: { host: 'syscraft-test.localhost:8080' },
 		redirect: 'manual',
 	});
 	for (let i = 0; i < 30 && response.status !== 200; i++) {
 		await new Promise((r) => setTimeout(r, 1000));
-		response = await fetch(process.env.FERRIX_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080', {
-			headers: { host: 'ferrix-test.localhost:8080' },
+		response = await fetch(process.env.SYSCRAFT_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080', {
+			headers: { host: 'syscraft-test.localhost:8080' },
 			redirect: 'manual',
 		});
 	}
 	assert.equal(response.status, 200);
-	assert((await response.text()).includes('Ferrix integration'));
+	assert((await response.text()).includes('SysCraft integration'));
 	const proxyStatus = await http(agentSocket, `/api/v1/proxy/${project}`, undefined, {
 		authorization: `Bearer ${token}`,
 	});
@@ -327,7 +337,7 @@ try {
 	assert.notEqual(otherObserved.database_name, observed.database_name);
 	const denied = await dockerCommand([
 		'exec',
-		`ferrix-${other.replaceAll('-', '')}-cli`,
+		`syscraft-${other.replaceAll('-', '')}-cli`,
 		'wp',
 		'--path=/var/www/html',
 		'--skip-plugins',
@@ -369,14 +379,14 @@ try {
 		'logs',
 		'--tail',
 		'30',
-		`ferrix-${project.replaceAll('-', '')}-database`,
+		`syscraft-${project.replaceAll('-', '')}-database`,
 	]);
 
 	output += await capture([
 		'logs',
 		'--tail',
 		'30',
-		`ferrix-${project.replaceAll('-', '')}-proxy`,
+		`syscraft-${project.replaceAll('-', '')}-proxy`,
 	]);
 
 	for (const secret of [

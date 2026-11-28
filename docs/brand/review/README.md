@@ -15,23 +15,23 @@ WCAG conformance certification.
 
 1. Build the existing development image with `docker compose build development`.
 2. Start a fresh `docker:29-dind` fixture with the daemon label
-   `io.ferrix.integration=true`, a Unix socket, and temporary Docker volumes at
-   `/var/run`, `/srv/ferrix` and `/tmp`. Publish no host ports. Never mount the
+   `io.syscraft.integration=true`, a Unix socket, and temporary Docker volumes at
+   `/var/run`, `/var/lib/syscraft` and `/tmp`. Publish no host ports. Never mount the
    host Docker socket or production service data.
 3. Start a development-image worker using `--network container:<fixture>` and
    `--volumes-from <fixture>`. Run all remaining commands **inside that worker**.
-4. Run `cargo build --locked -p ferrix-agent` and
+4. Run `cargo build --locked -p syscraft-agent` and
    `bun x playwright install --with-deps chromium`.
 5. Install axe in a temporary tooling directory, separate from project dependencies:
    `mkdir -p /tmp/syscraft-axe && cd /tmp/syscraft-axe && bun add --ignore-scripts @axe-core/playwright`.
 6. From `/workspace`, start the real review environment with
-   `FERRIX_BRAND_REVIEW=isolated bun ops/brand/start-review.ts`.
+   `SYSCRAFT_BRAND_REVIEW=isolated bun ops/brand/start-review.ts`.
 7. In another worker shell, run:
 
 ```sh
-FERRIX_BRAND_REVIEW=isolated \
-FERRIX_REVIEW_URL=http://127.0.0.1:3019 \
-FERRIX_REVIEW_AXE_MODULE=/tmp/syscraft-axe/node_modules/@axe-core/playwright \
+SYSCRAFT_BRAND_REVIEW=isolated \
+SYSCRAFT_REVIEW_URL=http://127.0.0.1:3019 \
+SYSCRAFT_REVIEW_AXE_MODULE=/tmp/syscraft-axe/node_modules/@axe-core/playwright \
 node docs/brand/review/capture.mjs
 ```
 

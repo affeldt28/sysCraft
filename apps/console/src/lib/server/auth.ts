@@ -11,6 +11,7 @@ export function authOptions(env: Record<string, string | undefined>) {
 	if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32)
 		throw new Error('BETTER_AUTH_SECRET must have at least 32 random characters');
 	return {
+		appName: 'SysCraft',
 		secret: env.BETTER_AUTH_SECRET,
 		logger: { disabled: true },
 		baseURL: origin.origin,
@@ -35,6 +36,7 @@ export function authOptions(env: Record<string, string | undefined>) {
 			customRules: { '/sign-in/email': { window: 60, max: 5 } },
 		},
 		advanced: {
+			cookiePrefix: 'syscraft',
 			ipAddress: { ipAddressHeaders: [] },
 			disableOriginCheck: false,
 			disableCSRFCheck: false,

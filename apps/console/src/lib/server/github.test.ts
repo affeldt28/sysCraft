@@ -3,7 +3,7 @@ import {
 	githubDeploymentSchema,
 	websiteCreateSchema,
 	websiteRuntimeSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { describe, expect, it } from 'vitest';
 import { appJwt, verifyWebhook } from './github';
 import { wordpressRuntime } from './websites';

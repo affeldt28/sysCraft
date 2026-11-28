@@ -353,7 +353,7 @@ impl ContainerConfig {
             || self
                 .labels
                 .iter()
-                .any(|(k, v)| k.starts_with("io.ferrix.") || k.len() > 128 || v.len() > 256)
+                .any(|(k, v)| k.starts_with("io.syscraft.") || k.len() > 128 || v.len() > 256)
         {
             return Err(ApiError::Validation);
         }
@@ -412,9 +412,11 @@ pub fn labels_match(
 ) -> bool {
     owned.server_identity == identity
         && owned.docker_id == docker_id
-        && labels.get("io.ferrix.managed").is_some_and(|v| v == "true")
-        && labels.get("io.ferrix.resource-id") == Some(&owned.resource_id)
-        && labels.get("io.ferrix.project-id") == Some(&owned.project_id)
+        && labels
+            .get("io.syscraft.managed")
+            .is_some_and(|v| v == "true")
+        && labels.get("io.syscraft.resource-id") == Some(&owned.resource_id)
+        && labels.get("io.syscraft.project-id") == Some(&owned.project_id)
 }
 #[cfg(test)]
 mod tests {
@@ -447,9 +449,9 @@ mod tests {
             digest: None,
         };
         let labels = BTreeMap::from([
-            ("io.ferrix.managed".into(), "true".into()),
-            ("io.ferrix.resource-id".into(), "r".into()),
-            ("io.ferrix.project-id".into(), "p".into()),
+            ("io.syscraft.managed".into(), "true".into()),
+            ("io.syscraft.resource-id".into(), "r".into()),
+            ("io.syscraft.project-id".into(), "p".into()),
         ]);
         assert!(labels_match(&labels, &owned, "server", "actual"));
         assert!(!labels_match(&labels, &owned, "other", "actual"));

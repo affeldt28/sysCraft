@@ -7,6 +7,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY apps/agent apps/agent
 COPY apps/core apps/core
 COPY apps/database apps/database
-RUN cargo build --locked -p ferrix-agent
-COPY start-agent.sh /usr/local/bin/start-ferrix-test-agent
-ENTRYPOINT ["/bin/sh", "/usr/local/bin/start-ferrix-test-agent"]
+RUN cargo build --locked -p syscraft-agent
+COPY start-agent.sh /usr/local/bin/start-syscraft-test-agent
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/start-syscraft-test-agent"]

@@ -1,5 +1,5 @@
 [package]
-name = "ferrix-database"
+name = "syscraft-database"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

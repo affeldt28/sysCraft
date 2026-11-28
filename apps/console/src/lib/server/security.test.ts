@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { securityObservationSchema, securityPolicySchema } from '@ferrix/api-contract';
+import { securityObservationSchema, securityPolicySchema } from '@syscraft/api-contract';
 import { drizzle } from 'drizzle-orm/pglite';
 import { expect, it, vi } from 'vitest';
 
@@ -10,7 +10,7 @@ import { securityCredentials, securityInstallations, servers } from './db/schema
 import { decryptSecuritySecret, encryptSecuritySecret } from './security-secrets';
 
 it('binds encrypted credentials to their installation and capability', () => {
-	const env = { FERRIX_DATABASE_ENCRYPTION_KEY: 'd'.repeat(64) } as NodeJS.ProcessEnv;
+	const env = { SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'd'.repeat(64) } as NodeJS.ProcessEnv;
 	const id = crypto.randomUUID();
 	const sealed = encryptSecuritySecret(
 		{ subjectId: id, purpose: 'decision_reader', credential: 'never-log-key' },

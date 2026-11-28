@@ -7,16 +7,16 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(new URL('../../../apps/console/package.json', import.meta.url));
 const { chromium, expect } = require('@playwright/test');
-const axeModule = require(process.env.FERRIX_REVIEW_AXE_MODULE ?? '@axe-core/playwright');
+const axeModule = require(process.env.SYSCRAFT_REVIEW_AXE_MODULE ?? '@axe-core/playwright');
 const AxeBuilder = axeModule.default ?? axeModule;
-const origin = process.env.FERRIX_REVIEW_URL;
+const origin = process.env.SYSCRAFT_REVIEW_URL;
 assert(origin && ['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
-assert.equal(process.env.FERRIX_BRAND_REVIEW, 'isolated');
-const output = process.env.FERRIX_REVIEW_OUTPUT ?? dirname(fileURLToPath(import.meta.url));
+assert.equal(process.env.SYSCRAFT_BRAND_REVIEW, 'isolated');
+const output = process.env.SYSCRAFT_REVIEW_OUTPUT ?? dirname(fileURLToPath(import.meta.url));
 await mkdir(join(output, 'screenshots'), { recursive: true });
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
-const only = process.env.FERRIX_REVIEW_ONLY;
-const resume = process.env.FERRIX_REVIEW_RESUME === '1';
+const only = process.env.SYSCRAFT_REVIEW_ONLY;
+const resume = process.env.SYSCRAFT_REVIEW_RESUME === '1';
 const results = resume
 	? JSON.parse(await readFile(join(output, 'audit.json'), 'utf8')).filter((row) =>
 			only ? row.screen !== only : row.screen === 'setup',
@@ -26,7 +26,7 @@ const widths = ['user-menu', 'container-config-editor'].includes(only)
 	? [1440, 390]
 	: [1920, 1440, 1024, 768, 390];
 const modes = ['light', 'dark'];
-const password = process.env.FERRIX_REVIEW_PASSWORD ?? 'Isolated-brand-review-password-84!';
+const password = process.env.SYSCRAFT_REVIEW_PASSWORD ?? 'Isolated-brand-review-password-84!';
 
 async function inspect(page, mode, width, name) {
 	if (only && name !== only) return;
@@ -123,7 +123,7 @@ try {
 				reducedMotion: 'reduce',
 			});
 			await context.addInitScript(
-				(value) => localStorage.setItem('ferrix-theme', value),
+				(value) => localStorage.setItem('syscraft-theme', value),
 				mode,
 			);
 			const page = await context.newPage();

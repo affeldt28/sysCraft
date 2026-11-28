@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentIdentitySchema } from '@ferrix/api-contract';
+import { agentIdentitySchema } from '@syscraft/api-contract';
 import { expect, it } from 'vitest';
 import { agentQuery } from './agent';
 
 it('verifies a private mTLS gateway and presents its enrolled client certificate', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-mtls-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-mtls-'));
 	const certFile = join(directory, 'certificate.pem');
 	const keyFile = join(directory, 'private.key');
 	execFileSync(
@@ -43,7 +43,7 @@ it('verifies a private mTLS gateway and presents its enrolled client certificate
 				JSON.stringify({
 					api_version: 'v1',
 					status: 'healthy',
-					service: 'ferrix-agent',
+					service: 'syscraft-agent',
 					version: '0.1.0',
 					identity: 'remote-test',
 				}),
@@ -58,7 +58,7 @@ it('verifies a private mTLS gateway and presents its enrolled client certificate
 		const port = (server.address() as import('node:net').AddressInfo).port;
 		const env = {
 			REMOTE_TOKEN: 'b'.repeat(64),
-			FERRIX_AGENTS: JSON.stringify({
+			SYSCRAFT_AGENTS: JSON.stringify({
 				remote: {
 					transport: 'mtls',
 					identity: 'remote-test',
@@ -76,7 +76,7 @@ it('verifies a private mTLS gateway and presents its enrolled client certificate
 		).toBe('remote-test');
 		const wrongIdentity = {
 			...env,
-			FERRIX_AGENTS: env.FERRIX_AGENTS.replace('remote-test', 'wrong-identity'),
+			SYSCRAFT_AGENTS: env.SYSCRAFT_AGENTS.replace('remote-test', 'wrong-identity'),
 		};
 		await expect(
 			agentQuery('remote', '/api/v1/status', agentIdentitySchema, 'tls-test', wrongIdentity),

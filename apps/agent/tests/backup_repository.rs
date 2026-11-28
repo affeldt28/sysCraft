@@ -1,15 +1,15 @@
 //! Run with an official Restic executable and an entirely fresh temporary directory.
-use ferrix_agent::backup::{
+use syscraft_agent::backup::{
     models::{Destination, Limits, Repository, Retention, Secret},
     repository::{Session, private_directory, private_file},
 };
 #[tokio::test]
-#[ignore = "requires FERRIX_RESTIC_BIN pointing to an installed official restic executable"]
+#[ignore = "requires SYSCRAFT_RESTIC_BIN pointing to an installed official restic executable"]
 async fn encrypted_repository_snapshots_checks_restore_and_policy_isolation() {
     let root = std::env::temp_dir()
         .canonicalize()
         .unwrap()
-        .join(format!("ferrix-backup-test-{}", uuid::Uuid::new_v4()));
+        .join(format!("syscraft-backup-test-{}", uuid::Uuid::new_v4()));
     let repository = Repository {
         id: uuid::Uuid::new_v4().to_string(),
         destination: Destination::Local,
@@ -111,25 +111,25 @@ async fn encrypted_repository_snapshots_checks_restore_and_policy_isolation() {
 #[ignore = "requires the isolated HTTPS MinIO runner"]
 async fn https_s3_repository_encrypts_and_restores_with_verified_tls() {
     assert_eq!(
-        std::env::var("FERRIX_BACKUP_S3_TEST").unwrap(),
+        std::env::var("SYSCRAFT_BACKUP_S3_TEST").unwrap(),
         "disposable-https-minio"
     );
-    let endpoint = std::env::var("FERRIX_BACKUP_S3_ENDPOINT").unwrap();
+    let endpoint = std::env::var("SYSCRAFT_BACKUP_S3_ENDPOINT").unwrap();
     assert!(endpoint.starts_with("https://127.0.0.1:"));
     let root = std::env::temp_dir()
         .canonicalize()
         .unwrap()
-        .join(format!("ferrix-s3-backup-test-{}", uuid::Uuid::new_v4()));
+        .join(format!("syscraft-s3-backup-test-{}", uuid::Uuid::new_v4()));
     let repository = Repository {
         id: uuid::Uuid::new_v4().to_string(),
         destination: Destination::S3 {
             endpoint,
-            bucket: format!("ferrix-test-{}", uuid::Uuid::new_v4().simple()),
+            bucket: format!("syscraft-test-{}", uuid::Uuid::new_v4().simple()),
             region: "us-east-1".into(),
         },
         password: Secret("r".repeat(64)),
-        access_key: Some(Secret(std::env::var("FERRIX_BACKUP_S3_ACCESS").unwrap())),
-        secret_key: Some(Secret(std::env::var("FERRIX_BACKUP_S3_SECRET").unwrap())),
+        access_key: Some(Secret(std::env::var("SYSCRAFT_BACKUP_S3_ACCESS").unwrap())),
+        secret_key: Some(Secret(std::env::var("SYSCRAFT_BACKUP_S3_SECRET").unwrap())),
     };
     {
         let session = Session::open(

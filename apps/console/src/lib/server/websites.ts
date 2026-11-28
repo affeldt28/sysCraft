@@ -7,7 +7,7 @@ import {
 	websiteCommandSchema,
 	websiteCreateSchema,
 	websiteObservationSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';

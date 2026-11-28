@@ -9,7 +9,7 @@ import {
 	servicesSchema,
 	systemInfoSchema,
 	systemMetricsSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
@@ -20,7 +20,7 @@ import { ControlError } from './errors';
 
 const infoCache = new Map<
 	string,
-	{ value: import('@ferrix/api-contract').SystemInfo; updatedAt: number }
+	{ value: import('@syscraft/api-contract').SystemInfo; updatedAt: number }
 >();
 async function cachedInfo(row: typeof servers.$inferSelect, requestId: string) {
 	const cached = infoCache.get(row.id);

@@ -5,7 +5,7 @@ export const getAgentStatus = createServerFn({ method: 'GET' }).handler(async ()
 	const { requireAdmin } = await import('./server/authorization');
 	await requireAdmin();
 	const { agentQuery } = await import('./server/agent');
-	const { agentIdentitySchema } = await import('@ferrix/api-contract');
+	const { agentIdentitySchema } = await import('@syscraft/api-contract');
 	try {
 		return {
 			state: 'Connected' as const,

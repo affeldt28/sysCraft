@@ -4,7 +4,7 @@ export const Route = createFileRoute('/health')({
 		handlers: {
 			GET: () =>
 				Response.json(
-					{ status: 'healthy', service: 'ferrix-web' },
+					{ status: 'healthy', service: 'syscraft-web' },
 					{ headers: { 'cache-control': 'no-store' } },
 				),
 		},

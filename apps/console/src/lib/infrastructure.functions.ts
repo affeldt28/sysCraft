@@ -1,4 +1,4 @@
-import { operationInputSchema } from '@ferrix/api-contract';
+import { operationInputSchema } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
@@ -93,7 +93,7 @@ export const getDockerInventory = createServerFn({ method: 'GET' })
 	.handler(({ data }) =>
 		run('docker.inventory.read', async (_, requestId) => {
 			const host = await (await import('./server/infrastructure')).server(data.serverId);
-			const { inventorySchema } = await import('@ferrix/api-contract');
+			const { inventorySchema } = await import('@syscraft/api-contract');
 			return (await import('./server/agent')).agentQuery(
 				host.endpointRef,
 				`/api/v1/docker/${data.kind}`,

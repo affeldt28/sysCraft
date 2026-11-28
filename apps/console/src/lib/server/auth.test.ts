@@ -11,17 +11,19 @@ import * as schema from './db/schema';
 
 it('validates explicit modes, production cookies, secrets and admin authorization', () => {
 	expect(dataMode({ NODE_ENV: 'production' })).toBe('live');
-	expect(dataMode({ FERRIX_MODE: 'demo' })).toBe('demo');
-	expect(() => dataMode({ FERRIX_MODE: 'invalid' })).toThrow();
+	expect(dataMode({ SYSCRAFT_MODE: 'demo' })).toBe('demo');
+	expect(() => dataMode({ SYSCRAFT_MODE: 'invalid' })).toThrow();
 	expect(isAdministrator({ user: { role: 'member' } })).toBe(false);
 	expect(isAdministrator(null)).toBe(false);
 	expect(() => authOptions({})).toThrow();
 	const options = authOptions({
-		BETTER_AUTH_URL: 'https://ferrix.example',
+		BETTER_AUTH_URL: 'https://syscraft.example',
 		BETTER_AUTH_SECRET: 'x'.repeat(48),
 		NODE_ENV: 'production',
 	});
 	expect(options.advanced.useSecureCookies).toBe(true);
+	expect(options.advanced.cookiePrefix).toBe('syscraft');
+	expect(options.appName).toBe('SysCraft');
 	expect(options.emailAndPassword.disableSignUp).toBe(true);
 });
 it('authenticates a provisioned administrator, rejects signup and invalid sessions', async () => {
@@ -87,7 +89,7 @@ it('authenticates a provisioned administrator, rejects signup and invalid sessio
 		expect(isAdministrator(session)).toBe(true);
 		expect(
 			await auth.api.getSession({
-				headers: new Headers({ cookie: 'better-auth.session_token=invalid' }),
+				headers: new Headers({ cookie: 'syscraft.session_token=invalid' }),
 			}),
 		).toBeNull();
 		const csrf = await auth.handler(

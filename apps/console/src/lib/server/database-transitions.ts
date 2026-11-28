@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import { databasePermissionsSchema } from '@ferrix/api-contract';
+import { databasePermissionsSchema } from '@syscraft/api-contract';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { database } from './db';
@@ -137,7 +137,7 @@ export async function applyDatabaseTransition(
 				.from(managedDatabases)
 				.where(eq(managedDatabases.id, transition.id));
 			if (db?.ownerId) {
-				const { databasePermissionPreset } = await import('@ferrix/api-contract');
+				const { databasePermissionPreset } = await import('@syscraft/api-contract');
 				await tx
 					.insert(databaseGrants)
 					.values({

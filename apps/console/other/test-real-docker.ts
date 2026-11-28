@@ -6,7 +6,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const socket = process.env.FERRIX_TEST_DOCKER_SOCKET;
+const socket = process.env.SYSCRAFT_TEST_DOCKER_SOCKET;
 if (!socket?.startsWith('/')) throw Error('Dedicated test Docker Unix socket required');
 async function http(
 	socketPath: string,
@@ -38,25 +38,28 @@ async function http(
 	});
 }
 const info = await http(socket, '/info');
-if (!Array.isArray(info.value.Labels) || !info.value.Labels.includes('io.ferrix.integration=true'))
+if (
+	!Array.isArray(info.value.Labels) ||
+	!info.value.Labels.includes('io.syscraft.integration=true')
+)
 	throw Error('Refusing Docker daemon without dedicated integration label');
 const discovered = await http(socket, '/containers/json?all=true');
 if (!Array.isArray(discovered.value) || discovered.value.length !== 0)
 	throw Error('Refusing a non-empty Docker test daemon');
-const directory = await mkdtemp(join(tmpdir(), 'ferrix-real-engine-')),
+const directory = await mkdtemp(join(tmpdir(), 'syscraft-real-engine-')),
 	agentSocket = join(directory, 'agent.sock'),
 	token = randomBytes(32).toString('hex'),
 	identity = 'isolated-real-engine',
 	project = crypto.randomUUID();
 const start = () =>
-	spawn(resolve('../../target/debug/ferrix-agent'), [], {
+	spawn(resolve('../../target/debug/syscraft-agent'), [], {
 		env: {
 			...process.env,
-			FERRIX_AGENT_SOCKET: agentSocket,
-			FERRIX_AGENT_TOKEN: token,
-			FERRIX_AGENT_ID: identity,
-			FERRIX_AGENT_STATE: join(directory, 'state/operations.json'),
-			FERRIX_DOCKER_SOCKET: socket,
+			SYSCRAFT_AGENT_SOCKET: agentSocket,
+			SYSCRAFT_AGENT_TOKEN: token,
+			SYSCRAFT_AGENT_ID: identity,
+			SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
+			SYSCRAFT_DOCKER_SOCKET: socket,
 		},
 		stdio: 'ignore',
 	});
@@ -95,8 +98,8 @@ async function run(input: ReturnType<typeof operation>) {
 				.digest('hex');
 		const response = await http(agentSocket, '/api/v1/docker/operations', input, {
 			authorization: `Bearer ${token}`,
-			'x-ferrix-expires': expires,
-			'x-ferrix-capability': signature,
+			'x-syscraft-expires': expires,
+			'x-syscraft-capability': signature,
 		});
 		assert.equal(response.status, 200);
 		if (response.value.status !== 'Running') return response.value;
@@ -113,16 +116,16 @@ try {
 		}),
 		pulled = await run(image);
 	assert.equal(pulled.status, 'Succeeded', JSON.stringify(pulled));
-	const volume = operation({ action: 'volume_create', name: 'ferrix-isolated-data' }),
+	const volume = operation({ action: 'volume_create', name: 'syscraft-isolated-data' }),
 		vol = await run(volume);
 	assert.equal(vol.status, 'Succeeded');
-	const network = operation({ action: 'network_create', name: 'ferrix-isolated-network' }),
+	const network = operation({ action: 'network_create', name: 'syscraft-isolated-network' }),
 		net = await run(network);
 	assert.equal(net.status, 'Succeeded');
 	const container = operation({
 			action: 'container_create',
 			config: {
-				name: 'ferrix-isolated-app',
+				name: 'syscraft-isolated-app',
 				image: 'busybox:1.37',
 				command: ['sleep', '3600'],
 				environment: { PASSWORD: 'test-redaction' },

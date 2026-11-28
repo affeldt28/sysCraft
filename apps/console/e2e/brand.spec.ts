@@ -12,6 +12,7 @@ test.beforeAll(async ({ browser }) => {
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 	cookies = await context.cookies();
+	expect(cookies.some((cookie) => cookie.name === 'syscraft.session_token')).toBe(true);
 	await context.close();
 });
 
@@ -32,7 +33,7 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
 			await page.reload();
 			await expect(page.getByRole('combobox', { name: 'Theme preference' })).toBeEnabled();
 			await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^$/);
-			expect(await page.evaluate(() => localStorage.getItem('ferrix-theme'))).toBe(theme);
+			expect(await page.evaluate(() => localStorage.getItem('syscraft-theme'))).toBe(theme);
 			const typography = await page.evaluate(async () => {
 				await document.fonts.load('700 32px "Space Grotesk"');
 				await document.fonts.load('400 13px "JetBrains Mono"');

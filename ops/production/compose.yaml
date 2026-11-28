@@ -1,26 +1,27 @@
-name: ferrix-production
+name: syscraft-production
 services:
   prepare:
     profiles: [setup]
     build:
       context: ../..
       target: production
-    image: ferrix:local
+    image: syscraft:local
     command: [bun, ops/containers/prepare.ts]
     environment:
-      FERRIX_PUBLIC_URL: ${FERRIX_PUBLIC_URL:-}
+      SYSCRAFT_PUBLIC_URL: ${SYSCRAFT_PUBLIC_URL:-}
     volumes:
-      - /srv/ferrix/config:/srv/ferrix/config
-      - /srv/ferrix/agent:/srv/ferrix/agent
+      - /etc/syscraft:/etc/syscraft
+      - /var/lib/syscraft/agent:/var/lib/syscraft/agent
+      - /run/syscraft:/run/syscraft
   setup:
     profiles: [setup]
-    image: ferrix:local
-    command: [bun, --env-file=/srv/ferrix/config/app.env, apps/console/other/container-setup.ts]
+    image: syscraft:local
+    command: [bun, --env-file=/etc/syscraft/app.env, apps/console/other/container-setup.ts]
     environment:
-      FERRIX_ADMIN_EMAIL: ${FERRIX_ADMIN_EMAIL:-}
-      FERRIX_ADMIN_NAME: ${FERRIX_ADMIN_NAME:-}
+      SYSCRAFT_ADMIN_EMAIL: ${SYSCRAFT_ADMIN_EMAIL:-}
+      SYSCRAFT_ADMIN_NAME: ${SYSCRAFT_ADMIN_NAME:-}
     volumes:
-      - /srv/ferrix/config:/srv/ferrix/config:ro
+      - /etc/syscraft:/etc/syscraft:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -28,14 +29,14 @@ services:
     build:
       context: ../..
       target: production
-    image: ferrix:local
+    image: syscraft:local
     init: true
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - /srv/ferrix/config/app.env:/srv/ferrix/config/app.env:ro
-      - /srv/ferrix/agent/run:/run/ferrix:ro
+      - /etc/syscraft/app.env:/etc/syscraft/app.env:ro
+      - /run/syscraft:/run/syscraft:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,16 +49,17 @@ services:
       retries: 20
       start_period: 10s
   agent:
-    image: ferrix:local
+    image: syscraft:local
     init: true
     restart: unless-stopped
-    command: [sh, -c, 'set -a; . /srv/ferrix/config/agent.env; set +a; exec /workspace/target/release/ferrix-agent']
+    command: [sh, -c, 'set -a; . /etc/syscraft/agent.env; set +a; exec /workspace/target/release/syscraft-agent']
     volumes:
-      - /srv/ferrix:/srv/ferrix
-      - /srv/ferrix/agent/run:/run/ferrix
+      - /var/lib/syscraft:/var/lib/syscraft
+      - /etc/syscraft/agent.env:/etc/syscraft/agent.env:ro
+      - /run/syscraft:/run/syscraft
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
-      test: [CMD, bun, --env-file=/srv/ferrix/config/agent.env, ops/containers/healthcheck.ts, agent]
+      test: [CMD, bun, --env-file=/etc/syscraft/agent.env, ops/containers/healthcheck.ts, agent]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -67,15 +69,15 @@ services:
     image: caddy:2.11.9-alpine
     restart: unless-stopped
     environment:
-      FERRIX_PUBLIC_URL: ${FERRIX_PUBLIC_URL:-}
+      SYSCRAFT_PUBLIC_URL: ${SYSCRAFT_PUBLIC_URL:-}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - /srv/ferrix/caddy/data:/data
-      - /srv/ferrix/caddy/config:/config
+      - /var/lib/syscraft/caddy/data:/data
+      - /var/lib/syscraft/caddy/config:/config
     depends_on:
       console:
         condition: service_healthy
@@ -88,23 +90,23 @@ services:
     image: postgres:18
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ferrix_cluster_admin
+      POSTGRES_USER: syscraft_cluster_admin
       POSTGRES_DB: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     secrets:
       - postgres_admin_password
-      - ferrix_database_password
+      - syscraft_database_password
     volumes:
-      - /srv/ferrix/postgres:/var/lib/postgresql
-      - ./bootstrap.sh:/opt/ferrix/bootstrap.sh:ro
+      - /var/lib/syscraft/postgres:/var/lib/postgresql
+      - ./bootstrap.sh:/opt/syscraft/bootstrap.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ferrix_cluster_admin -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U syscraft_cluster_admin -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 30
 secrets:
-  ferrix_database_password:
-    file: /srv/ferrix/config/ferrix-database-password
+  syscraft_database_password:
+    file: /etc/syscraft/syscraft-database-password
   postgres_admin_password:
-    file: /srv/ferrix/config/postgres-admin-password
+    file: /etc/syscraft/postgres-admin-password

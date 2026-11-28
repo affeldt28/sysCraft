@@ -208,7 +208,7 @@ impl Session {
                     }
                 }
                 format!(
-                    "s3:{}/{}/ferrix/{:x}/{}",
+                    "s3:{}/{}/syscraft/{:x}/{}",
                     endpoint.trim_end_matches('/'),
                     bucket,
                     Sha256::digest(identity.as_bytes()),
@@ -216,7 +216,7 @@ impl Session {
                 )
             }
         };
-        let executable = process::executable("FERRIX_RESTIC_BIN", "/usr/bin/restic")?;
+        let executable = process::executable("SYSCRAFT_RESTIC_BIN", "/usr/bin/restic")?;
         let workspace = root
             .join("workspaces")
             .join(uuid::Uuid::new_v4().to_string());
@@ -253,7 +253,7 @@ impl Session {
             .environment
             .insert("RESTIC_READ_CONCURRENCY".into(), "2".into());
         session.environment.insert("GOMAXPROCS".into(), "2".into());
-        if let Some(ca) = std::env::var_os("FERRIX_BACKUP_CACERT") {
+        if let Some(ca) = std::env::var_os("SYSCRAFT_BACKUP_CACERT") {
             let ca = std::fs::canonicalize(ca).map_err(|_| BackupError::Validation)?;
             session
                 .environment
@@ -360,9 +360,9 @@ impl Session {
         identifier(resource)?;
         identifier(policy)?;
         Ok(vec![
-            format!("ferrix-repository:{}", self.repository.id),
-            format!("ferrix-resource:{resource}"),
-            format!("ferrix-policy:{policy}"),
+            format!("syscraft-repository:{}", self.repository.id),
+            format!("syscraft-resource:{resource}"),
+            format!("syscraft-policy:{policy}"),
         ])
     }
     pub async fn snapshots(&self) -> Result<Vec<Snapshot>> {
@@ -408,7 +408,7 @@ impl Session {
         let mut args = vec![
             "backup".into(),
             "--host".into(),
-            format!("ferrix:{}", self.identity),
+            format!("syscraft:{}", self.identity),
         ];
         let tags = self.tags(resource, policy)?;
         for tag in &tags {
@@ -416,7 +416,7 @@ impl Session {
         }
         args.extend([
             "--tag".into(),
-            format!("ferrix-run:{run}"),
+            format!("syscraft-run:{run}"),
             "--".into(),
             source.to_string_lossy().into_owned(),
         ]);
@@ -424,7 +424,7 @@ impl Session {
         // An exit code alone is insufficient: identify exactly one matching committed snapshot.
         let mut snapshots = self.snapshots().await?.into_iter().filter(|s| {
             tags.iter().all(|tag| s.tags.contains(tag))
-                && s.tags.contains(&format!("ferrix-run:{run}"))
+                && s.tags.contains(&format!("syscraft-run:{run}"))
         });
         let snapshot = snapshots.next().ok_or(BackupError::Integrity)?;
         if snapshots.next().is_some() {
@@ -441,7 +441,7 @@ impl Session {
             .into_iter()
             .find(|s| s.id == snapshot && tags.iter().all(|tag| s.tags.contains(tag)))
             .ok_or(BackupError::Ownership)?;
-        // Restore only snapshots produced by the bounded Ferrix workspace adapter.
+        // Restore only snapshots produced by the bounded SysCraft workspace adapter.
         if owned.paths.len() != 1
             || !owned.paths[0].starts_with(&format!("{}/workspaces/", self.root.display()))
             || !owned.paths[0].ends_with("/payload")
@@ -533,7 +533,7 @@ mod tests {
         let root = std::env::temp_dir()
             .canonicalize()
             .unwrap()
-            .join(format!("ferrix-backup-path-{}", uuid::Uuid::new_v4()));
+            .join(format!("syscraft-backup-path-{}", uuid::Uuid::new_v4()));
         private_directory(&root).unwrap();
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
         assert!(private_directory(&root.join("link/nested")).is_err());

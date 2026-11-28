@@ -11,99 +11,72 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: ferrix_e2e
-          POSTGRES_PASSWORD: isolated-ci-postgres-password
-          POSTGRES_DB: ferrix_e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ferrix_e2e -d ferrix_e2e"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      FERRIX_MODE: demo
+      SYSCRAFT_MODE: demo
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-      - name: Install configured Rust toolchain
-        run: rustup show
-      - name: Install JavaScript dependencies
-        run: bun install --frozen-lockfile
-      - name: Generate ephemeral configuration
-        run: |
-          token="$(openssl rand -hex 32)"
-          echo "::add-mask::$token"
-          echo "FERRIX_AGENT_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Start isolated container worker
+        run: sh ops/testing/ci-worker.sh start
+      - name: Check canonical identity
+        run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
       - name: Check formatting and lint
-        run: bun run lint
+        run: sh ops/testing/ci-worker.sh run bun run lint
       - name: Check types
-        run: bun run check-types
+        run: sh ops/testing/ci-worker.sh run bun run check-types
       - name: Run tests
-        run: bun run test
+        run: sh ops/testing/ci-worker.sh run bun run test
       - name: Build
-        run: bun run build
+        run: sh ops/testing/ci-worker.sh run bun run build
       - name: Verify isolated Docker API operations
-        run: cd apps/console && bun other/test-docker-operations.ts
+        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun other/test-docker-operations.ts'
       - name: Verify operations against a dedicated Docker Engine
-        run: bash ops/testing/docker-integration.sh
+        run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
       - name: Install verified backup test executables
         env:
-          FERRIX_TEST_BACKUP_TOOLS: ${{ runner.temp }}/ferrix-backup-tools
-        run: bun ops/testing/install-backup-tools.ts
+          SYSCRAFT_TEST_BACKUP_TOOLS: ${{ runner.temp }}/syscraft-backup-tools
+        run: sh ops/testing/ci-worker.sh run bun ops/testing/install-backup-tools.ts
       - name: Verify encrypted local repositories and actual file restoration
         env:
-          FERRIX_RESTIC_BIN: ${{ runner.temp }}/ferrix-backup-tools/restic
-        run: cargo test --locked -p ferrix-agent --test backup_repository encrypted_repository -- --ignored
+          SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
+        run: sh ops/testing/ci-worker.sh run cargo test --locked -p syscraft-agent --test backup_repository encrypted_repository -- --ignored
       - name: Verify encrypted HTTPS S3 repositories and actual file restoration
         env:
-          FERRIX_RESTIC_BIN: ${{ runner.temp }}/ferrix-backup-tools/restic
-          FERRIX_TEST_MINIO_BIN: ${{ runner.temp }}/ferrix-backup-tools/minio
-        run: CI=true bun ops/testing/backup-storage.ts
+          SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
+          SYSCRAFT_TEST_MINIO_BIN: ${{ runner.temp }}/syscraft-backup-tools/minio
+        run: sh ops/testing/ci-worker.sh run bun ops/testing/backup-storage.ts
       - name: Verify native database authentication and TLS
-        run: CI=true bun ops/testing/database-native.ts
+        run: sh ops/testing/ci-worker.sh run bun ops/testing/database-native.ts
       - name: Verify managed database and shared WordPress lifecycles
-        run: CI=true bash ops/testing/database-instances.sh
+        run: sh ops/testing/ci-worker.sh run bash ops/testing/database-instances.sh
       - name: Install browser test runtime
-        run: cd apps/console && bunx playwright install --with-deps chromium
+        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bunx playwright install --with-deps chromium'
       - name: Verify isolated administrator and monitoring workflows
         env:
-          FERRIX_TEST_DATABASE_URL: postgresql://ferrix_e2e:isolated-ci-postgres-password@127.0.0.1:5432/ferrix_e2e
-          FERRIX_TEST_AGENT_PID_FILE: /tmp/ferrix-e2e-agent.pid
-        run: bun run --filter web test:e2e
+          SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
+          SYSCRAFT_TEST_AGENT_PID_FILE: /tmp/syscraft-e2e-agent.pid
+        run: sh ops/testing/ci-worker.sh run bun run --filter web test:e2e
+
+      - name: Remove isolated worker
+        if: always()
+        run: sh ops/testing/ci-worker.sh stop
 
   hosting-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: ferrix_e2e
-          POSTGRES_PASSWORD: isolated-hosting-ci-password
-          POSTGRES_DB: ferrix_hosting_e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ferrix_e2e -d ferrix_hosting_e2e"
-          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SYSCRAFT_CI_DATABASE: syscraft_hosting_e2e
+      SYSCRAFT_CI_DATABASE_PASSWORD: isolated-hosting-ci-password
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-      - name: Install configured Rust toolchain
-        run: rustup show
-      - name: Install JavaScript dependencies
-        run: bun install --frozen-lockfile
+      - name: Start isolated container worker
+        run: sh ops/testing/ci-worker.sh start
       - name: Install browser test runtime
-        run: cd apps/console && bunx playwright install --with-deps chromium
+        run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bunx playwright install --with-deps chromium'
       - name: Verify real WordPress hosting through the browser
         env:
-          FERRIX_TEST_BROWSER_HOSTING: '1'
-          FERRIX_TEST_DATABASE_URL: postgresql://ferrix_e2e:isolated-hosting-ci-password@127.0.0.1:5432/ferrix_hosting_e2e
-        run: bash ops/testing/docker-integration.sh
+          SYSCRAFT_TEST_BROWSER_HOSTING: '1'
+          SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-hosting-ci-password@127.0.0.1:5432/syscraft_hosting_e2e
+        run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
+      - name: Remove isolated worker
+        if: always()
+        run: sh ops/testing/ci-worker.sh stop

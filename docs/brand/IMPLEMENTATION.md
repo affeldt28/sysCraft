@@ -1,3 +1,5 @@
+> Internal naming and paths are superseded by [the clean-break identity migration](IDENTITY_MIGRATION_REPORT.md).
+
 # SysCraft application identity
 
 The [final refinement report](IMPLEMENTATION_REPORT.md) and [committed visual
@@ -29,7 +31,7 @@ from this directory's `tokens.css`; the proposal stylesheet is not also imported
 | Semantic base shades | Retained separately from accessible text colors |
 | 6px / 8px / 12px | Buttons and inputs / cards / dialogs |
 
-The existing `.dark` selector and `ferrix-theme` preference key remain. Appearance
+The existing `.dark` selector and `syscraft-theme` preference key remain. Appearance
 settings adds System; existing explicit Light/Dark choices remain authoritative.
 System changes and cross-tab preference updates are observed. Focus uses a solid
 outline; control borders are stronger than decorative dividers for non-text
@@ -46,10 +48,10 @@ contrast. Charts use distinct line patterns and labels, alongside token colors.
   when locally available, then the existing locally hosted Inter; code uses
   JetBrains Mono when available, then the platform monospace. Existing Inter font
   files and license notices are retained. No third-party font requests are added.
-- Package names, routes, environment keys, Docker ownership labels, persisted
-  service keys, backup formats/download names, database schemas, authentication
-  and `/srv/ferrix` paths retain their existing identifiers. User-supplied
-  installation names remain available separately from the master wordmark.
+- The later clean-break identity migration updates packages, environment keys,
+  ownership labels, persisted identifiers, authentication and storage paths.
+  See `IDENTITY_MIGRATION_REPORT.md` for canonical naming and fresh-install checks.
+  User-supplied installation names remain separate from the master wordmark.
 - Product naming clearance and final logo approval remain separate decisions.
 
 ## Validation

@@ -5,7 +5,7 @@ import {
 	websiteCommandSchema,
 	websiteCreateSchema,
 	websiteRuntimeSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
@@ -37,13 +37,13 @@ it('validates controlled runtimes, domain names and PHP resource combinations', 
 	).toBe(false);
 });
 it('reserves domains transactionally, encrypts credentials and makes creation idempotent', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-websites-')),
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-websites-')),
 		previous = { ...process.env };
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'b'.repeat(64);
-	process.env.FERRIX_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
-	delete process.env.FERRIX_AGENTS;
+	process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
+	delete process.env.SYSCRAFT_AGENTS;
 	try {
 		await initializeDatabase();
 		await database()

@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only';
 import { createHash, createHmac, createSign, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { githubDeploymentSchema } from '@ferrix/api-contract';
+import type { githubDeploymentSchema } from '@syscraft/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { database } from './db';
@@ -23,7 +23,7 @@ async function api(path: string, token?: string, body?: unknown) {
 		headers: {
 			Accept: 'application/vnd.github+json',
 			'X-GitHub-Api-Version': '2022-11-28',
-			'User-Agent': 'Ferrix',
+			'User-Agent': 'SysCraft',
 			...(token ? { Authorization: `Bearer ${token}` } : {}),
 			...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
 		},

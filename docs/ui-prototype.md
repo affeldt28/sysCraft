@@ -1,4 +1,4 @@
-> This guide describes explicit demo mode (`FERRIX_MODE=demo`). For persistent live monitoring and authentication, see [the backend foundation guide](backend-foundation.md).
+> This guide describes explicit demo mode (`SYSCRAFT_MODE=demo`). For persistent live monitoring and authentication, see [the backend foundation guide](backend-foundation.md).
 
 # Phase 2 UI prototype
 

@@ -1,10 +1,18 @@
+> This visual audit predates the clean-break identity migration. Naming, paths and
+> package contracts are now governed by [the identity migration report](IDENTITY_MIGRATION_REPORT.md).
+> Validation results below describe the earlier visual audit.
+> The migration follow-up passed real hosting and HTTPS S3 restore after correcting
+> test-fixture assumptions, and both specialized browser cases passed separately
+> with fresh databases. See the linked migration report for current results.
+
 # SysCraft implementation and visual quality report
 
 ## Implementation and scope
 
 Refined the existing React/TanStack application and shared Radix components.
-Existing routes, APIs, authorization, authentication, validation, production
-configuration, data contracts and internal `ferrix` identifiers were preserved.
+The visual refinement preserved workflows, authorization, authentication and
+validation. The subsequent authorized clean-break migration renamed internal
+identifiers, configuration and paths; see the migration report linked above.
 No framework or application dependency was added. No deployment or commit was
 performed; existing staged work was preserved.
 
@@ -112,7 +120,7 @@ approval are not asserted.
 All project code, build, tests and audit execution ran inside containers. Real
 integration fixtures used a disposable Docker-in-Docker daemon, no host Docker
 socket and no production service data. Service data stayed under
-`/srv/ferrix/<service>` in temporary volumes. Heavy operations ran sequentially.
+`/var/lib/syscraft/<service>` in temporary volumes. Heavy operations ran sequentially.
 
 | Check | Result |
 | --- | --- |
@@ -155,9 +163,9 @@ cookies only in memory, respecting existing authentication throttling.
 
 ## Deviations and remaining decisions
 
-Missing logo variants were derived conservatively as authorized. Existing
-architecture, routes, package/storage names and production configuration were
-retained. No secrets were changed. Remaining work is broader browser/assistive
+Missing logo variants were derived conservatively as authorized. Functional architecture and security behavior were retained. Canonical package,
+configuration and storage naming now follow the clean-break migration report.
+No existing private secrets or user data were changed. Remaining work is broader browser/assistive
 technology coverage and investigation of the disclosed integration limitations.
 
 ### Final check commands

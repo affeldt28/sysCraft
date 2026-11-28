@@ -4,15 +4,18 @@ import { database } from './db';
 import { securityInstallations } from './db/schema';
 
 const state = globalThis as typeof globalThis & {
-	__ferrixSecuritySyncAt?: number;
-	__ferrixSecuritySyncBusy?: boolean;
+	__sysCraftSecuritySyncAt?: number;
+	__sysCraftSecuritySyncBusy?: boolean;
 };
 // Runs alongside the existing operation worker. Enforcement never depends on this observer.
 export function scheduleSecuritySync() {
-	if (state.__ferrixSecuritySyncBusy || Date.now() - (state.__ferrixSecuritySyncAt ?? 0) < 60000)
+	if (
+		state.__sysCraftSecuritySyncBusy ||
+		Date.now() - (state.__sysCraftSecuritySyncAt ?? 0) < 60000
+	)
 		return;
-	state.__ferrixSecuritySyncAt = Date.now();
-	state.__ferrixSecuritySyncBusy = true;
+	state.__sysCraftSecuritySyncAt = Date.now();
+	state.__sysCraftSecuritySyncBusy = true;
 	void (async () => {
 		await (await import('./security-history')).pruneSecurityHistory();
 		const managed = await database()
@@ -32,6 +35,6 @@ export function scheduleSecuritySync() {
 			// A transient synchronization failure must not stop operation processing or change enforcement.
 		})
 		.finally(() => {
-			state.__ferrixSecuritySyncBusy = false;
+			state.__sysCraftSecuritySyncBusy = false;
 		});
 }

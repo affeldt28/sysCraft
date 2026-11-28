@@ -92,7 +92,7 @@ export async function verifySecurityFlow(page: Page, siteUrl: string) {
 	await page.reload();
 	await expect(page.getByText('Standard', { exact: true }).first()).toBeVisible();
 	const blocked = await page.request.get(
-		'http://127.0.0.1:18080/ferrix-disposable-browser-test.env',
+		'http://127.0.0.1:18080/syscraft-disposable-browser-test.env',
 		{ headers: { Host: 'browser-wordpress.localhost' }, maxRedirects: 0 },
 	);
 	expect(blocked.status()).toBe(403);

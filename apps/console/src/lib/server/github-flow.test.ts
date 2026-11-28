@@ -2,7 +2,7 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { githubDeploymentSchema } from '@ferrix/api-contract';
+import { githubDeploymentSchema } from '@syscraft/api-contract';
 import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
@@ -17,14 +17,14 @@ import { beginGithub, completeGithub, drainGithubPushes, githubWebhook } from '.
 import { createWebsite, wordpressRuntime } from './websites';
 
 it('registers an account-owned app once, encrypts its key and durably coalesces signed pushes', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-github-')),
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-github-')),
 		previous = { ...process.env };
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'b'.repeat(64);
-	process.env.FERRIX_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
+	process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
 	process.env.BETTER_AUTH_URL = 'https://panel.example.com';
-	delete process.env.FERRIX_AGENTS;
+	delete process.env.SYSCRAFT_AGENTS;
 	const pem = generateKeyPairSync('rsa', { modulusLength: 2048 })
 		.privateKey.export({ type: 'pkcs8', format: 'pem' })
 		.toString();
@@ -33,7 +33,7 @@ it('registers an account-owned app once, encrypts its key and durably coalesces 
 		if (url.includes('/app-manifests/'))
 			return Response.json({
 				id: 42,
-				slug: 'ferrix-test',
+				slug: 'syscraft-test',
 				pem,
 				webhook_secret: 'webhook-secret',
 			});

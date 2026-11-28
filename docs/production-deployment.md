@@ -7,18 +7,18 @@ database and administrator, and waits for the containers to become healthy.
 The installer also enables the optional Caddy HTTPS profile by default.
 
 Install Docker Engine and Docker Compose on the deployment host. Bun, Node and
-Rust run inside the image; do not install or launch them on the host for Ferrix.
+Rust run inside the image; do not install or launch them on the host for SysCraft.
 The host shell launcher invokes Docker only.
 
 From the checkout, configure the public HTTPS origin and initial administrator:
 
 ```sh
-export FERRIX_PUBLIC_URL=https://panel.example.com
-export FERRIX_ADMIN_EMAIL=admin@example.com
-export FERRIX_ADMIN_NAME='Administrator'
-read -s 'ferrix_password?Initial administrator password (12+ characters): '
-printf '%s' "$ferrix_password" | sh ferrix setup
-unset ferrix_password
+export SYSCRAFT_PUBLIC_URL=https://panel.example.com
+export SYSCRAFT_ADMIN_EMAIL=admin@example.com
+export SYSCRAFT_ADMIN_NAME='Administrator'
+read -s 'syscraft_password?Initial administrator password (12+ characters): '
+printf '%s' "$syscraft_password" | sh syscraft setup
+unset syscraft_password
 ```
 
 Setup builds the production image, creates private secrets, starts PostgreSQL,
@@ -30,14 +30,14 @@ The console receives only its application environment file, not database admin s
 
 | Host directory | Contents |
 | --- | --- |
-| `/srv/ferrix/config` | Private production secrets and environment files |
-| `/srv/ferrix/postgres` | PostgreSQL cluster data |
-| `/srv/ferrix/agent` | Agent operation journal and private shared Unix socket |
-| `/srv/ferrix/backups` | Backup repositories |
-| `/srv/ferrix/<managed-volume-name>` | Managed website files, databases, proxy and security data |
-| `/srv/ferrix/console/development` | Development PGlite database and secrets |
+| `/etc/syscraft` | Private production secrets and environment files |
+| `/var/lib/syscraft/postgres` | PostgreSQL cluster data |
+| `/var/lib/syscraft/agent` | Agent operation journal and private shared Unix socket |
+| `/var/lib/syscraft/backups` | Backup repositories |
+| `/var/lib/syscraft/<managed-volume-name>` | Managed website files, databases, proxy and security data |
+| `/var/lib/syscraft/console/development` | Development PGlite database and secrets |
 
-The agent mounts `/srv/ferrix` at the identical container path because Docker bind
+The agent mounts `/var/lib/syscraft` at the identical container path because Docker bind
 sources refer to the host filesystem. Newly created managed Docker volumes use
 the local driver's bind option, keeping their ownership labels and existing volume
 API while storing their contents in the directory above. Removing a Docker volume
@@ -45,27 +45,27 @@ record leaves its host directory intact; delete retained files separately only
 when you intend to destroy the data. Existing named volumes are **not migrated**
 automatically: back them up and migrate them before switching an existing installation.
 Development and production share the managed storage root: use separate hosts for
-those environments. Docker Desktop must allow sharing `/srv/ferrix`.
+those environments. Docker Desktop must allow sharing `/var/lib/syscraft`.
 
 The agent alone has the host Docker socket in production. It therefore retains
 privileged Docker management access. System metrics describe the agent's container
 namespace; this packaging does not install a host metrics process.
 
-Use `sh ferrix logs`, `sh ferrix down`, and `sh ferrix up` for normal operations.
-Rerun `sh ferrix setup` for upgrades with migrations; secrets and existing users
-are preserved. Back up `/srv/ferrix` securely before upgrades, including secrets
+Use `sh syscraft logs`, `sh syscraft down`, and `sh syscraft up` for normal operations.
+Rerun `sh syscraft setup` for upgrades with migrations; secrets and existing users
+are preserved. Back up `/var/lib/syscraft` securely before upgrades, including secrets
 and database recovery material. Stopping or rebuilding containers preserves these
 bind mounts. Do not replace existing database directories with empty directories.
 
-Development uses `sh ferrix dev` (Compose Watch). Source is copied/synchronized
+Development uses `sh syscraft dev` (Compose Watch). Source is copied/synchronized
 into the container; dependencies and build caches stay inside its writable layer.
-For checks use `sh ferrix lint`, `sh ferrix check-types`, `sh ferrix test`, or
-`sh ferrix build`. Existing direct Bun/Cargo scripts are internal container commands.
+For checks use `sh syscraft lint`, `sh syscraft check-types`, `sh syscraft test`, or
+`sh syscraft build`. Existing direct Bun/Cargo scripts are internal container commands.
 
-For a checkout-based installation, set `FERRIX_HTTPS_PROXY=caddy` before setup to
+For a checkout-based installation, set `SYSCRAFT_HTTPS_PROXY=caddy` before setup to
 enable the containerized panel HTTPS proxy. Otherwise the default is an external
 HTTPS proxy forwarding to `127.0.0.1:3000`. Caddy stores certificates and state in
-`/srv/ferrix/caddy`; it needs the configured hostname pointing at this server and
+`/var/lib/syscraft/caddy`; it needs the configured hostname pointing at this server and
 ports 80/443 available. It does not replace the managed website routing service.
 
 Automatic Docker package setup follows Docker's official
@@ -79,5 +79,5 @@ Validate the installer from a checkout with `sh ops/testing/install.sh`. This bu
 the production image and runs fresh/repeat installation, HTTPS readiness and
 shutdown checks against a privileged, disposable Docker-in-Docker daemon. It
 publishes no host ports and uses temporary Docker volumes rather than the host's
-`/srv/ferrix`. Downloads use a local source archive; image builds are checked
+`/var/lib/syscraft`. Downloads use a local source archive; image builds are checked
 separately before the installation flow. All test code runs in containers.

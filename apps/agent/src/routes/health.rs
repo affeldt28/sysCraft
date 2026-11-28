@@ -11,7 +11,7 @@ pub struct Health {
 pub async fn health() -> Json<Health> {
     Json(Health {
         status: "healthy",
-        service: "ferrix-agent",
+        service: "syscraft-agent",
         version: env!("CARGO_PKG_VERSION"),
     })
 }

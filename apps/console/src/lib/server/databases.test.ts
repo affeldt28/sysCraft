@@ -31,15 +31,15 @@ import { unseal } from './operation-security';
 import { agentOperationBody, cancelOperation } from './operations';
 
 it('authorizes, encrypts, deduplicates and serializes instance operations without exposing credentials', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-instance-test-')),
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-instance-test-')),
 		previous = { ...process.env };
 	Object.assign(process.env, {
-		FERRIX_DEV_MANAGED: '1',
-		FERRIX_DEV_DATABASE: directory,
+		SYSCRAFT_DEV_MANAGED: '1',
+		SYSCRAFT_DEV_DATABASE: directory,
 		BETTER_AUTH_SECRET: 'b'.repeat(64),
-		FERRIX_DATABASE_ENCRYPTION_KEY: 'c'.repeat(64),
+		SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'c'.repeat(64),
 	});
-	delete process.env.FERRIX_AGENTS;
+	delete process.env.SYSCRAFT_AGENTS;
 	try {
 		await initializeDatabase();
 		const db = database().db;

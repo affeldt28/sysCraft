@@ -16,7 +16,7 @@
 		"deploy:setup": "bun other/deploy-setup.ts"
 	},
 	"dependencies": {
-		"@ferrix/api-contract": "workspace:*",
+		"@syscraft/api-contract": "workspace:*",
 		"@radix-ui/react-slot": "1.5.0",
 		"@tanstack/react-query": "5.104.4",
 		"@tanstack/react-router": "1.170.45",
@@ -36,7 +36,7 @@
 	},
 	"devDependencies": {
 		"@playwright/test": "1.64.1",
-		"@repo/typescript-config": "workspace:*",
+		"@syscraft/typescript-config": "workspace:*",
 		"@tailwindcss/vite": "4.3.3",
 		"@tanstack/router-cli": "1.167.45",
 		"@testing-library/react": "16.3.3",

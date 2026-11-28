@@ -4,9 +4,9 @@ Phase 8 uses the existing PostgreSQL operation queue and Rust agent. Restic owns
 
 ## Repository boundary
 
-Install an official Restic 0.19.1 executable at `/usr/bin/restic`, or configure the absolute agent-side `FERRIX_RESTIC_BIN` path. Group/world-writable executables are rejected. The agent restricts commands and arguments, clears inherited environments, applies deadlines, bounds retained output and never returns raw process stderr. Repository passwords are supplied through private credential files; S3 keys use a restricted child environment. No shell interprets caller inputs.
+Install an official Restic 0.19.1 executable at `/usr/bin/restic`, or configure the absolute agent-side `SYSCRAFT_RESTIC_BIN` path. Group/world-writable executables are rejected. The agent restricts commands and arguments, clears inherited environments, applies deadlines, bounds retained output and never returns raw process stderr. Repository passwords are supplied through private credential files; S3 keys use a restricted child environment. No shell interprets caller inputs.
 
-`FERRIX_BACKUP_ROOT` names an agent-owned private directory, normally `/var/lib/ferrix/backups`. Local repository locations are generated from UUIDs inside that directory. The API never accepts arbitrary host paths. Symlink ancestors and broadly readable repository roots are rejected. Temporary workspaces and password files are private and removed on completion or cancellation. Filesystem repository locks coordinate Ferrix processes; Restic's own locks remain enabled. Ferrix does not run automatic `unlock`.
+`SYSCRAFT_BACKUP_ROOT` names an agent-owned private directory, normally `/var/lib/syscraft/backups`. Local repository locations are generated from UUIDs inside that directory. The API never accepts arbitrary host paths. Symlink ancestors and broadly readable repository roots are rejected. Temporary workspaces and password files are private and removed on completion or cancellation. Filesystem repository locks coordinate SysCraft processes; Restic's own locks remain enabled. SysCraft does not run automatic `unlock`.
 
 S3 destinations require HTTPS without embedded credentials, queries or endpoint paths. A repository receives an agent-identity and UUID namespace. Provider credentials should be limited to that prefix. An existing repository registration binds the destination, server identity and repository password; authenticated repository identifiers are pinned after initialization. Object immutability can prevent Restic's delete/prune operations; validate provider semantics before enabling maintenance.
 
@@ -14,17 +14,17 @@ S3 destinations require HTTPS without embedded credentials, queries or endpoint 
 
 Repository passwords are generated randomly. Storage keys and passwords use the existing authenticated encryption mechanism and configured database encryption key ring, with subject/purpose checks. Ordinary repository and operation DTOs must exclude encrypted secret envelopes and plaintext credentials.
 
-Keep recovery materials outside Ferrix: the repository password, destination/prefix and storage credentials, Ferrix secret encryption keys (including previous keys), authentication secret, and compatible application/agent versions. A key stored only inside a lost control plane is not a recovery plan. Local repositories alone do not protect against loss of the server.
+Keep recovery materials outside SysCraft: the repository password, destination/prefix and storage credentials, SysCraft secret encryption keys (including previous keys), authentication secret, and compatible application/agent versions. A key stored only inside a lost control plane is not a recovery plan. Local repositories alone do not protect against loss of the server.
 
 ## Ownership and verification
 
-Every Ferrix snapshot carries repository, resource, policy and run tags. Retention previews select all three ownership tags using AND semantics. Short IDs and `latest` are rejected for restoration. A file restore verifies Restic checksums and targets a generated private workspace. Later application verification must also import database dumps, inspect expected files and check actual application health.
+Every SysCraft snapshot carries repository, resource, policy and run tags. Retention previews select all three ownership tags using AND semantics. Short IDs and `latest` are rejected for restoration. A file restore verifies Restic checksums and targets a generated private workspace. Later application verification must also import database dumps, inspect expected files and check actual application health.
 
 Verification levels are `not_verified`, `metadata_verified`, `repository_checked`, `restore_tested` and `verification_failed`. A repository check is distinct from an application test restore. No PITR, recovery-chain protection or application-consistent physical database backup is implied by a filesystem snapshot.
 
 ## Isolated verification
 
-The Rust `backup_repository` integration test initializes a fresh encrypted local repository, captures files, checks integrity, restores and verifies their contents, rejects foreign policy selection and incorrect credentials, and checks workspace cleanup. It requires `FERRIX_RESTIC_BIN` and runs with `cargo test -p ferrix-agent --test backup_repository -- --ignored`. Never point tests at existing repositories.
+The Rust `backup_repository` integration test initializes a fresh encrypted local repository, captures files, checks integrity, restores and verifies their contents, rejects foreign policy selection and incorrect credentials, and checks workspace cleanup. It requires `SYSCRAFT_RESTIC_BIN` and runs with `cargo test -p syscraft-agent --test backup_repository -- --ignored`. Never point tests at existing repositories.
 
 The additive metadata migration creates storage destinations, private secret records, repositories, policies, runs, snapshots, restores and retention reviews. Existing server, database and website records are preserved. PostgreSQL/PGlite tests enforce cross-server repository constraints.
 
@@ -34,9 +34,9 @@ References: [Restic repository setup](https://restic.readthedocs.io/en/stable/03
 
 Initialization, inspection, statistics, integrity checks and retention previews use signed `backup_operation` requests through the existing infrastructure operation endpoint. Admission is idempotent and repositories are serialized across queued work. Credential envelopes and transient keys are removed from public DTOs and completed operation payloads. Failed/interrupted operations remain explicit and are not blindly replayed.
 
-Recovery-key export is a dedicated administrator-only POST requiring the repository name, with an audit event. The export identifies the agent, generated S3 namespace, relative local repository directory and authenticated repository identifier, plus sensitive repository/storage credentials. Store it offline and separately from the Ferrix encryption key ring. Never include this export in ordinary application logs or screenshots.
+Recovery-key export is a dedicated administrator-only POST requiring the repository name, with an audit event. The export identifies the agent, generated S3 namespace, relative local repository directory and authenticated repository identifier, plus sensitive repository/storage credentials. Store it offline and separately from the SysCraft encryption key ring. Never include this export in ordinary application logs or screenshots.
 
-`CI=true bun ops/testing/backup-storage.ts` starts a fresh loopback-only MinIO server with a temporary certificate, verifies HTTPS, initializes a namespaced S3 repository, creates an encrypted snapshot and validates an actual file restore and full repository check. Supply absolute `FERRIX_TEST_MINIO_BIN` and `FERRIX_RESTIC_BIN` paths. Test tools can be checksum-verified into `FERRIX_TEST_BACKUP_TOOLS` using `bun ops/testing/install-backup-tools.ts`; no global installation or existing bucket is used. MinIO here is an isolated compatibility fixture, not a recommendation to deploy an archived community release in production.
+`CI=true bun ops/testing/backup-storage.ts` starts a fresh loopback-only MinIO server with a temporary certificate, verifies HTTPS, initializes a namespaced S3 repository, creates an encrypted snapshot and validates an actual file restore and full repository check. Supply absolute `SYSCRAFT_TEST_MINIO_BIN` and `SYSCRAFT_RESTIC_BIN` paths. Test tools can be checksum-verified into `SYSCRAFT_TEST_BACKUP_TOOLS` using `bun ops/testing/install-backup-tools.ts`; no global installation or existing bucket is used. MinIO here is an isolated compatibility fixture, not a recommendation to deploy an archived community release in production.
 
 ## Resource capture and schedules
 

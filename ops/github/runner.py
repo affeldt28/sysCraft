@@ -21,15 +21,15 @@ import yaml
 
 
 def component(site, role):
-    raw = bytearray(hashlib.sha256(f"ferrix-hosting-v1/{site}/{role}".encode()).digest()[:16])
+    raw = bytearray(hashlib.sha256(f"syscraft-hosting-v1/{site}/{role}".encode()).digest()[:16])
     raw[6] = (raw[6] & 15) | 128
     raw[8] = (raw[8] & 63) | 128
     return str(uuid.UUID(bytes=bytes(raw)))
 
 
 def labels(site, role):
-    return {"io.ferrix.managed": "true", "io.ferrix.project-id": site,
-            "io.ferrix.resource-id": component(site, role)}
+    return {"io.syscraft.managed": "true", "io.syscraft.project-id": site,
+            "io.syscraft.resource-id": component(site, role)}
 
 
 def confined(base, value, exists=True):
@@ -42,8 +42,8 @@ def confined(base, value, exists=True):
 def run(argv, *, env=None, timeout=90, cwd=None):
     # Never inherit Git credentials, application secrets or Compose interpolation values.
     clean = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-             "HOME": "/tmp/ferrix-github-home", "COMPOSE_DISABLE_ENV_FILE": "1",
-             "DOCKER_HOST": "unix://" + os.environ.get("FERRIX_DOCKER_SOCKET", "/var/run/docker.sock")}
+             "HOME": "/tmp/syscraft-github-home", "COMPOSE_DISABLE_ENV_FILE": "1",
+             "DOCKER_HOST": "unix://" + os.environ.get("SYSCRAFT_DOCKER_SOCKET", "/var/run/docker.sock")}
     clean.update(env or {})
     process = subprocess.Popen(argv, env=clean, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = bytearray()
@@ -102,7 +102,7 @@ def scalar_environment(value):
 def managed_compose(raw, source, site_root, request, base=None):
     base = base or source
     site = request["id"]
-    prefix = "ferrix-" + site.replace("-", "")
+    prefix = "syscraft-" + site.replace("-", "")
     if not isinstance(raw, dict) or set(raw) - {"name", "services", "volumes", "networks"}:
         raise ValueError("Unsupported Compose top-level options")
     services = raw.get("services")
@@ -123,7 +123,7 @@ def managed_compose(raw, source, site_root, request, base=None):
                "volumes", "depends_on", "healthcheck", "restart", "working_dir", "user", "init",
                "stop_grace_period", "networks", "labels"}
     for key, service in services.items():
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", str(key)) or key == "ferrix-gateway":
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", str(key)) or key == "syscraft-gateway":
             raise ValueError("Invalid service name")
         if not isinstance(service, dict) or set(service) - allowed:
             raise ValueError("Unsupported service options")
@@ -207,12 +207,12 @@ def managed_compose(raw, source, site_root, request, base=None):
 
 
 def main(request):
-    if os.environ.get("FERRIX_CONTAINER") != "1":
+    if os.environ.get("SYSCRAFT_CONTAINER") != "1":
         raise RuntimeError("The deployment controller must run inside a container")
     site = str(uuid.UUID(request["id"]))
     operation = str(uuid.UUID(request["operation"]))
-    site_root = Path("/srv/ferrix") / ("github-" + site)
-    private = Path("/srv/ferrix/agent/github") / site
+    site_root = Path("/var/lib/syscraft") / ("github-" + site)
+    private = Path("/var/lib/syscraft/agent/github") / site
     if site_root.is_symlink() or private.is_symlink():
         raise ValueError("Deployment roots cannot be symlinks")
     site_root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -221,7 +221,7 @@ def main(request):
     os.chmod(private, 0o700)
     state_path = private / "state.json"
     config_path = private / "compose.json"
-    project = "ferrix-github-" + site.replace("-", "")
+    project = "syscraft-github-" + site.replace("-", "")
     state = json.loads(state_path.read_text()) if state_path.exists() else {"resources": [], "roles": {}, "commit": "", "services": []}
     previous_config = config_path.read_bytes() if config_path.exists() else None
     previous_state = json.loads(json.dumps(state))
@@ -237,7 +237,7 @@ def main(request):
     def capture():
         resources = []
         for service, role in state["roles"].items():
-            name = "ferrix-" + site.replace("-", "") + ("-wordpress" if role == "wordpress" else "-" + service)
+            name = "syscraft-" + site.replace("-", "") + ("-wordpress" if role == "wordpress" else "-" + service)
             try:
                 value = inspect("container", name)
                 actual = value["Config"]["Labels"]
@@ -246,7 +246,7 @@ def main(request):
             except RuntimeError:
                 pass
         try:
-            value = inspect("network", "ferrix-" + site.replace("-", "") + "-network")
+            value = inspect("network", "syscraft-" + site.replace("-", "") + "-network")
             if all(value.get("Labels", {}).get(k) == v for k, v in labels(site, "network").items()):
                 resources.append({"role": "network", "kind": "network", "id": value["Id"]})
         except RuntimeError:
@@ -256,7 +256,7 @@ def main(request):
         os.chmod(state_path, 0o600)
         return resources
 
-    build_name = "ferrix-build-" + operation
+    build_name = "syscraft-build-" + operation
     try:
         command = request["command"]
         if command in {"deploy", "configure"}:
@@ -285,7 +285,7 @@ def main(request):
                 output = confined(root, config["output"])
                 if not output.is_dir() or not (output / "index.html").is_file() or any(p.is_symlink() for p in output.rglob("*")):
                     raise ValueError("Static output must contain index.html and no symlinks")
-                generated = {"services": {}, "networks": {"site": {"name": "ferrix-" + site.replace("-", "") + "-network", "labels": labels(site, "network")}, "edge": {"external": True, "name": request["edge_network"]}}}
+                generated = {"services": {}, "networks": {"site": {"name": "syscraft-" + site.replace("-", "") + "-network", "labels": labels(site, "network")}, "edge": {"external": True, "name": request["edge_network"]}}}
                 mounts = [{"type": "bind", "source": str(output), "target": "/usr/share/nginx/html", "read_only": True}]
                 nginx = "server { listen 80; root /usr/share/nginx/html; location ~ /\\.(?!well-known/) { deny all; } location / { try_files $uri $uri/ /index.html; } }"
                 roles = {}
@@ -299,12 +299,12 @@ def main(request):
             gateway_file = private / ("nginx-" + operation + ".conf")
             gateway_file.write_text(nginx)
             mounts.append({"type": "bind", "source": str(gateway_file), "target": "/etc/nginx/conf.d/default.conf", "read_only": True})
-            generated["services"]["ferrix-gateway"] = {
-                "image": "nginx:1.28-alpine", "container_name": "ferrix-" + site.replace("-", "") + "-wordpress",
+            generated["services"]["syscraft-gateway"] = {
+                "image": "nginx:1.28-alpine", "container_name": "syscraft-" + site.replace("-", "") + "-wordpress",
                 "labels": labels(site, "wordpress"), "networks": ["site", "edge"], "volumes": mounts,
                 "restart": request["restart"], "mem_limit": "128m", "cpus": 0.5, "pids_limit": 128,
                 "security_opt": ["no-new-privileges:true"]}
-            roles["ferrix-gateway"] = "wordpress"
+            roles["syscraft-gateway"] = "wordpress"
             for key, role in roles.items():
                 name = generated["services"][key]["container_name"]
                 existing = run(["docker", "ps", "-aq", "--filter", "name=^/" + name + "$"]).strip()

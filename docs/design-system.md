@@ -2,7 +2,7 @@
 
 The console uses shadcn preset `b43eCCOdE`: Nova, neutral base, fuchsia theme,
 pink charts, Inter, Lucide, default radius (0.625rem), default menu colors and
-subtle menu accents. The light theme remains the default. Ferrix retains its
+subtle menu accents. The light theme remains the default. SysCraft retains its
 hosting navigation, grouped tools, live workflows and local SVG icon pipeline.
 
 Surface and text tokens are softened from the preset: light mode uses pale gray
@@ -23,5 +23,5 @@ margins into the card body.
 Preset source: https://ui.shadcn.com/init?base=radix&style=nova&baseColor=neutral&theme=fuchsia&chartColor=pink&iconLibrary=lucide&font=inter&radius=default&menuAccent=subtle&menuColor=default&preset=b43eCCOdE
 
 The preset was integrated from the official registry without running the CLI on
-the host. Run checks inside a container with `sh ferrix check-types` and
-`sh ferrix build`.
+the host. Run checks inside a container with `sh syscraft check-types` and
+`sh syscraft build`.

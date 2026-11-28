@@ -1,4 +1,4 @@
-import type { WebsiteRuntime } from '@ferrix/api-contract';
+import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -353,8 +353,8 @@ export function CreateGithubWebsite({
 							</label>
 							<p className="text-sm text-muted-foreground mt-4">
 								Persistent files are stored under
-								/srv/ferrix/github-&lt;website-id&gt;. HTTP uses your hosting proxy;
-								HTTPS follows its configuration.
+								/var/lib/syscraft/github-&lt;website-id&gt;. HTTP uses your hosting
+								proxy; HTTPS follows its configuration.
 							</p>
 						</Card>
 						{[app.error, hosts.error, repositories.error, create.error]

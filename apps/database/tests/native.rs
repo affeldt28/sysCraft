@@ -1,4 +1,4 @@
-use ferrix_database::{
+use syscraft_database::{
     DatabaseError,
     client::{Client, Target},
     credentials::Password,
@@ -8,13 +8,13 @@ use ferrix_database::{
 #[tokio::test]
 #[ignore = "run through ops/testing/database-native.ts against its disposable TLS fixtures"]
 async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
-    assert_eq!(std::env::var("FERRIX_NATIVE_DATABASE_TEST").unwrap(), "1");
+    assert_eq!(std::env::var("SYSCRAFT_NATIVE_DATABASE_TEST").unwrap(), "1");
     let directory =
-        std::path::PathBuf::from(std::env::var("FERRIX_NATIVE_DATABASE_DIRECTORY").unwrap());
+        std::path::PathBuf::from(std::env::var("SYSCRAFT_NATIVE_DATABASE_DIRECTORY").unwrap());
     assert!(
         directory
             .to_string_lossy()
-            .starts_with("/tmp/ferrix-native-db-")
+            .starts_with("/tmp/syscraft-native-db-")
     );
     let password = Password::new(
         std::fs::read_to_string(directory.join("monitor-password"))
@@ -24,14 +24,14 @@ async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
     )
     .unwrap();
     for (engine, key) in [
-        (Engine::Mariadb, "FERRIX_NATIVE_MARIADB_PORT"),
-        (Engine::Postgres, "FERRIX_NATIVE_POSTGRES_PORT"),
+        (Engine::Mariadb, "SYSCRAFT_NATIVE_MARIADB_PORT"),
+        (Engine::Postgres, "SYSCRAFT_NATIVE_POSTGRES_PORT"),
     ] {
         let port = std::env::var(key).unwrap().parse::<u16>().unwrap();
         assert!(port > 1024);
         let target =
             Target::verified_tls("localhost".into(), port, directory.join("ca.crt")).unwrap();
-        let mut client = Client::connect(engine, &target, "ferrix_monitor_probe", &password)
+        let mut client = Client::connect(engine, &target, "syscraft_monitor_probe", &password)
             .await
             .unwrap();
         let health = client.health().await.unwrap();
@@ -82,9 +82,9 @@ async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
             engine,
             &target,
             &bootstrap,
-            "ferrix_provision_lifecycle",
+            "syscraft_provision_lifecycle",
             &provision_password,
-            "ferrix_monitor_lifecycle",
+            "syscraft_monitor_lifecycle",
             &monitor_password,
         )
         .await
@@ -92,7 +92,7 @@ async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
         let mut probe = Client::connect(
             engine,
             &target,
-            "ferrix_monitor_lifecycle",
+            "syscraft_monitor_lifecycle",
             &monitor_password,
         )
         .await
@@ -106,7 +106,7 @@ async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
         let mut provision = Client::connect(
             engine,
             &target,
-            "ferrix_provision_lifecycle",
+            "syscraft_provision_lifecycle",
             &provision_password,
         )
         .await
@@ -130,14 +130,14 @@ async fn native_protocol_authentication_and_verified_tls_for_both_engines() {
         .await;
         let wrong_password = Password::generate().unwrap();
         assert!(matches!(
-            Client::connect(engine, &target, "ferrix_monitor_probe", &wrong_password).await,
+            Client::connect(engine, &target, "syscraft_monitor_probe", &wrong_password).await,
             Err(DatabaseError::Authentication)
         ));
         let untrusted =
             Target::verified_tls("localhost".into(), port, directory.join("untrusted-ca.crt"))
                 .unwrap();
         assert!(matches!(
-            Client::connect(engine, &untrusted, "ferrix_monitor_probe", &password).await,
+            Client::connect(engine, &untrusted, "syscraft_monitor_probe", &password).await,
             Err(DatabaseError::Tls)
         ));
     }
@@ -201,7 +201,7 @@ async fn exercise_provisioning(
     admin: &Password,
     directory: &std::path::Path,
 ) {
-    use ferrix_database::{
+    use syscraft_database::{
         models::{PermissionPreset, Permissions},
         validation::Identifier,
     };
@@ -272,7 +272,7 @@ async fn exercise_provisioning(
             .unwrap();
     } else {
         let mut session =
-            Client::connect_database(engine, target, "ferrix_provision_lifecycle", admin, &db)
+            Client::connect_database(engine, target, "syscraft_provision_lifecycle", admin, &db)
                 .await
                 .unwrap();
         session
@@ -285,9 +285,9 @@ async fn exercise_provisioning(
             .unwrap();
     }
     let key = if engine == Engine::Mariadb {
-        "FERRIX_NATIVE_MARIADB_PORT"
+        "SYSCRAFT_NATIVE_MARIADB_PORT"
     } else {
-        "FERRIX_NATIVE_POSTGRES_PORT"
+        "SYSCRAFT_NATIVE_POSTGRES_PORT"
     };
     let port = std::env::var(key).unwrap().parse().unwrap();
     let ca = directory.join("ca.crt");
@@ -408,7 +408,7 @@ async fn exercise_provisioning(
         );
     } else {
         let mut session =
-            Client::connect_database(engine, target, "ferrix_provision_lifecycle", admin, &db)
+            Client::connect_database(engine, target, "syscraft_provision_lifecycle", admin, &db)
                 .await
                 .unwrap();
         assert!(

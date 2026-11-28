@@ -24,30 +24,30 @@ function createDevelopmentDatabase(path: string) {
 type Database = ReturnType<typeof createDatabase> | ReturnType<typeof createDevelopmentDatabase>;
 // Vite reloads server modules. Keep one PGlite instance/connection per process and data directory.
 const state = globalThis as typeof globalThis & {
-	__ferrixDatabase?: { key: string; value: Database };
+	__sysCraftDatabase?: { key: string; value: Database };
 };
 export function managedDevelopment(env: Record<string, string | undefined> = process.env) {
 	return (
 		env.NODE_ENV !== 'production' &&
-		env.FERRIX_DEV_MANAGED === '1' &&
-		Boolean(env.FERRIX_DEV_DATABASE)
+		env.SYSCRAFT_DEV_MANAGED === '1' &&
+		Boolean(env.SYSCRAFT_DEV_DATABASE)
 	);
 }
 export function database() {
-	if (process.env.NODE_ENV === 'production' && process.env.FERRIX_DEV_MANAGED === '1')
+	if (process.env.NODE_ENV === 'production' && process.env.SYSCRAFT_DEV_MANAGED === '1')
 		throw new Error('Managed PGlite development cannot run in production');
 	const dev = managedDevelopment();
 	const key = dev
-		? `pglite:${process.env.FERRIX_DEV_DATABASE}`
+		? `pglite:${process.env.SYSCRAFT_DEV_DATABASE}`
 		: `postgres:${process.env.DATABASE_URL}`;
-	if (state.__ferrixDatabase?.key === key) return state.__ferrixDatabase.value;
-	if (state.__ferrixDatabase)
+	if (state.__sysCraftDatabase?.key === key) return state.__sysCraftDatabase.value;
+	if (state.__sysCraftDatabase)
 		throw new Error('Restart the server after changing database configuration');
 	if (!dev && !process.env.DATABASE_URL) throw new Error('DATABASE_URL is required in live mode');
 	const value = dev
-		? createDevelopmentDatabase(process.env.FERRIX_DEV_DATABASE!)
+		? createDevelopmentDatabase(process.env.SYSCRAFT_DEV_DATABASE!)
 		: createDatabase(process.env.DATABASE_URL!);
-	state.__ferrixDatabase = { key, value };
+	state.__sysCraftDatabase = { key, value };
 	return value;
 }
 export async function initializeDatabase() {
@@ -69,8 +69,8 @@ export async function initializeDatabase() {
 }
 
 export async function closeDatabase() {
-	const entry = state.__ferrixDatabase;
-	delete state.__ferrixDatabase;
+	const entry = state.__sysCraftDatabase;
+	delete state.__sysCraftDatabase;
 	if (!entry) return;
 	if (entry.value.kind === 'pglite') await entry.value.client.close();
 	else await entry.value.pool.end();

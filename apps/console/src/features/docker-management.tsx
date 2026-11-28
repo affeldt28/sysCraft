@@ -1,4 +1,4 @@
-import { containerConfigSchema, type DockerAction } from '@ferrix/api-contract';
+import { containerConfigSchema, type DockerAction } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
@@ -194,9 +194,9 @@ export function LifecycleControls({
 			(r) =>
 				r.kind === 'container' &&
 				r.dockerId === dockerId &&
-				labels['io.ferrix.managed'] === 'true' &&
-				labels['io.ferrix.resource-id'] === r.id &&
-				labels['io.ferrix.project-id'] === r.projectId,
+				labels['io.syscraft.managed'] === 'true' &&
+				labels['io.syscraft.resource-id'] === r.id &&
+				labels['io.syscraft.project-id'] === r.projectId,
 		);
 	const mutation = useDockerAction(serverId, owned?.id);
 	const [confirm, setConfirm] = useState<DockerAction | null>(null);
@@ -646,7 +646,7 @@ export function DeployContainer() {
 								'Labels',
 								labels,
 								setLabels,
-								'key=value (io.ferrix.* is reserved)',
+								'key=value (io.syscraft.* is reserved)',
 								true,
 							)}
 						</>
@@ -798,9 +798,9 @@ export function ManagedContainerList() {
 						o.serverId === host.server.id &&
 						o.dockerId === c.id &&
 						o.kind === 'container' &&
-						o.id === c.labels['io.ferrix.resource-id'] &&
-						o.projectId === c.labels['io.ferrix.project-id'] &&
-						c.labels['io.ferrix.managed'] === 'true',
+						o.id === c.labels['io.syscraft.resource-id'] &&
+						o.projectId === c.labels['io.syscraft.project-id'] &&
+						c.labels['io.syscraft.managed'] === 'true',
 				);
 				return {
 					...c,
@@ -1028,9 +1028,9 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					r.dockerId === item.id &&
 					r.kind === item.kind &&
 					(item.kind === 'image' ||
-						(item.labels['io.ferrix.managed'] === 'true' &&
-							item.labels['io.ferrix.resource-id'] === r.id &&
-							item.labels['io.ferrix.project-id'] === r.projectId)),
+						(item.labels['io.syscraft.managed'] === 'true' &&
+							item.labels['io.syscraft.resource-id'] === r.id &&
+							item.labels['io.syscraft.project-id'] === r.projectId)),
 			);
 			return {
 				...item,

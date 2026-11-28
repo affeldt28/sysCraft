@@ -95,7 +95,7 @@ export async function managedWebsiteDatabase(
 			id: databaseId,
 			instanceId,
 			engine: 'mariadb',
-			name: `ferrix_wp_${id}`,
+			name: `syscraft_wp_${id}`,
 			encoding: 'utf8mb4',
 			collation: 'utf8mb4_unicode_ci',
 			observedState: 'provisioning',
@@ -164,7 +164,7 @@ export async function finishWebsiteDatabase(tx: Transaction, siteId: string, suc
 		.set({ status: succeeded ? 'active' : 'failed', updatedAt: new Date() })
 		.where(eq(databaseUsers.id, componentId(siteId, 'database-user')));
 	if (succeeded) {
-		const { databasePermissionPreset } = await import('@ferrix/api-contract');
+		const { databasePermissionPreset } = await import('@syscraft/api-contract');
 		const policy = databasePermissionPreset('mariadb', 'application_owner');
 		await tx
 			.insert(databaseGrants)

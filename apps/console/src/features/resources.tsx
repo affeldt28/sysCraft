@@ -138,7 +138,7 @@ function useResourceFields(kind: Kind) {
 			{
 				name: 'network',
 				label: 'Network',
-				options: ['ferrix-web', 'ferrix-internal', 'bridge'],
+				options: ['syscraft-web', 'syscraft-internal', 'bridge'],
 			},
 			{
 				name: 'cpuLimit',
@@ -502,7 +502,7 @@ function defaults(kind: Kind, serverId: string): Record<string, string> {
 			environment: 'APP_ENV=production',
 			ports: '8080:80',
 			volumes: '',
-			network: 'ferrix-web',
+			network: 'syscraft-web',
 		};
 	if (kind === 'servers')
 		return { ...common, address: '', labels: '', connection: 'Local agent' };
@@ -1505,7 +1505,7 @@ function ServicesView({ resource }: { resource: Resource }) {
 						key: 'name',
 						label: 'Service',
 						value: (r) => r.name,
-						render: (r) => (r.name === 'Ferrix agent' ? 'SysCraft agent' : r.name),
+						render: (r) => (r.name === 'SysCraft agent' ? 'SysCraft agent' : r.name),
 					},
 					{
 						key: 'status',

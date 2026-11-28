@@ -5,6 +5,7 @@
 .env
 .env.*
 !.env.example
+.syscraft
 .ferrix
 node_modules
 **/node_modules

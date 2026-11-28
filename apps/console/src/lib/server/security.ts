@@ -1,5 +1,8 @@
 import '@tanstack/react-start/server-only';
-import { managedSecurityObservationSchema, securityObservationSchema } from '@ferrix/api-contract';
+import {
+	managedSecurityObservationSchema,
+	securityObservationSchema,
+} from '@syscraft/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { agentQuery } from './agent';
 import { database } from './db';

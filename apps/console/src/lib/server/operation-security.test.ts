@@ -1,4 +1,4 @@
-import { containerConfigSchema, operationInputSchema } from '@ferrix/api-contract';
+import { containerConfigSchema, operationInputSchema } from '@syscraft/api-contract';
 import { expect, it } from 'vitest';
 import { capability, fingerprint, seal, unseal } from './operation-security';
 

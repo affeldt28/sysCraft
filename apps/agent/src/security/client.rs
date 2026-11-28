@@ -78,8 +78,8 @@ async fn decisions(url: Url, key: &str) -> Result<Vec<Decision>, Health> {
     parse(&bytes)
 }
 pub async fn observe_environment() -> (Health, Vec<Decision>) {
-    let url = std::env::var("FERRIX_CROWDSEC_LAPI_URL").ok();
-    let key = std::env::var("FERRIX_CROWDSEC_BOUNCER_KEY")
+    let url = std::env::var("SYSCRAFT_CROWDSEC_LAPI_URL").ok();
+    let key = std::env::var("SYSCRAFT_CROWDSEC_BOUNCER_KEY")
         .ok()
         .map(zeroize::Zeroizing::new);
     match (url, key) {

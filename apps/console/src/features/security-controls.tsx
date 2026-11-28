@@ -1,4 +1,4 @@
-import type { SecurityCommand } from '@ferrix/api-contract';
+import type { SecurityCommand } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { Card, DataTable, FieldsForm } from '@/components/shared/ui';

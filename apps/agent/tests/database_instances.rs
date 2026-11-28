@@ -1,9 +1,9 @@
 //! Runs only inside the disposable nested Docker engine from ops/testing/database-instances.sh.
-use ferrix_agent::{
+use syscraft_agent::{
     databases::{InstanceSpec, execute},
     operations::{Action, Operation, Store},
 };
-use ferrix_database::{
+use syscraft_database::{
     credentials::Password,
     models::{Engine, InstanceConfiguration},
 };
@@ -11,7 +11,7 @@ use ferrix_database::{
 #[ignore = "requires the disposable nested-engine runner"]
 async fn managed_instances_survive_restart_and_retain_storage() {
     assert_eq!(
-        std::env::var("FERRIX_DATABASE_INSTANCE_TEST").unwrap(),
+        std::env::var("SYSCRAFT_DATABASE_INSTANCE_TEST").unwrap(),
         "disposable-nested-engine"
     );
     assert_eq!(std::env::consts::OS, "linux");
@@ -21,10 +21,10 @@ async fn managed_instances_survive_restart_and_retain_storage() {
         info.labels
             .unwrap_or_default()
             .iter()
-            .any(|v| v == "io.ferrix.integration=true")
+            .any(|v| v == "io.syscraft.integration=true")
     );
     let directory = std::path::PathBuf::from(format!(
-        "/tmp/ferrix-instance-test-{}",
+        "/tmp/syscraft-instance-test-{}",
         uuid::Uuid::new_v4()
     ));
     let store = Store::open(
@@ -73,7 +73,10 @@ async fn managed_instances_survive_restart_and_retain_storage() {
                 .lock()
                 .await
                 .resources
-                .get(&ferrix_agent::hosting::component(&id, "database-instance"))
+                .get(&syscraft_agent::hosting::component(
+                    &id,
+                    "database-instance",
+                ))
                 .unwrap()
                 .clone()
         };
@@ -95,7 +98,7 @@ async fn managed_instances_survive_restart_and_retain_storage() {
                 .lock()
                 .await
                 .resources
-                .get(&ferrix_agent::hosting::component(&id, "database-storage"))
+                .get(&syscraft_agent::hosting::component(&id, "database-storage"))
                 .unwrap()
                 .docker_id
                 .clone()
@@ -120,14 +123,14 @@ async fn managed_instances_survive_restart_and_retain_storage() {
 #[tokio::test]
 #[ignore = "requires the disposable nested-engine runner"]
 async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
-    use ferrix_agent::{
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    use syscraft_agent::{
         database_websites::ManagedWebsiteDatabase,
         hosting::{self, WebsiteSpec},
     };
-    use serde_json::json;
-    use std::collections::BTreeMap;
     assert_eq!(
-        std::env::var("FERRIX_DATABASE_INSTANCE_TEST").unwrap(),
+        std::env::var("SYSCRAFT_DATABASE_INSTANCE_TEST").unwrap(),
         "disposable-nested-engine"
     );
     assert_eq!(std::env::consts::OS, "linux");
@@ -140,10 +143,10 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
             .labels
             .unwrap_or_default()
             .iter()
-            .any(|v| v == "io.ferrix.integration=true")
+            .any(|v| v == "io.syscraft.integration=true")
     );
     let directory = std::path::PathBuf::from(format!(
-        "/tmp/ferrix-instance-test-{}",
+        "/tmp/syscraft-instance-test-{}",
         uuid::Uuid::new_v4()
     ));
     let store = Store::open(

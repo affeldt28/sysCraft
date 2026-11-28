@@ -25,10 +25,10 @@ vi.mock('./agent', () => ({
 							id: 'c'.repeat(64),
 							time: new Date().toISOString(),
 							tags: [
-								`ferrix-repository:${body.resource_id}`,
-								`ferrix-resource:${request.source.server_id}`,
-								`ferrix-policy:${request.policy_id}`,
-								`ferrix-run:${request.run_id}`,
+								`syscraft-repository:${body.resource_id}`,
+								`syscraft-resource:${request.source.server_id}`,
+								`syscraft-policy:${request.policy_id}`,
+								`syscraft-run:${request.run_id}`,
 							],
 							paths: ['/payload'],
 						},
@@ -87,22 +87,22 @@ import {
 import { tick } from './operations';
 
 it('authorizes repository operations, protects credentials, deduplicates admission and records checked health', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-backup-control-')),
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-backup-control-')),
 		previous = { ...process.env };
 	const globals = globalThis as typeof globalThis & {
-		__ferrixWorker?: ReturnType<typeof setInterval>;
-		__ferrixWorkerBusy?: boolean;
+		__sysCraftWorker?: ReturnType<typeof setInterval>;
+		__sysCraftWorkerBusy?: boolean;
 	};
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'a'.repeat(64);
-	process.env.FERRIX_DATABASE_ENCRYPTION_KEY = 'b'.repeat(64);
-	process.env.FERRIX_AGENT_ID = 'backup-test-agent';
-	delete process.env.FERRIX_AGENTS;
-	globals.__ferrixWorker = setInterval(() => {
+	process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY = 'b'.repeat(64);
+	process.env.SYSCRAFT_AGENT_ID = 'backup-test-agent';
+	delete process.env.SYSCRAFT_AGENTS;
+	globals.__sysCraftWorker = setInterval(() => {
 		/* Tests dispatch the durable worker explicitly. */
 	}, 1000000);
-	globals.__ferrixWorker.unref();
+	globals.__sysCraftWorker.unref();
 	try {
 		await initializeDatabase();
 		const db = database().db;
@@ -207,9 +207,9 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		expect(audit.some((e) => e.action === 'backup_repository.recovery_export')).toBe(true);
 		expect(JSON.stringify(audit)).not.toContain(recovery.password);
 	} finally {
-		if (globals.__ferrixWorker) clearInterval(globals.__ferrixWorker);
-		delete globals.__ferrixWorker;
-		globals.__ferrixWorkerBusy = false;
+		if (globals.__sysCraftWorker) clearInterval(globals.__sysCraftWorker);
+		delete globals.__sysCraftWorker;
+		globals.__sysCraftWorkerBusy = false;
 		await closeDatabase();
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });

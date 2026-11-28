@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
-test.skip(process.env.FERRIX_TEST_BROWSER_HOSTING === '1', 'Uses the Docker API simulator');
+test.skip(process.env.SYSCRAFT_TEST_BROWSER_HOSTING === '1', 'Uses the Docker API simulator');
 
 test('protects external resources and deploys managed containers through persistent operations', async ({
 	page,
@@ -101,8 +101,8 @@ test('protects external resources and deploys managed containers through persist
 	});
 	await page.goto('/containers/volumes');
 	await expect(page.getByRole('button', { name: 'e2e-data', exact: true })).toBeVisible();
-	if (process.env.FERRIX_TEST_AGENT_PID_FILE) {
-		const pid = Number(await readFile(process.env.FERRIX_TEST_AGENT_PID_FILE, 'utf8'));
+	if (process.env.SYSCRAFT_TEST_AGENT_PID_FILE) {
+		const pid = Number(await readFile(process.env.SYSCRAFT_TEST_AGENT_PID_FILE, 'utf8'));
 		process.kill(pid, 'SIGTERM');
 		await page.goto('/servers');
 		await page.reload();
@@ -113,12 +113,12 @@ test('protects external resources and deploys managed containers through persist
 	await page.goto('/settings');
 	await page
 		.getByRole('textbox', { name: 'Application name', exact: true })
-		.fill('Ferrix Integration');
+		.fill('SysCraft Integration');
 	await page.getByRole('button', { name: 'Save changes', exact: true }).click();
 	await expect(page.getByText('Settings saved.', { exact: true })).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('textbox', { name: 'Application name', exact: true })).toHaveValue(
-		'Ferrix Integration',
+		'SysCraft Integration',
 	);
 	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
 	await expect(page).toHaveURL(/\/login$/);

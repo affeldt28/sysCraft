@@ -6,8 +6,8 @@ use crate::{
     operations::Store,
 };
 use bollard::query_parameters::KillContainerOptions;
-const LOG: &str = "/var/log/ferrix/access.json";
-const PREVIOUS: &str = "/var/log/ferrix/access.previous.json";
+const LOG: &str = "/var/log/syscraft/access.json";
+const PREVIOUS: &str = "/var/log/syscraft/access.previous.json";
 const THRESHOLD: u64 = 64 * 1024 * 1024;
 
 pub async fn rotate(store: &Store, server: &str) -> Result<(), ApiError> {
@@ -22,7 +22,7 @@ pub async fn rotate(store: &Store, server: &str) -> Result<(), ApiError> {
     };
     if !arguments
         .iter()
-        .any(|arg| arg == "--accesslog.filepath=/var/log/ferrix/access.json")
+        .any(|arg| arg == "--accesslog.filepath=/var/log/syscraft/access.json")
     {
         return Err(ApiError::Conflict);
     }

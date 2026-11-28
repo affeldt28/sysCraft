@@ -17,7 +17,7 @@ read-only. Demo mode continues to use simulated actions.
   images cannot be adopted by pulling their tag. An image resolving to a pre-existing
   content identity also remains external. Registry images cannot be relabeled without
   changing their identity; immutable Docker image identity plus the durable provenance
-  record supplies the image ownership check instead of Ferrix labels.
+  record supplies the image ownership check instead of SysCraft labels.
 - Volumes: inspect metadata, create local volumes and confirm deletion of unused managed
   volumes. No filesystem browsing or host mounts.
 - Networks: inspect driver/subnets/containers, create bridges using Docker IPAM, delete
@@ -25,7 +25,7 @@ read-only. Demo mode continues to use simulated actions.
   Default networks and networks containing external containers cannot be modified.
 - Container details: overview, metrics, live logs, configuration, networks, volumes,
   redacted environment and activity. Running and health status are separate. Immutable
-  configuration requires recreation; Ferrix does not silently recreate containers.
+  configuration requires recreation; SysCraft does not silently recreate containers.
 - Activity panels show actor, server, resource, timestamps, status, progress, errors and
   links to created containers. Progress indicates workflow stages, not download-byte percentages.
 
@@ -82,14 +82,14 @@ After an abrupt agent exit, Running receipts become Interrupted. Reconciliation 
 actual Docker state and checks ownership before confirming a completed postcondition.
 A restart whose completion cannot be proven is never repeated automatically. The UI's
 “Recheck actual state” action resubmits the same identity to this reconciliation path.
-Uncertain or partial results preserve resources and require manual intervention. Ferrix
+Uncertain or partial results preserve resources and require manual intervention. SysCraft
 performs no automatic destructive rollback, adoption, prune or orphan cleanup. A partial
 creation that never reached a persisted ownership record remains protected and requires
 operator inspection outside the panel. Failed, unambiguous creations release their
 control-plane name reservation.
 
-Keep `FERRIX_AGENT_STATE` on persistent storage, separately for each agent. Production
-setup writes `/var/lib/ferrix/agent/operations.json` by default. Give the agent account
+Keep `SYSCRAFT_AGENT_STATE` on persistent storage, separately for each agent. Production
+setup writes `/var/lib/syscraft/agent/operations.json` by default. Give the agent account
 ownership of its private parent directory. Back up the journal alongside the control-plane
 DB. Losing it intentionally disables management of resources that can no longer be proven
 owned. Never point two agents at the same journal. Restart safely removes only a verified
@@ -101,7 +101,7 @@ The console never opens a Docker socket. Only the Rust agent does. Both administ
 session checks and agent capabilities are required for mutations. The server-function boundary
 requires the configured control-plane Origin and rejects cross-site POST calls before
 mutation handling. Browser checks never supply authorization on their own. Containers/volumes/
-networks require all three Ferrix labels, a durable provenance record, matching project and
+networks require all three SysCraft labels, a durable provenance record, matching project and
 server identity, and the actual inspected Docker identity. Labels alone cannot adopt a resource.
 
 Container creation drops additional capabilities and enables no-new-privileges. Privileged
@@ -113,13 +113,13 @@ all host interfaces; configure the host firewall accordingly.
 Environment values are redacted by the agent, excluded from audits and cleared from queued
 payloads after completion. Docker environment variables remain visible to host/Docker
 administrators and are not a secret store. Logs can themselves contain application secrets;
-they are streamed on demand, never persisted by Ferrix. The browser buffers at most 1,000
+they are streamed on demand, never persisted by SysCraft. The browser buffers at most 1,000
 entries/64 KiB. Agent channels are bounded, with 16 agent streams and four streams per
 administrator per console process. Streams expire after five minutes, reconnect and recheck
 sessions every 30 seconds. Pausing/unmounting cancels the upstream request.
 
 Registry credentials live only in agent environment secrets. For credential reference
-`private_registry`, configure `FERRIX_REGISTRY_PRIVATE_REGISTRY` as a private JSON
+`private_registry`, configure `SYSCRAFT_REGISTRY_PRIVATE_REGISTRY` as a private JSON
 `DockerCredentials` object (username, password, serveraddress). Only its reference enters
 the operation. Its configured `serveraddress` must match the requested image registry;
 credentials cannot be forwarded to a different registry. Pull private images from Images first, then deploy using the local image.
@@ -128,14 +128,14 @@ Never commit these values or enable HTTP body logging at a gateway.
 ## Development and verification
 
 `bun run dev` still starts the console, private Rust agent and persistent PGlite. Set
-`FERRIX_DOCKER_SOCKET` to a development Docker Engine Unix socket. On Docker Desktop this
+`SYSCRAFT_DOCKER_SOCKET` to a development Docker Engine Unix socket. On Docker Desktop this
 may be `$HOME/.docker/run/docker.sock`; the operator must explicitly configure it. The
 console needs no Docker group membership. Do not aim development mutations at production.
 
 The standard build, lint, type and test commands remain unchanged. Additional verification:
 
 ```sh
-cargo build -p ferrix-agent --locked
+cargo build -p syscraft-agent --locked
 cd apps/console
 bun other/test-docker-operations.ts
 ```
@@ -150,7 +150,7 @@ stop, confirmed deletion, redaction, live logs and disconnection.
 
 CI also runs `bash ops/testing/docker-integration.sh` on its disposable runner. This creates
 one dedicated privileged Docker-in-Docker container, a private Unix socket and an empty
-nested daemon labeled `io.ferrix.integration=true`. The real-Engine test refuses an unmarked
+nested daemon labeled `io.syscraft.integration=true`. The real-Engine test refuses an unmarked
 or non-empty daemon. Cleanup removes only that test container and its temporary directory;
 it never prunes or mutates existing host containers. This job exercises actual pulls,
 container/volume/network lifecycle, mounted-volume protection, limits, redaction and

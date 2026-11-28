@@ -1,5 +1,5 @@
 {
-	"name": "@ferrix/api-contract",
+	"name": "@syscraft/api-contract",
 	"private": true,
 	"type": "module",
 	"exports": {

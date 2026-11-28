@@ -3,7 +3,7 @@ import { request } from 'node:http';
 const options =
 	process.argv[2] === 'agent'
 		? {
-				socketPath: process.env.FERRIX_AGENT_SOCKET ?? '/run/ferrix/agent.sock',
+				socketPath: process.env.SYSCRAFT_AGENT_SOCKET ?? '/run/syscraft/agent.sock',
 				path: '/ready',
 			}
 		: { hostname: '127.0.0.1', port: 3000, path: '/ready' };

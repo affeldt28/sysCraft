@@ -11,8 +11,8 @@ const protectedNames = new Set([
 	'postgres',
 	'template0',
 	'template1',
-	'ferrix',
-	'ferrix_hosting',
+	'syscraft',
+	'syscraft_hosting',
 ]);
 export const databaseIdentifierSchema = (engine: DatabaseEngine) =>
 	z
@@ -23,11 +23,11 @@ export const databaseIdentifierSchema = (engine: DatabaseEngine) =>
 			(name) =>
 				!protectedNames.has(name) &&
 				!name.startsWith('pg_') &&
-				!name.startsWith('ferrix_control') &&
-				!name.startsWith('ferrix_cluster_') &&
-				!name.startsWith('ferrix_provision_') &&
-				!name.startsWith('ferrix_monitor_'),
-			'System and Ferrix control-plane names are protected',
+				!name.startsWith('syscraft_control') &&
+				!name.startsWith('syscraft_cluster_') &&
+				!name.startsWith('syscraft_provision_') &&
+				!name.startsWith('syscraft_monitor_'),
+			'System and SysCraft control-plane names are protected',
 		);
 const instanceBase = z.object({
 	idempotencyKey: z.uuid(),

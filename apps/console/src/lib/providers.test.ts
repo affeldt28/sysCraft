@@ -15,7 +15,7 @@ it('selects explicit providers and never substitutes demo data for a failure', a
 	expect(containerProvider('live', 'srv-1')).toBeInstanceOf(AgentContainerProvider);
 	expect(() => containerProvider('demo', 'srv-1')).toThrow();
 	expect(
-		(await mock.list()).every((container) => container.labels['ferrix.demo'] === 'true'),
+		(await mock.list()).every((container) => container.labels['syscraft.demo'] === 'true'),
 	).toBe(true);
 	expect(() =>
 		unwrap({ data: null, error: { code: 'agent_unavailable', requestId: 'request-test' } }),

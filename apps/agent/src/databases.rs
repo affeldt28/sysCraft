@@ -7,14 +7,14 @@ use crate::{
     operations::*,
 };
 use bollard::{Docker, query_parameters::*};
-use ferrix_database::{
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use syscraft_database::{
     client::{Client, Target},
     credentials::Password,
     models::{Engine, InstanceConfiguration},
 };
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -117,13 +117,13 @@ pub struct InstanceRecord {
     #[serde(default)]
     pub owners: BTreeMap<String, String>,
     #[serde(default)]
-    pub grants: BTreeMap<String, ferrix_database::models::Permissions>,
+    pub grants: BTreeMap<String, syscraft_database::models::Permissions>,
     #[serde(default)]
     pub associations: BTreeMap<String, String>,
 }
 pub fn service_user(id: &str, monitor: bool) -> String {
     format!(
-        "ferrix_{}_{}",
+        "syscraft_{}_{}",
         if monitor { "monitor" } else { "provision" },
         id.replace('-', "")
     )
@@ -233,7 +233,7 @@ async fn upload_bootstrap(docker: &Docker, id: &str, password: &str) -> Result<(
     archive
         .append_data(
             &mut header,
-            "ferrix-bootstrap-password",
+            "syscraft-bootstrap-password",
             password.as_bytes(),
         )
         .map_err(|_| ApiError::Internal)?;
@@ -319,7 +319,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &InstanceSpec) -> Resu
                     Engine::Postgres => "POSTGRES_PASSWORD_FILE",
                 }
                 .into(),
-                "/run/ferrix-bootstrap-password".into(),
+                "/run/syscraft-bootstrap-password".into(),
             )]),
             vec![Mount {
                 resource_id: volume.resource_id,
@@ -412,8 +412,8 @@ pub async fn execute(store: &Store, op: &Operation, spec: &InstanceSpec) -> Resu
                 {
                     Ok(()) => break,
                     Err(
-                        ferrix_database::DatabaseError::Unavailable
-                        | ferrix_database::DatabaseError::Authentication,
+                        syscraft_database::DatabaseError::Unavailable
+                        | syscraft_database::DatabaseError::Authentication,
                     ) if tokio::time::Instant::now() < deadline => {
                         tokio::time::sleep(std::time::Duration::from_secs(2)).await
                     }
@@ -659,7 +659,7 @@ pub struct CatalogProbe {
     pub database_id: Option<String>,
 }
 pub async fn catalog(store: &Store, input: CatalogProbe) -> Result<Value, ApiError> {
-    use ferrix_database::validation::Identifier;
+    use syscraft_database::validation::Identifier;
     if input.server_identity != store.identity || uuid::Uuid::parse_str(&input.resource_id).is_err()
     {
         return Err(ApiError::Forbidden);
@@ -714,7 +714,7 @@ pub async fn catalog(store: &Store, input: CatalogProbe) -> Result<Value, ApiErr
                 && let (
                     Some(db),
                     Some(identity),
-                    ferrix_database::models::Permissions::Mariadb { privileges },
+                    syscraft_database::models::Permissions::Mariadb { privileges },
                 ) = (
                     current.databases.get(db_id),
                     current.users.get(user_id),

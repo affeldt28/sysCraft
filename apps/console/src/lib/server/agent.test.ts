@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentIdentitySchema, systemMetricsSchema } from '@ferrix/api-contract';
+import { agentIdentitySchema, systemMetricsSchema } from '@syscraft/api-contract';
 import { expect, it } from 'vitest';
 import { agentQuery, requestAgent } from './agent';
 import { enrollments, validateRegistration } from './enrollment';
@@ -23,7 +23,7 @@ it('only accepts enrolled endpoint references and secure transports', () => {
 	).toBe('local');
 	expect(() =>
 		enrollments({
-			FERRIX_AGENTS: JSON.stringify({
+			SYSCRAFT_AGENTS: JSON.stringify({
 				remote: {
 					transport: 'mtls',
 					identity: 'r',
@@ -38,25 +38,25 @@ it('only accepts enrolled endpoint references and secure transports', () => {
 	).toThrow();
 	expect(() =>
 		enrollments({
-			FERRIX_AGENTS: JSON.stringify({
+			SYSCRAFT_AGENTS: JSON.stringify({
 				local: { transport: 'unix', identity: 'r', tokenEnv: 'TOKEN', socket: 'relative' },
 			}),
 		}),
 	).toThrow();
 });
 it('authenticates over a Unix socket, verifies identity and rejects malformed responses', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-agent-test-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-agent-test-'));
 	const socket = join(directory, 'agent.sock');
 	const env = {
-		FERRIX_AGENT_SOCKET: socket,
-		FERRIX_AGENT_TOKEN: 'a'.repeat(64),
-		FERRIX_AGENT_ID: 'test-agent',
+		SYSCRAFT_AGENT_SOCKET: socket,
+		SYSCRAFT_AGENT_TOKEN: 'a'.repeat(64),
+		SYSCRAFT_AGENT_ID: 'test-agent',
 	};
 	let identity = 'test-agent';
 	let responseStatus = 200;
 	let stalled = false;
 	const server = createServer((request, response) => {
-		expect(request.headers.authorization).toBe(`Bearer ${env.FERRIX_AGENT_TOKEN}`);
+		expect(request.headers.authorization).toBe(`Bearer ${env.SYSCRAFT_AGENT_TOKEN}`);
 		expect(request.headers['x-request-id']).toBe('test-request');
 		if (stalled) return;
 		response.setHeader('content-type', 'application/json');
@@ -69,7 +69,7 @@ it('authenticates over a Unix socket, verifies identity and rejects malformed re
 						? {
 								api_version: 'v1',
 								status: 'healthy',
-								service: 'ferrix-agent',
+								service: 'syscraft-agent',
 								version: '0.1.0',
 								identity,
 							}

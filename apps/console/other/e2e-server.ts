@@ -6,43 +6,43 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { mutationFixture } from './docker-mutation-fixture';
 
-const connection = process.env.FERRIX_TEST_DATABASE_URL;
+const connection = process.env.SYSCRAFT_TEST_DATABASE_URL;
 if (
 	!connection ||
 	!['127.0.0.1', 'localhost'].includes(new URL(connection).hostname) ||
-	!['/ferrix_e2e', '/ferrix_hosting_e2e'].includes(new URL(connection).pathname)
+	!['/syscraft_e2e', '/syscraft_hosting_e2e'].includes(new URL(connection).pathname)
 )
-	throw new Error('Use a dedicated loopback ferrix_e2e database in FERRIX_TEST_DATABASE_URL');
-const directory = await mkdtemp(join(tmpdir(), 'ferrix-e2e-'));
+	throw new Error('Use a dedicated loopback syscraft_e2e database in SYSCRAFT_TEST_DATABASE_URL');
+const directory = await mkdtemp(join(tmpdir(), 'syscraft-e2e-'));
 const root = resolve('../..');
 const env = {
 	...process.env,
 	NODE_ENV: 'development',
-	FERRIX_MODE: 'live',
-	FERRIX_DEV_MANAGED: '0',
-	FERRIX_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
-	FERRIX_AGENT_STATE: join(directory, 'state/operations.json'),
-	FERRIX_AGENTS: '',
+	SYSCRAFT_MODE: 'live',
+	SYSCRAFT_DEV_MANAGED: '0',
+	SYSCRAFT_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
+	SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
+	SYSCRAFT_AGENTS: '',
 	DATABASE_URL: connection,
 	BETTER_AUTH_URL: 'http://127.0.0.1:3011',
 	BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
-	FERRIX_DATABASE_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-	FERRIX_AGENT_TOKEN: randomBytes(32).toString('hex'),
-	FERRIX_AGENT_ID: 'e2e-agent',
-	FERRIX_AGENT_SOCKET: join(directory, 'agent.sock'),
-	FERRIX_DOCKER_SOCKET:
-		process.env.FERRIX_TEST_BROWSER_HOSTING === '1'
-			? process.env.FERRIX_TEST_DOCKER_SOCKET!
+	SYSCRAFT_DATABASE_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+	SYSCRAFT_AGENT_TOKEN: randomBytes(32).toString('hex'),
+	SYSCRAFT_AGENT_ID: 'e2e-agent',
+	SYSCRAFT_AGENT_SOCKET: join(directory, 'agent.sock'),
+	SYSCRAFT_DOCKER_SOCKET:
+		process.env.SYSCRAFT_TEST_BROWSER_HOSTING === '1'
+			? process.env.SYSCRAFT_TEST_DOCKER_SOCKET!
 			: join(directory, 'docker.sock'),
-	FERRIX_ADMIN_EMAIL: 'e2e@example.test',
-	FERRIX_ADMIN_NAME: 'E2E administrator',
+	SYSCRAFT_ADMIN_EMAIL: 'e2e@example.test',
+	SYSCRAFT_ADMIN_NAME: 'E2E administrator',
 };
-env.FERRIX_AGENTS = JSON.stringify({
+env.SYSCRAFT_AGENTS = JSON.stringify({
 	local: {
 		transport: 'unix',
-		socket: env.FERRIX_AGENT_SOCKET,
-		identity: env.FERRIX_AGENT_ID,
-		tokenEnv: 'FERRIX_AGENT_TOKEN',
+		socket: env.SYSCRAFT_AGENT_SOCKET,
+		identity: env.SYSCRAFT_AGENT_ID,
+		tokenEnv: 'SYSCRAFT_AGENT_TOKEN',
 	},
 });
 const run = (command: string, args: string[], input?: string) =>
@@ -62,37 +62,37 @@ await run('cargo', [
 	'--manifest-path',
 	`${root}/Cargo.toml`,
 	'-p',
-	'ferrix-agent',
+	'syscraft-agent',
 	'--locked',
 ]);
-const hosting = process.env.FERRIX_TEST_BROWSER_HOSTING === '1';
+const hosting = process.env.SYSCRAFT_TEST_BROWSER_HOSTING === '1';
 if (
 	hosting &&
-	(!env.FERRIX_DOCKER_SOCKET?.startsWith('/tmp/ferrix-docker-test.') ||
-		new URL(connection).pathname !== '/ferrix_hosting_e2e')
+	(!env.SYSCRAFT_DOCKER_SOCKET?.startsWith('/tmp/syscraft-docker-test.') ||
+		new URL(connection).pathname !== '/syscraft_hosting_e2e')
 )
 	throw Error('Hosting browser tests require their dedicated test database and Docker socket');
 const fixture = mutationFixture().server;
 if (!hosting)
 	await new Promise<void>((resolve, reject) => {
 		fixture.once('error', reject);
-		fixture.listen(env.FERRIX_DOCKER_SOCKET, resolve);
+		fixture.listen(env.SYSCRAFT_DOCKER_SOCKET, resolve);
 	});
 let agentBridge: ReturnType<typeof createServer> | undefined;
 let testAgentId: string | undefined;
-const agentName = `ferrix-e2e-agent-${crypto.randomUUID()}`;
+const agentName = `syscraft-e2e-agent-${crypto.randomUUID()}`;
 if (hosting) {
-	const image = process.env.FERRIX_TEST_AGENT_IMAGE,
-		engine = process.env.FERRIX_TEST_ENGINE_CONTAINER;
+	const image = process.env.SYSCRAFT_TEST_AGENT_IMAGE,
+		engine = process.env.SYSCRAFT_TEST_ENGINE_CONTAINER;
 	if (!image?.startsWith('sha256:') || !engine?.match(/^[a-f0-9]{64}$/))
 		throw Error('Disposable Linux test agent and engine required');
 	const values = {
-		FERRIX_AGENT_TOKEN: env.FERRIX_AGENT_TOKEN,
-		FERRIX_AGENT_ID: env.FERRIX_AGENT_ID,
-		FERRIX_AGENT_SOCKET: '/var/run/ferrix-e2e-agent/agent.sock',
-		FERRIX_AGENT_STATE: '/var/run/ferrix-e2e-agent/state/operations.json',
-		FERRIX_DOCKER_SOCKET: '/var/run/docker.sock',
-		FERRIX_HOSTING_HTTP_PORT: '8080',
+		SYSCRAFT_AGENT_TOKEN: env.SYSCRAFT_AGENT_TOKEN,
+		SYSCRAFT_AGENT_ID: env.SYSCRAFT_AGENT_ID,
+		SYSCRAFT_AGENT_SOCKET: '/run/syscraft-e2e-agent/agent.sock',
+		SYSCRAFT_AGENT_STATE: '/run/syscraft-e2e-agent/state/operations.json',
+		SYSCRAFT_DOCKER_SOCKET: '/var/run/docker.sock',
+		SYSCRAFT_HOSTING_HTTP_PORT: '8080',
 	};
 	await writeFile(
 		join(directory, 'agent.env'),
@@ -109,7 +109,7 @@ if (hosting) {
 	});
 	await new Promise<void>((resolve, reject) => {
 		agentBridge!.once('error', reject);
-		agentBridge!.listen(env.FERRIX_AGENT_SOCKET, resolve);
+		agentBridge!.listen(env.SYSCRAFT_AGENT_SOCKET, resolve);
 	});
 }
 if (hosting) {
@@ -119,14 +119,14 @@ if (hosting) {
 		'--name',
 		agentName,
 		'--label',
-		'io.ferrix.integration=true',
+		'io.syscraft.integration=true',
 		'--network',
-		`container:${process.env.FERRIX_TEST_ENGINE_CONTAINER}`,
+		`container:${process.env.SYSCRAFT_TEST_ENGINE_CONTAINER}`,
 		'--volumes-from',
-		process.env.FERRIX_TEST_ENGINE_CONTAINER!,
+		process.env.SYSCRAFT_TEST_ENGINE_CONTAINER!,
 		'--env-file',
 		join(directory, 'agent.env'),
-		process.env.FERRIX_TEST_AGENT_IMAGE!,
+		process.env.SYSCRAFT_TEST_AGENT_IMAGE!,
 	];
 	const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'inherit'] });
 	let output = '';
@@ -140,17 +140,17 @@ if (hosting) {
 	if (code !== 0 || !/^[a-f0-9]{64}$/.test(output.trim()))
 		throw Error('Could not allocate isolated test agent');
 	testAgentId = output.trim();
-	const idFile = process.env.FERRIX_TEST_AGENT_ID_FILE;
-	if (!idFile?.startsWith('/tmp/ferrix-docker-test.'))
+	const idFile = process.env.SYSCRAFT_TEST_AGENT_ID_FILE;
+	if (!idFile?.startsWith('/tmp/syscraft-docker-test.'))
 		throw Error('Dedicated agent cleanup record required');
 	await writeFile(idFile, testAgentId, { mode: 0o600 });
 }
 const agent = hosting
 	? spawn('docker', ['start', '--attach', testAgentId!], { stdio: 'ignore' })
-	: spawn(`${root}/target/debug/ferrix-agent`, [], { env, stdio: 'ignore' });
+	: spawn(`${root}/target/debug/syscraft-agent`, [], { env, stdio: 'ignore' });
 
-if (process.env.FERRIX_TEST_AGENT_PID_FILE)
-	await writeFile(process.env.FERRIX_TEST_AGENT_PID_FILE, String(agent.pid), { mode: 0o600 });
+if (process.env.SYSCRAFT_TEST_AGENT_PID_FILE)
+	await writeFile(process.env.SYSCRAFT_TEST_AGENT_PID_FILE, String(agent.pid), { mode: 0o600 });
 const web = spawn('bun', ['run', 'dev:app', '--port', '3011', '--strictPort'], {
 	env,
 	stdio: 'inherit',

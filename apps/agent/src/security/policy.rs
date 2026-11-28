@@ -72,27 +72,27 @@ impl Policy {
     pub fn middleware(&self, server: &str) -> Result<Value, ApiError> {
         self.validate()?;
         let host = crate::hosting::label_name(server, "security");
-        let mut value = json!({"http":{"middlewares":{"ferrix-security":{"plugin":{"ferrixcrowdsec":{
+        let mut value = json!({"http":{"middlewares":{"syscraft-security":{"plugin":{"syscraftcrowdsec":{
          "clientTrustedIPs":self.remediation_exclusions,"enabled":true,"logLevel":"ERROR","crowdsecMode":"stream","crowdsecLapiHost":format!("{host}:8080"),
-         "crowdsecLapiKeyFile":"/var/lib/traefik/ferrix-bouncer.key","forwardedHeadersTrustedIPs":self.trusted_proxy_networks,
+         "crowdsecLapiKeyFile":"/var/lib/traefik/syscraft-bouncer.key","forwardedHeadersTrustedIPs":self.trusted_proxy_networks,
          "streamStartupBlock":self.failure_policy=="closed","updateIntervalSeconds":10,"updateMaxFailure":if self.failure_policy=="closed"{0}else{-1},
          "crowdsecAppsecEnabled":self.appsec=="blocking","crowdsecAppsecHost":format!("{host}:7422"),
          "crowdsecAppsecFailureBlock":self.failure_policy=="closed","crowdsecAppsecUnreachableBlock":self.failure_policy=="closed",
          "crowdsecAppsecUnreadableBodyBlock":true,"crowdsecAppsecBodyLimit":10485760
         }}}}}});
         if self.secure_headers {
-            value["http"]["middlewares"]["ferrix-headers"] = json!({"headers":{"contentTypeNosniff":true,"customFrameOptionsValue":"SAMEORIGIN","referrerPolicy":"strict-origin-when-cross-origin"}});
+            value["http"]["middlewares"]["syscraft-headers"] = json!({"headers":{"contentTypeNosniff":true,"customFrameOptionsValue":"SAMEORIGIN","referrerPolicy":"strict-origin-when-cross-origin"}});
         }
         if self.rate_average > 0 {
-            value["http"]["middlewares"]["ferrix-rate"] =
+            value["http"]["middlewares"]["syscraft-rate"] =
                 json!({"rateLimit":{"average":self.rate_average,"burst":self.rate_burst}});
             if !self.trusted_proxy_networks.is_empty() {
-                value["http"]["middlewares"]["ferrix-rate"]["rateLimit"]["sourceCriterion"] =
+                value["http"]["middlewares"]["syscraft-rate"]["rateLimit"]["sourceCriterion"] =
                     json!({"ipStrategy":{"excludedIPs":self.trusted_proxy_networks}});
             }
         }
         if !self.route_allowlist.is_empty() {
-            value["http"]["middlewares"]["ferrix-route-allowlist"] = json!({"ipAllowList":{"sourceRange":self.route_allowlist,"ipStrategy":{"excludedIPs":self.trusted_proxy_networks}}});
+            value["http"]["middlewares"]["syscraft-route-allowlist"] = json!({"ipAllowList":{"sourceRange":self.route_allowlist,"ipStrategy":{"excludedIPs":self.trusted_proxy_networks}}});
         }
         Ok(value)
     }
@@ -161,7 +161,7 @@ mod tests {
         policy.trusted_proxy_networks = vec![];
         let value = policy.middleware("server").unwrap();
         assert_eq!(
-            value["http"]["middlewares"]["ferrix-security"]["plugin"]["ferrixcrowdsec"]["updateMaxFailure"],
+            value["http"]["middlewares"]["syscraft-security"]["plugin"]["syscraftcrowdsec"]["updateMaxFailure"],
             0
         );
         assert!(!value.to_string().contains("bouncer_key"));
@@ -170,7 +170,7 @@ mod tests {
         policy.rate_burst = 200;
         let value = policy.middleware("server").unwrap();
         assert_eq!(
-            value["http"]["middlewares"]["ferrix-rate"]["rateLimit"]["sourceCriterion"]["ipStrategy"]
+            value["http"]["middlewares"]["syscraft-rate"]["rateLimit"]["sourceCriterion"]["ipStrategy"]
                 ["excludedIPs"],
             json!(["198.51.100.0/24"])
         );

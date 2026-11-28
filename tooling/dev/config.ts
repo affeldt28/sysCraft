@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../database-keys';
 export const root = resolve(import.meta.dirname, '../..');
 export const directory = resolve(
-	process.env.FERRIX_DEV_DIRECTORY ?? resolve(root, '.ferrix/development'),
+	process.env.SYSCRAFT_DEV_DIRECTORY ?? '/var/lib/syscraft/console/development',
 );
 export const runtimeFile = resolve(directory, 'runtime.json');
 export async function prepareDevelopment(
@@ -38,28 +38,28 @@ export async function prepareDevelopment(
 		throw new Error('Database encryption key must have private permissions');
 	if (!/^[a-f0-9]{64}$/.test(databaseKey))
 		throw new Error('Invalid database encryption key; restore the private key file');
-	const port = Number(sourceEnv.FERRIX_DEV_PORT ?? 3000);
+	const port = Number(sourceEnv.SYSCRAFT_DEV_PORT ?? 3000);
 	if (!Number.isInteger(port) || port < 1024 || port > 65535)
-		throw new Error('FERRIX_DEV_PORT must be between 1024 and 65535');
+		throw new Error('SYSCRAFT_DEV_PORT must be between 1024 and 65535');
 	const socket = resolve(outputDirectory, 'agent.sock');
 	const env = {
 		NODE_ENV: 'development',
-		FERRIX_MODE: sourceEnv.FERRIX_MODE === 'demo' ? 'demo' : 'live',
-		FERRIX_DEV_MANAGED: '1',
-		FERRIX_DEV_DATABASE: resolve(outputDirectory, 'database'),
+		SYSCRAFT_MODE: sourceEnv.SYSCRAFT_MODE === 'demo' ? 'demo' : 'live',
+		SYSCRAFT_DEV_MANAGED: '1',
+		SYSCRAFT_DEV_DATABASE: resolve(outputDirectory, 'database'),
 		BETTER_AUTH_SECRET: secrets.auth,
-		FERRIX_DATABASE_ENCRYPTION_KEY: databaseKey,
+		SYSCRAFT_DATABASE_ENCRYPTION_KEY: databaseKey,
 		...databaseKeyConfiguration(sourceEnv),
 		BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
-		FERRIX_AGENT_TOKEN: secrets.agent,
-		FERRIX_AGENT_ID: 'ferrix-development',
-		FERRIX_AGENT_SOCKET: socket,
-		FERRIX_AGENTS: JSON.stringify({
+		SYSCRAFT_AGENT_TOKEN: secrets.agent,
+		SYSCRAFT_AGENT_ID: 'syscraft-development',
+		SYSCRAFT_AGENT_SOCKET: socket,
+		SYSCRAFT_AGENTS: JSON.stringify({
 			local: {
 				transport: 'unix',
 				socket,
-				identity: 'ferrix-development',
-				tokenEnv: 'FERRIX_AGENT_TOKEN',
+				identity: 'syscraft-development',
+				tokenEnv: 'SYSCRAFT_AGENT_TOKEN',
 			},
 		}),
 	};

@@ -7,7 +7,7 @@ import {
 	operationInputSchema,
 	receiptSchema,
 	websiteObservationSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { agentQuery, requestAgent } from './agent';
 import { database, initializeDatabase } from './db';
@@ -29,7 +29,7 @@ import { fingerprint, seal, unseal } from './operation-security';
 
 export function componentId(id: string, role: string) {
 	const bytes = createHash('sha256')
-		.update(`ferrix-hosting-v1/${id}/${role}`)
+		.update(`syscraft-hosting-v1/${id}/${role}`)
 		.digest()
 		.subarray(0, 16);
 	bytes[6] = (bytes[6]! & 15) | 128;
@@ -235,24 +235,24 @@ export async function enqueue(value: OperationInput, actor: string) {
 	return publicOperation(result);
 }
 const globals = globalThis as typeof globalThis & {
-	__ferrixWorker?: ReturnType<typeof setInterval>;
-	__ferrixWorkerBusy?: boolean;
+	__sysCraftWorker?: ReturnType<typeof setInterval>;
+	__sysCraftWorkerBusy?: boolean;
 };
 export function ensureWorker() {
-	if (globals.__ferrixWorker) return;
-	globals.__ferrixWorker = setInterval(() => {
+	if (globals.__sysCraftWorker) return;
+	globals.__sysCraftWorker = setInterval(() => {
 		void tick().catch(() => {
 			/* Persisted leases recover transient DB outages. */
 		});
 	}, 1000);
-	globals.__ferrixWorker.unref();
+	globals.__sysCraftWorker.unref();
 	void tick().catch(() => {
 		/* Nothing remains to release before a stream is acquired. */
 	});
 }
 export async function tick() {
-	if (globals.__ferrixWorkerBusy) return;
-	globals.__ferrixWorkerBusy = true;
+	if (globals.__sysCraftWorkerBusy) return;
+	globals.__sysCraftWorkerBusy = true;
 	try {
 		await initializeDatabase();
 		await (await import('./github')).drainGithubPushes();
@@ -628,7 +628,7 @@ export async function tick() {
 				.where(and(eq(operations.id, row.id), eq(operations.leaseOwner, owner)));
 		}
 	} finally {
-		globals.__ferrixWorkerBusy = false;
+		globals.__sysCraftWorkerBusy = false;
 	}
 }
 

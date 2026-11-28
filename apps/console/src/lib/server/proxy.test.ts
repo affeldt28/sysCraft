@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { proxyCommandSchema } from '@ferrix/api-contract';
+import { proxyCommandSchema } from '@syscraft/api-contract';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('./operations', async (original) => ({
@@ -33,12 +33,12 @@ it('restricts lifecycle capabilities and separates public and management ports',
 	).toBe(false);
 });
 it('persists an encrypted proxy operation, audits it and preserves idempotency', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-proxy-')),
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-proxy-')),
 		previous = { ...process.env };
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'b'.repeat(64);
-	delete process.env.FERRIX_AGENTS;
+	delete process.env.SYSCRAFT_AGENTS;
 	try {
 		await initializeDatabase();
 		await database()

@@ -51,7 +51,7 @@
 		".env*"
 	],
 	"globalPassThroughEnv": [
-		"FERRIX_*",
+		"SYSCRAFT_*",
 		"DATABASE_URL",
 		"BETTER_AUTH_*",
 		"RUST_LOG",
@@ -59,6 +59,6 @@
 		"RUSTUP_HOME"
 	],
 	"globalEnv": [
-		"FERRIX_MODE"
+		"SYSCRAFT_MODE"
 	]
 }

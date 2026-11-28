@@ -53,7 +53,7 @@ if (kind === 'web') {
 		'run',
 		'dev:app',
 		...(config ? ['--port', String(config.port)] : []),
-		...(process.env.FERRIX_DEV_HOST ? ['--host', process.env.FERRIX_DEV_HOST] : []),
+		...(process.env.SYSCRAFT_DEV_HOST ? ['--host', process.env.SYSCRAFT_DEV_HOST] : []),
 		...process.argv.slice(3),
 	]);
 	child?.on('exit', (code) => {
@@ -61,7 +61,7 @@ if (kind === 'web') {
 		void shutdown();
 	});
 } else if (kind === 'agent') {
-	if (config?.env.FERRIX_MODE === 'demo') {
+	if (config?.env.SYSCRAFT_MODE === 'demo') {
 		process.stdout.write('Demo mode: agent is not required.\n');
 		setInterval(() => undefined, 60000);
 	} else {
@@ -71,7 +71,7 @@ if (kind === 'web') {
 		if (config) {
 			const active = await new Promise<boolean>((resolve) => {
 				const req = request(
-					{ socketPath: config.env.FERRIX_AGENT_SOCKET, path: '/health', timeout: 500 },
+					{ socketPath: config.env.SYSCRAFT_AGENT_SOCKET, path: '/health', timeout: 500 },
 					(response) => {
 						response.resume();
 						resolve(true);
@@ -85,7 +85,7 @@ if (kind === 'web') {
 				req.end();
 			});
 			if (active) throw new Error('A development agent is already running');
-			await unlink(config.env.FERRIX_AGENT_SOCKET).catch((error) => {
+			await unlink(config.env.SYSCRAFT_AGENT_SOCKET).catch((error) => {
 				if (error.code !== 'ENOENT') throw error;
 			});
 		}
@@ -93,7 +93,7 @@ if (kind === 'web') {
 		const cargoBin = resolve(process.env.CARGO_HOME || resolve(homedir(), '.cargo'), 'bin');
 		if (existsSync(resolve(cargoBin, 'cargo')))
 			env.PATH = `${env.PATH ?? ''}${process.platform === 'win32' ? ';' : ':'}${cargoBin}`;
-		const start = () => launch('cargo', ['run', '-p', 'ferrix-agent', '--locked']);
+		const start = () => launch('cargo', ['run', '-p', 'syscraft-agent', '--locked']);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let restarting = false;
 		async function restart() {

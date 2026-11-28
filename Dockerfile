@@ -10,8 +10,8 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /workspace
 COPY . .
 RUN bun install --frozen-lockfile
-ENV FERRIX_CONTAINER=1
+ENV SYSCRAFT_CONTAINER=1
 
 FROM development AS production
-RUN bun run --filter web build && cargo build --release --locked -p ferrix-agent
-CMD ["bun", "--env-file=/srv/ferrix/config/app.env", "ops/containers/serve.ts"]
+RUN bun run --filter web build && cargo build --release --locked -p syscraft-agent
+CMD ["bun", "--env-file=/etc/syscraft/app.env", "ops/containers/serve.ts"]

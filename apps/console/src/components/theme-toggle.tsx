@@ -18,7 +18,7 @@ function useTheme() {
 						: 'system';
 			if (!document.documentElement.dataset.themePreference || event?.type === 'storage') {
 				try {
-					const saved = localStorage.getItem('ferrix-theme');
+					const saved = localStorage.getItem('syscraft-theme');
 					preference = saved === 'light' || saved === 'dark' ? saved : 'system';
 				} catch {
 					/* Storage is optional. */
@@ -34,17 +34,17 @@ function useTheme() {
 		setReady(true);
 		media.addEventListener('change', sync);
 		window.addEventListener('storage', sync);
-		window.addEventListener('ferrix-theme-change', sync);
+		window.addEventListener('syscraft-theme-change', sync);
 		return () => {
 			media.removeEventListener('change', sync);
 			window.removeEventListener('storage', sync);
-			window.removeEventListener('ferrix-theme-change', sync);
+			window.removeEventListener('syscraft-theme-change', sync);
 		};
 	}, []);
 	function update(next: Theme) {
 		document.documentElement.dataset.themePreference = next;
 		try {
-			localStorage.setItem('ferrix-theme', next);
+			localStorage.setItem('syscraft-theme', next);
 		} catch {
 			/* Storage is optional. */
 		}
@@ -54,7 +54,7 @@ function useTheme() {
 		document.documentElement.classList.toggle('dark', resolved);
 		setTheme(next);
 		setDark(resolved);
-		window.dispatchEvent(new Event('ferrix-theme-change'));
+		window.dispatchEvent(new Event('syscraft-theme-change'));
 	}
 	return { theme, dark, ready, update };
 }

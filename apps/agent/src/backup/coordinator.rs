@@ -74,9 +74,9 @@ impl Spec {
     }
 }
 pub fn root() -> PathBuf {
-    std::env::var_os("FERRIX_BACKUP_ROOT")
+    std::env::var_os("SYSCRAFT_BACKUP_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/var/lib/ferrix/backups"))
+        .unwrap_or_else(|| PathBuf::from("/var/lib/syscraft/backups"))
 }
 pub async fn execute(
     store: &Store,

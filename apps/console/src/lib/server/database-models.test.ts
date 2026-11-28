@@ -7,7 +7,7 @@ import {
 	databasePermissionPreset,
 	databasePermissionsSchema,
 	databaseUserCreateSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { expect, it } from 'vitest';
@@ -29,10 +29,10 @@ it('validates engine-specific identifiers, account scopes and least-privilege pr
 			'root',
 			'mysql',
 			'postgres',
-			'ferrix',
+			'syscraft',
 			'pg_authid',
-			'ferrix_control',
-			'x; DROP DATABASE ferrix',
+			'syscraft_control',
+			'x; DROP DATABASE syscraft',
 			'A',
 			'a.b',
 		])
@@ -260,7 +260,7 @@ it('migrates additively and enforces instance, engine, account and application b
 it('upgrades Phase 5 metadata without rewriting website credentials or domain reservations', async () => {
 	const pg = new PGlite(),
 		db = drizzle(pg),
-		directory = await mkdtemp('/tmp/ferrix-db-upgrade-');
+		directory = await mkdtemp('/tmp/syscraft-db-upgrade-');
 	try {
 		await mkdir(`${directory}/meta`);
 		const journal = JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8'));

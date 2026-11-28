@@ -11,7 +11,7 @@ pub enum ApiError {
     #[error("{0}")]
     Backup(#[from] crate::backup::BackupError),
     #[error("{0}")]
-    Database(#[from] ferrix_database::DatabaseError),
+    Database(#[from] syscraft_database::DatabaseError),
     #[error("resource ownership or capability denied")]
     Forbidden,
     #[error("resource conflict or unsafe state")]

@@ -1,5 +1,5 @@
 {
-	"name": "ferrix",
+	"name": "syscraft",
 	"private": true,
 	"scripts": {
 		"build": "turbo run build",
@@ -7,12 +7,13 @@
 		"lint": "turbo run lint lint:js",
 		"format": "turbo run format format:js",
 		"check-types": "turbo run check-types",
-		"check": "biome check .",
+		"check": "python3 ops/brand/check_identity.py && biome check .",
 		"lint:js": "biome check .",
 		"format:js": "biome format --write .",
 		"test": "turbo run test",
 		"dev:prepare": "bun tooling/dev/prepare.ts",
-		"deploy:setup": "bun run --filter web deploy:setup"
+		"deploy:setup": "bun run --filter web deploy:setup",
+		"check:identity": "python3 ops/brand/check_identity.py"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.5.13",

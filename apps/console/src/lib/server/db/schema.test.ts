@@ -23,9 +23,9 @@ it('applies the PostgreSQL migration and persists configuration with referential
 		await db
 			.insert(servers)
 			.values({ id: 'server-1', name: 'Test host', hostname: 'test', endpointRef: 'local' });
-		await db.insert(settings).values({ key: 'general', value: { appName: 'Ferrix' } });
+		await db.insert(settings).values({ key: 'general', value: { appName: 'SysCraft' } });
 		expect((await db.select().from(servers))[0]?.endpointRef).toBe('local');
-		expect((await db.select().from(settings))[0]?.value).toEqual({ appName: 'Ferrix' });
+		expect((await db.select().from(settings))[0]?.value).toEqual({ appName: 'SysCraft' });
 		await expect(
 			db.insert(snapshots).values({ id: 'bad', serverId: 'missing', timestamp: new Date() }),
 		).rejects.toThrow();

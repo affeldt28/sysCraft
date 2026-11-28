@@ -1,4 +1,4 @@
-name: ferrix-development
+name: syscraft-development
 services:
   development:
     build:
@@ -7,15 +7,15 @@ services:
     init: true
     command: ["sh", "-c", "bun run dev:prepare && exec bun run dev"]
     environment:
-      FERRIX_DEV_DIRECTORY: /srv/ferrix/console/development
-      FERRIX_DEV_HOST: 0.0.0.0
-      FERRIX_AGENT_STATE: /srv/ferrix/agent/operations.json
-      FERRIX_BACKUP_ROOT: /srv/ferrix/backups
-      FERRIX_VOLUME_ROOT: /srv/ferrix
+      SYSCRAFT_DEV_DIRECTORY: /var/lib/syscraft/console/development
+      SYSCRAFT_DEV_HOST: 0.0.0.0
+      SYSCRAFT_AGENT_STATE: /var/lib/syscraft/agent/operations.json
+      SYSCRAFT_BACKUP_ROOT: /var/lib/syscraft/backups
+      SYSCRAFT_VOLUME_ROOT: /var/lib/syscraft
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - /srv/ferrix:/srv/ferrix
+      - /var/lib/syscraft:/var/lib/syscraft
       - /var/run/docker.sock:/var/run/docker.sock
     develop:
       watch:

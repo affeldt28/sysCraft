@@ -197,7 +197,9 @@ export const websites = pgTable(
 		serverId: text('server_id')
 			.notNull()
 			.references(() => servers.id),
-		runtime: jsonb('runtime').$type<import('@ferrix/api-contract').WebsiteRuntime>().notNull(),
+		runtime: jsonb('runtime')
+			.$type<import('@syscraft/api-contract').WebsiteRuntime>()
+			.notNull(),
 		desiredState: text('desired_state').notNull().default('running'),
 		observedState: text('observed_state').notNull().default('provisioning'),
 		provisioningStatus: text('provisioning_status').notNull().default('Pending'),
@@ -267,7 +269,7 @@ export const databaseInstances = pgTable(
 			.notNull()
 			.references(() => servers.id),
 		name: text('name').notNull(),
-		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		engine: text('engine').$type<import('@syscraft/api-contract').DatabaseEngine>().notNull(),
 		version: text('version').notNull(),
 		purpose: text('purpose').$type<'hosting' | 'control_plane'>().notNull().default('hosting'),
 		desiredState: text('desired_state').notNull().default('present'),
@@ -329,7 +331,7 @@ export const managedDatabases = pgTable(
 	{
 		id: text('id').primaryKey(),
 		instanceId: text('instance_id').notNull(),
-		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		engine: text('engine').$type<import('@syscraft/api-contract').DatabaseEngine>().notNull(),
 		name: text('name').notNull(),
 		ownerId: text('owner_id'),
 		encoding: text('encoding').notNull(),
@@ -369,7 +371,7 @@ export const databaseUsers = pgTable(
 	{
 		id: text('id').primaryKey(),
 		instanceId: text('instance_id').notNull(),
-		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		engine: text('engine').$type<import('@syscraft/api-contract').DatabaseEngine>().notNull(),
 		username: text('username').notNull(),
 		accountHost: text('account_host'),
 		acknowledgeWildcard: boolean('acknowledge_wildcard').notNull().default(false),
@@ -406,9 +408,9 @@ export const databaseGrants = pgTable(
 		databaseId: text('database_id').notNull(),
 		userId: text('user_id').notNull(),
 		instanceId: text('instance_id').notNull(),
-		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		engine: text('engine').$type<import('@syscraft/api-contract').DatabaseEngine>().notNull(),
 		policy: jsonb('policy')
-			.$type<import('@ferrix/api-contract').DatabasePermissions>()
+			.$type<import('@syscraft/api-contract').DatabasePermissions>()
 			.notNull(),
 		createdAt: time('created_at').notNull().defaultNow(),
 		updatedAt: time('updated_at').notNull().defaultNow(),
@@ -437,7 +439,7 @@ export const databaseAssociations = pgTable(
 		databaseId: text('database_id').notNull(),
 		instanceId: text('instance_id').notNull(),
 		serverId: text('server_id').notNull(),
-		engine: text('engine').$type<import('@ferrix/api-contract').DatabaseEngine>().notNull(),
+		engine: text('engine').$type<import('@syscraft/api-contract').DatabaseEngine>().notNull(),
 		websiteId: text('website_id'),
 		containerResourceId: text('container_resource_id'),
 		createdAt: time('created_at').notNull().defaultNow(),
@@ -500,7 +502,7 @@ export const backupDestinations = pgTable(
 			.references(() => servers.id),
 		name: text('name').notNull(),
 		configuration: jsonb('configuration')
-			.$type<import('@ferrix/api-contract').BackupDestination>()
+			.$type<import('@syscraft/api-contract').BackupDestination>()
 			.notNull(),
 		credentialId: text('credential_id').references(() => backupSecrets.id),
 		createdAt: time('created_at').notNull().defaultNow(),
@@ -560,11 +562,13 @@ export const backupPolicies = pgTable(
 		consistency: text('consistency').notNull(),
 		retention: jsonb('retention')
 			.$type<
-				import('zod').infer<typeof import('@ferrix/api-contract').backupRetentionSchema>
+				import('zod').infer<typeof import('@syscraft/api-contract').backupRetentionSchema>
 			>()
 			.notNull(),
 		limits: jsonb('limits')
-			.$type<import('zod').infer<typeof import('@ferrix/api-contract').backupLimitsSchema>>()
+			.$type<
+				import('zod').infer<typeof import('@syscraft/api-contract').backupLimitsSchema>
+			>()
 			.notNull(),
 		enabled: boolean('enabled').notNull().default(false),
 		lastRunAt: time('last_run_at'),
@@ -720,7 +724,7 @@ export const backupRetentionReviews = pgTable('backup_retention_reviews', {
 	createdAt: time('created_at').notNull().defaultNow(),
 });
 
-// CrowdSec remains authoritative for alerts and decisions; these are Ferrix resources only.
+// CrowdSec remains authoritative for alerts and decisions; these are SysCraft resources only.
 export const securityInstallations = pgTable(
 	'security_installations',
 	{
@@ -733,7 +737,7 @@ export const securityInstallations = pgTable(
 		containerId: text('container_id'),
 		engineVersion: text('engine_version'),
 		desired: boolean('desired').notNull().default(false),
-		observed: jsonb('observed').$type<import('@ferrix/api-contract').SecurityObservation>(),
+		observed: jsonb('observed').$type<import('@syscraft/api-contract').SecurityObservation>(),
 		lastObservedAt: time('last_observed_at'),
 		createdAt: time('created_at').notNull().defaultNow(),
 		updatedAt: time('updated_at').notNull().defaultNow(),
@@ -759,7 +763,7 @@ export const securityPolicies = pgTable(
 			.references(() => servers.id),
 		name: text('name').notNull(),
 		configuration: jsonb('configuration')
-			.$type<import('@ferrix/api-contract').SecurityPolicy>()
+			.$type<import('@syscraft/api-contract').SecurityPolicy>()
 			.notNull(),
 		revision: integer('revision').notNull().default(1),
 		createdBy: text('created_by')

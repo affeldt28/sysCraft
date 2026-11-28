@@ -3,7 +3,7 @@ import {
 	type ProxyCommand,
 	proxyCommandSchema,
 	proxyObservationSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { agentQuery } from './agent';
 import { database } from './db';

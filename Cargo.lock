@@ -586,60 +586,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-name = "ferrix-agent"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bollard",
- "dotenvy",
- "ferrix-core",
- "ferrix-database",
- "futures-util",
- "hmac 0.12.1",
- "http-body-util",
- "ipnet",
- "libc",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "sysinfo",
- "tar",
- "thiserror",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "zbus",
- "zeroize",
-]
-
-[[package]]
-name = "ferrix-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "ferrix-database"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.4.3",
- "rustls",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror",
- "tokio",
- "zeroize",
-]
-
-[[package]]
 name = "filetime"
 version = "0.2.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2019,6 +1965,60 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "syscraft-agent"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bollard",
+ "dotenvy",
+ "futures-util",
+ "hmac 0.12.1",
+ "http-body-util",
+ "ipnet",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "syscraft-core",
+ "syscraft-database",
+ "sysinfo",
+ "tar",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
+name = "syscraft-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "syscraft-database"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

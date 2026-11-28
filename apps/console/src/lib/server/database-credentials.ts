@@ -12,7 +12,7 @@ const envelopeSchema = z
 	.strict();
 const payloadSchema = z
 	.object({
-		schema: z.literal('ferrix-database-credential-v1'),
+		schema: z.literal('syscraft-database-credential-v1'),
 		subjectId: z.uuid(),
 		purpose: purposeSchema,
 		password: z
@@ -24,12 +24,12 @@ const payloadSchema = z
 	.strict();
 export function configuration(env: Record<string, string | undefined>) {
 	try {
-		const key = keySchema.parse(env.FERRIX_DATABASE_ENCRYPTION_KEY),
-			id = keyIdSchema.parse(env.FERRIX_DATABASE_KEY_ID ?? 'primary-v1');
+		const key = keySchema.parse(env.SYSCRAFT_DATABASE_ENCRYPTION_KEY),
+			id = keyIdSchema.parse(env.SYSCRAFT_DATABASE_KEY_ID ?? 'primary-v1');
 		const previous = z
 			.record(keyIdSchema, keySchema)
 			.refine((keys) => Object.keys(keys).length <= 4)
-			.parse(JSON.parse(env.FERRIX_DATABASE_PREVIOUS_KEYS ?? '{}'));
+			.parse(JSON.parse(env.SYSCRAFT_DATABASE_PREVIOUS_KEYS ?? '{}'));
 		if (Object.hasOwn(previous, id))
 			throw Error('Active database key must not also be a previous key');
 		return { key, id, previous };
@@ -48,7 +48,7 @@ export function encryptDatabaseCredential(
 ) {
 	const { key, id } = configuration(env);
 	const payload = payloadSchema.parse({
-		schema: 'ferrix-database-credential-v1',
+		schema: 'syscraft-database-credential-v1',
 		subjectId,
 		purpose,
 		password,

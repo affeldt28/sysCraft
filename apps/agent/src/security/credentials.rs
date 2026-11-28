@@ -46,7 +46,7 @@ async fn registered(store: &Store, server: &str) -> Result<bool, ApiError> {
     let value: Value = serde_json::from_str(&text).map_err(|_| ApiError::Internal)?;
     Ok(value
         .as_array()
-        .is_some_and(|items| items.iter().any(|item| item["name"] == "ferrix")))
+        .is_some_and(|items| items.iter().any(|item| item["name"] == "syscraft")))
 }
 pub async fn ensure_initial(store: &Store, server: &str, key: &str) -> Result<(), ApiError> {
     if !registered(store, server).await? {
@@ -56,7 +56,7 @@ pub async fn ensure_initial(store: &Store, server: &str, key: &str) -> Result<()
             vec![
                 "bouncers".into(),
                 "add".into(),
-                "ferrix".into(),
+                "syscraft".into(),
                 "--key".into(),
                 key.into(),
             ],
@@ -70,7 +70,7 @@ async fn set_registration(store: &Store, server: &str, key: &str) -> Result<(), 
         super::management::cli(
             store,
             server,
-            vec!["bouncers".into(), "delete".into(), "ferrix".into()],
+            vec!["bouncers".into(), "delete".into(), "syscraft".into()],
         )
         .await?;
     }
@@ -80,7 +80,7 @@ async fn set_registration(store: &Store, server: &str, key: &str) -> Result<(), 
         vec![
             "bouncers".into(),
             "add".into(),
-            "ferrix".into(),
+            "syscraft".into(),
             "--key".into(),
             key.into(),
         ],
@@ -127,7 +127,7 @@ async fn key_file(store: &Store, server: &str, key: &str) -> Result<(), ApiError
         &docker,
         &proxy.docker_id,
         "/var/lib/traefik",
-        "ferrix-bouncer.key",
+        "syscraft-bouncer.key",
         key.as_bytes(),
     )
     .await?;
@@ -148,7 +148,7 @@ fn pull_from_rows(rows: &Value) -> Option<String> {
         .iter()
         .filter(|row| {
             let owned = row["name"].as_str().is_some_and(|name| {
-                name == "ferrix" || (name.starts_with("ferrix@") && row["auto_created"] == true)
+                name == "syscraft" || (name.starts_with("syscraft@") && row["auto_created"] == true)
             });
             owned
                 && row["type"] == "Crowdsec-Bouncer-Traefik-Plugin"
@@ -172,7 +172,9 @@ async fn wait_pull(store: &Store, server: &str, before: Option<String>) -> Resul
             && pull != before
             && crate::proxy::api(&docker, &proxy, "/api/rawdata")
                 .await
-                .is_ok_and(|raw| raw["middlewares"]["ferrix-security@file"]["status"] == "enabled")
+                .is_ok_and(|raw| {
+                    raw["middlewares"]["syscraft-security@file"]["status"] == "enabled"
+                })
         {
             return Ok(());
         }
@@ -220,7 +222,7 @@ pub async fn rotate(
         &proxy.docker_id,
         vec![
             "/bin/cat".into(),
-            "/var/lib/traefik/ferrix-bouncer.key".into(),
+            "/var/lib/traefik/syscraft-bouncer.key".into(),
         ],
         vec![],
         None,
@@ -273,10 +275,10 @@ mod tests {
     #[test]
     fn only_native_active_traefik_pull_records_verify_rotation() {
         let rows = json!([
-            {"name":"ferrix","type":"Wget","version":"N/A","last_pull":"2026-11-01T12:02:00Z","revoked":false},
+            {"name":"syscraft","type":"Wget","version":"N/A","last_pull":"2026-11-01T12:02:00Z","revoked":false},
             {"name":"external","type":"Crowdsec-Bouncer-Traefik-Plugin","version":"v1.7.1","last_pull":"2026-11-01T12:03:00Z","revoked":false},
-            {"name":"ferrix@external","auto_created":false,"type":"Crowdsec-Bouncer-Traefik-Plugin","version":"v1.7.1","last_pull":"2026-11-01T12:04:00Z","revoked":false},
-            {"name":"ferrix@172.19.0.3","auto_created":true,"type":"Crowdsec-Bouncer-Traefik-Plugin","version":"v1.7.1","last_pull":"2026-11-01T12:01:00Z","revoked":false}
+            {"name":"syscraft@external","auto_created":false,"type":"Crowdsec-Bouncer-Traefik-Plugin","version":"v1.7.1","last_pull":"2026-11-01T12:04:00Z","revoked":false},
+            {"name":"syscraft@172.19.0.3","auto_created":true,"type":"Crowdsec-Bouncer-Traefik-Plugin","version":"v1.7.1","last_pull":"2026-11-01T12:01:00Z","revoked":false}
         ]);
         assert_eq!(
             pull_from_rows(&rows).as_deref(),
@@ -284,7 +286,7 @@ mod tests {
         );
         assert!(
             pull_from_rows(
-                &json!([{"name":"ferrix","type":"Wget","last_api_pull":"2026-11-01T12:00:00Z"}])
+                &json!([{"name":"syscraft","type":"Wget","last_api_pull":"2026-11-01T12:00:00Z"}])
             )
             .is_none()
         );

@@ -1,13 +1,13 @@
 [package]
-name = "ferrix-agent"
+name = "syscraft-agent"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferrix-core = { path = "../core" }
-ferrix-database = { path = "../database" }
+syscraft-core = { path = "../core" }
+syscraft-database = { path = "../database" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync", "fs", "io-util", "process"] }
 axum = "0.8"
 serde.workspace = true

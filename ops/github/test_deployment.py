@@ -14,7 +14,7 @@ from unittest.mock import patch
 import runner
 
 
-@unittest.skipUnless(os.environ.get("FERRIX_GITHUB_TEST") == "disposable-engine", "Requires a disposable engine")
+@unittest.skipUnless(os.environ.get("SYSCRAFT_GITHUB_TEST") == "disposable-engine", "Requires a disposable engine")
 class DeploymentTests(unittest.TestCase):
     def setUp(self):
         self.site = str(uuid.uuid4())
@@ -22,7 +22,7 @@ class DeploymentTests(unittest.TestCase):
             "repository": "fixture/site", "branch": "main", "root": ".", "build_image": "alpine:3.23",
             "build_command": "mkdir -p dist && cp index.html dist/", "output": "dist", "compose_file": "compose.yaml", "service": "web", "port": 80},
             "runtime_type": "github-static", "token": "ephemeral-fixture-token", "purge": False,
-            "memory": 256, "cpu": 1, "restart": "unless-stopped", "edge_network": "ferrix-github-fixture-edge", "known": []}
+            "memory": 256, "cpu": 1, "restart": "unless-stopped", "edge_network": "syscraft-github-fixture-edge", "known": []}
         self.real_run = runner.run
 
     def fixture_run(self, argv, **kwargs):
@@ -50,7 +50,7 @@ class DeploymentTests(unittest.TestCase):
         return result
 
     def gateway(self):
-        return "ferrix-" + self.site.replace("-", "") + "-wordpress"
+        return "syscraft-" + self.site.replace("-", "") + "-wordpress"
 
     def test_static_build_failed_redeploy_and_lifecycle(self):
         result = self.execute()
@@ -70,7 +70,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(runner.inspect("container", self.gateway())["State"]["Running"], running)
         self.request.update(command="delete", purge=True)
         self.assertEqual(self.execute()["resources"], [])
-        self.assertFalse((Path("/srv/ferrix") / ("github-" + self.site)).exists())
+        self.assertFalse((Path("/var/lib/syscraft") / ("github-" + self.site)).exists())
 
     def test_compose_build_persistent_mounts_and_gateway(self):
         self.request["runtime_type"] = "github-compose"
@@ -78,16 +78,16 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(len(result["resources"]), 3)  # service, gateway, site network
         response = self.real_run(["docker", "exec", self.gateway(), "wget", "-qO-", "http://127.0.0.1/"])
         self.assertIn("GitHub deployment fixture", response)
-        app = runner.inspect("container", "ferrix-" + self.site.replace("-", "") + "-web")
+        app = runner.inspect("container", "syscraft-" + self.site.replace("-", "") + "-web")
         self.assertFalse(app["HostConfig"]["Privileged"])
         self.assertFalse(app["HostConfig"]["PortBindings"])
-        self.assertTrue(any(m["Source"].startswith("/srv/ferrix/github-" + self.site + "/data/") for m in app["Mounts"]))
+        self.assertTrue(any(m["Source"].startswith("/var/lib/syscraft/github-" + self.site + "/data/") for m in app["Mounts"]))
         self.request.update(command="delete", purge=False)
         self.execute()
-        self.assertTrue((Path("/srv/ferrix") / ("github-" + self.site) / "data/appdata").exists())
+        self.assertTrue((Path("/var/lib/syscraft") / ("github-" + self.site) / "data/appdata").exists())
 
 
 if __name__ == "__main__":
-    if not runner.run(["docker", "network", "ls", "-q", "--filter", "name=^ferrix-github-fixture-edge$"]).strip():
-        runner.run(["docker", "network", "create", "ferrix-github-fixture-edge"])
+    if not runner.run(["docker", "network", "ls", "-q", "--filter", "name=^syscraft-github-fixture-edge$"]).strip():
+        runner.run(["docker", "network", "create", "syscraft-github-fixture-edge"])
     unittest.main()

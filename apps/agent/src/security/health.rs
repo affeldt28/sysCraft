@@ -43,7 +43,7 @@ pub async fn observe(store: &Store, server: &str) -> Value {
             &proxy.docker_id,
             vec![
                 "/bin/cat".into(),
-                "/etc/traefik/dynamic/ferrix-security.yaml".into(),
+                "/etc/traefik/dynamic/syscraft-security.yaml".into(),
             ],
             vec![],
             None,
@@ -56,7 +56,9 @@ pub async fn observe(store: &Store, server: &str) -> Value {
     }
     let middleware = match &raw {
         None => "unavailable",
-        Some(raw) if raw["middlewares"]["ferrix-security@file"]["status"] == "enabled" => "loaded",
+        Some(raw) if raw["middlewares"]["syscraft-security@file"]["status"] == "enabled" => {
+            "loaded"
+        }
         Some(_) => "missing_or_invalid",
     };
     let mut acquisition = "unavailable";
@@ -73,14 +75,14 @@ pub async fn observe(store: &Store, server: &str) -> Value {
             &engine.docker_id,
             vec![
                 "/bin/cat".into(),
-                "/etc/crowdsec/acquis.d/ferrix-traefik.yaml".into(),
+                "/etc/crowdsec/acquis.d/syscraft-traefik.yaml".into(),
             ],
             vec![],
             None,
         )
         .await
         {
-            let expected = json!({"source":"file","filenames":["/var/log/ferrix/*.json"],"labels":{"type":"traefik"}});
+            let expected = json!({"source":"file","filenames":["/var/log/syscraft/*.json"],"labels":{"type":"traefik"}});
             acquisition = if serde_json::from_str::<Value>(&file).ok().as_ref() == Some(&expected) {
                 "configured"
             } else {
@@ -93,7 +95,7 @@ pub async fn observe(store: &Store, server: &str) -> Value {
                 &engine.docker_id,
                 vec![
                     "/bin/cat".into(),
-                    "/etc/crowdsec/acquis.d/ferrix-appsec.yaml".into(),
+                    "/etc/crowdsec/acquis.d/syscraft-appsec.yaml".into(),
                 ],
                 vec![],
                 None,
@@ -133,7 +135,7 @@ pub async fn observe(store: &Store, server: &str) -> Value {
         let desired = configuration.policy.remediation && !configuration.exclusions.contains(&id)
             && (configuration.protect_all || configuration.protected_sites.contains(&id));
         let router = raw.as_ref().map(|raw| &raw["routers"][format!("site-{id}@file")]);
-        let attached = router.is_some_and(|router| router["status"] == "enabled" && router["middlewares"].as_array().is_some_and(|items| items.iter().any(|item| item == "ferrix-security@file")));
+        let attached = router.is_some_and(|router| router["status"] == "enabled" && router["middlewares"].as_array().is_some_and(|items| items.iter().any(|item| item == "syscraft-security@file")));
         json!({"website_id":id,"desired":desired,"state":if raw.is_none(){"unknown"}else if desired != attached{"drift"}else if attached{"attached"}else{"excluded"}})
     }).collect::<Vec<_>>();
     json!({"middleware":middleware,"configuration":if matches{"matches"}else{"drift"},"acquisition":acquisition,"metrics":metrics,"processing":if metrics.as_ref().is_some_and(|value| value["lines_parsed"].as_u64().is_some_and(|count| count > 0)){"observed"}else{"unknown"},"appsec":appsec,"routes":routes})
@@ -170,11 +172,11 @@ fn appsec_status(source: Option<&str>, listeners: Option<&str>) -> &'static str 
 
 fn metrics_projection(value: &Value) -> Value {
     let number = |value: &Value| value.as_u64().filter(|n| *n <= 9_007_199_254_740_991);
-    let acquisition = &value["acquisition"]["file:/var/log/ferrix/access.json"];
+    let acquisition = &value["acquisition"]["file:/var/log/syscraft/access.json"];
     let appsec = &value["appsec-engine"]["0.0.0.0:7422/"];
     json!({"lines_read":number(&acquisition["reads"]),"lines_parsed":number(&acquisition["parsed"]),
         "appsec_processed":number(&appsec["processed"]),"appsec_blocked":number(&appsec["blocked"]),
-        "client_ip_normalized":number(&value["parsers"]["ferrix/trusted-client-ip"]["parsed"])})
+        "client_ip_normalized":number(&value["parsers"]["syscraft/trusted-client-ip"]["parsed"])})
 }
 #[cfg(test)]
 mod tests {
@@ -207,7 +209,7 @@ mod tests {
     }
     #[test]
     fn native_counters_remain_distinct_and_missing_metrics_remain_unknown() {
-        let sample = json!({"acquisition":{"file:/var/log/ferrix/access.json":{"reads":12,"parsed":10}},"appsec-engine":{"0.0.0.0:7422/":{"processed":8,"blocked":1}},"secret":"never-return"});
+        let sample = json!({"acquisition":{"file:/var/log/syscraft/access.json":{"reads":12,"parsed":10}},"appsec-engine":{"0.0.0.0:7422/":{"processed":8,"blocked":1}},"secret":"never-return"});
         let projected = metrics_projection(&sample);
         assert_eq!(projected["lines_parsed"], 10);
         assert_eq!(projected["appsec_processed"], 8);

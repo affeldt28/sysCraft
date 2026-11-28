@@ -271,7 +271,7 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/git,node,rust,linux,macos,turbo,dotenv,windows,visualstudiocode
-# Ferrix generated outputs
+# SysCraft generated outputs
 apps/*/dist/
 apps/*/.tanstack/
 apps/*/src/routeTree.gen.ts
@@ -281,4 +281,5 @@ apps/*/test-results/
 apps/*/playwright-report/
 
 # Persistent private local development state
+.syscraft/
 .ferrix/

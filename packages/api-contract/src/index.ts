@@ -17,7 +17,7 @@ const percentage = z.number().min(0).max(100).nullable();
 export const agentIdentitySchema = z.object({
 	api_version: z.literal('v1'),
 	status: z.literal('healthy'),
-	service: z.literal('ferrix-agent'),
+	service: z.literal('syscraft-agent'),
 	version: z.string().min(1).max(40),
 	identity: z.string().min(1).max(64),
 });

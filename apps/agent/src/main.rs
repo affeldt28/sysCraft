@@ -1,4 +1,4 @@
-use ferrix_agent::{config::Config, routes::router_with_store};
+use syscraft_agent::{config::Config, routes::router_with_store};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -26,10 +26,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {
         return Err("agent socket directory must have mode 0700".into());
     }
-    let state_path = std::env::var("FERRIX_AGENT_STATE")
+    let state_path = std::env::var("SYSCRAFT_AGENT_STATE")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| parent.join("state/operations.json"));
-    let store = ferrix_agent::operations::Store::open(
+        .unwrap_or_else(|_| std::path::PathBuf::from("/var/lib/syscraft/agent/operations.json"));
+    let store = syscraft_agent::operations::Store::open(
         config.token.clone(),
         config.identity.clone(),
         state_path,
@@ -58,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let listener = tokio::net::UnixListener::bind(&config.socket)?;
     std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
-    let security_maintenance = ferrix_agent::security::maintenance::spawn(store.clone());
+    let security_maintenance = syscraft_agent::security::maintenance::spawn(store.clone());
     tracing::info!("agent listening on private Unix socket");
     axum::serve(
         listener,

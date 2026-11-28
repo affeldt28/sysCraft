@@ -646,7 +646,7 @@ export function BackupHosting({
 								);
 								const link = document.createElement('a');
 								link.href = url;
-								link.download = `ferrix-recovery-${confirm.id}.json`;
+								link.download = `syscraft-recovery-${confirm.id}.json`;
 								link.click();
 								URL.revokeObjectURL(url);
 							}

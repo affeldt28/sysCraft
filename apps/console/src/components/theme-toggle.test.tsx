@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 it('honors an existing light preference over the operating system', () => {
-	localStorage.setItem('ferrix-theme', 'light');
+	localStorage.setItem('syscraft-theme', 'light');
 	render(<ThemeSelect />);
 	expect(document.documentElement.classList.contains('dark')).toBe(false);
 	expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('light');
@@ -39,7 +39,7 @@ it('tracks system changes and persists an explicit selection across controls', a
 	});
 	expect(document.documentElement.classList.contains('dark')).toBe(false);
 	await userEvent.setup().selectOptions(screen.getByRole('combobox'), 'dark');
-	expect(localStorage.getItem('ferrix-theme')).toBe('dark');
+	expect(localStorage.getItem('syscraft-theme')).toBe('dark');
 	expect(screen.getByRole('button', { name: 'Use light theme' })).toBeTruthy();
 	act(() => {
 		media.dispatchEvent(new Event('change'));
@@ -66,11 +66,11 @@ it('keeps theme switching usable when browser storage is unavailable', async () 
 });
 
 it('responds when another tab restores system preference', () => {
-	localStorage.setItem('ferrix-theme', 'light');
+	localStorage.setItem('syscraft-theme', 'light');
 	render(<ThemeSelect />);
 	act(() => {
-		localStorage.setItem('ferrix-theme', 'system');
-		window.dispatchEvent(new StorageEvent('storage', { key: 'ferrix-theme' }));
+		localStorage.setItem('syscraft-theme', 'system');
+		window.dispatchEvent(new StorageEvent('storage', { key: 'syscraft-theme' }));
 	});
 	expect(document.documentElement.classList.contains('dark')).toBe(true);
 	expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('system');

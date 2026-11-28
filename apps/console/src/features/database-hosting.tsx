@@ -3,7 +3,7 @@ import {
 	type DatabasePermissions,
 	databasePermissionPreset,
 	databasePermissionsSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';

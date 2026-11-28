@@ -1,17 +1,17 @@
 #!/bin/sh
-# Ferrix host bootstrap. Application code, builds and migrations run in containers.
+# SysCraft host bootstrap. Application code, builds and migrations run in containers.
 set +x
 set -eu
 umask 077
 
-installer_repository=affeldt28/ferrix
-installer_root=/srv/ferrix/installer
-installer_config=/srv/ferrix/config
+installer_repository=affeldt28/syscraft
+installer_root=/var/lib/syscraft/installer
+installer_config=/etc/syscraft
 installer_temp=''
 installer_terminal_state=''
 
-log() { printf '%s\n' "[ferrix] $*"; }
-die() { printf '%s\n' "[ferrix] $*" >&2; exit 1; }
+log() { printf '%s\n' "[syscraft] $*"; }
+die() { printf '%s\n' "[syscraft] $*" >&2; exit 1; }
 cleanup() {
   if [ -n "$installer_terminal_state" ]; then stty "$installer_terminal_state" <&3 || true; fi
   if [ -n "$installer_temp" ]; then rm -rf -- "$installer_temp"; fi
@@ -32,27 +32,27 @@ download() {
 }
 
 terminal() {
-  [ "${FERRIX_NONINTERACTIVE:-0}" != 1 ] || die 'Set FERRIX_PUBLIC_URL, FERRIX_ADMIN_EMAIL and FERRIX_ADMIN_PASSWORD_FILE for an unattended first installation.'
+  [ "${SYSCRAFT_NONINTERACTIVE:-0}" != 1 ] || die 'Set SYSCRAFT_PUBLIC_URL, SYSCRAFT_ADMIN_EMAIL and SYSCRAFT_ADMIN_PASSWORD_FILE for an unattended first installation.'
   if ! ( : </dev/tty ) 2>/dev/null; then die 'No terminal available. Use the unattended installation variables documented in README.md.'; fi
   exec 3<>/dev/tty
 }
 
 prepare_directories() {
-  for installer_directory in /srv/ferrix "$installer_config" /srv/ferrix/agent /srv/ferrix/agent/run /srv/ferrix/backups /srv/ferrix/console "$installer_root" "$installer_root/releases" /srv/ferrix/caddy /srv/ferrix/caddy/data /srv/ferrix/caddy/config; do
+  for installer_directory in /var/lib/syscraft "$installer_config" /var/lib/syscraft/agent /run/syscraft /var/lib/syscraft/backups /var/lib/syscraft/console "$installer_root" "$installer_root/releases" /var/lib/syscraft/caddy /var/lib/syscraft/caddy/data /var/lib/syscraft/caddy/config; do
     [ ! -L "$installer_directory" ] || die "Refusing a symlink at $installer_directory."
     mkdir -p "$installer_directory"
     chmod 700 "$installer_directory"
   done
   # Preserve the database directory's ownership and permissions on repeat installs.
-  [ ! -L /srv/ferrix/postgres ] || die 'Refusing a symlink at /srv/ferrix/postgres.'
+  [ ! -L /var/lib/syscraft/postgres ] || die 'Refusing a symlink at /var/lib/syscraft/postgres.'
   # PostgreSQL 18 creates its private PGDATA below this mount root and drops UID.
   # Allow traversal of a new root; the database's own directory remains mode 700.
-  if [ ! -d /srv/ferrix/postgres ]; then mkdir /srv/ferrix/postgres; chmod 711 /srv/ferrix/postgres; fi
+  if [ ! -d /var/lib/syscraft/postgres ]; then mkdir /var/lib/syscraft/postgres; chmod 711 /var/lib/syscraft/postgres; fi
 }
 
 docker_packages() {
-  [ "${FERRIX_INSTALL_DOCKER:-1}" = 1 ] || die 'Docker is missing. Install Docker Engine and its Compose plugin, then retry.'
-  [ -r /etc/os-release ] || die 'Install Docker Engine and its Compose plugin before installing Ferrix on this distribution.'
+  [ "${SYSCRAFT_INSTALL_DOCKER:-1}" = 1 ] || die 'Docker is missing. Install Docker Engine and its Compose plugin, then retry.'
+  [ -r /etc/os-release ] || die 'Install Docker Engine and its Compose plugin before installing SysCraft on this distribution.'
   installer_distribution=$(. /etc/os-release; printf '%s' "$ID")
   installer_codename=$(. /etc/os-release; printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")
   case "$installer_distribution" in ubuntu|debian) ;; *) die 'Automatic Docker installation supports Ubuntu and Debian. Install Docker Engine and Compose manually on this distribution.';; esac
@@ -97,7 +97,7 @@ check_docker() {
   fi
   docker info >/dev/null 2>&1 || die 'The local Docker daemon is unavailable.'
   if ! docker compose version >/dev/null 2>&1 || ! docker buildx version >/dev/null 2>&1; then
-    if [ "${FERRIX_INSTALL_DOCKER:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1 && dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed'; then
+    if [ "${SYSCRAFT_INSTALL_DOCKER:-1}" = 1 ] && command -v apt-get >/dev/null 2>&1 && dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed'; then
       apt-get update
       apt-get install -y docker-buildx-plugin docker-compose-plugin
     else
@@ -114,34 +114,34 @@ check_docker() {
 }
 
 configuration() {
-  FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL:-$(cat "$installer_config/public-url" 2>/dev/null || true)}
-  FERRIX_ADMIN_EMAIL=${FERRIX_ADMIN_EMAIL:-$(cat "$installer_config/admin-email" 2>/dev/null || true)}
-  FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-$(cat "$installer_config/admin-name" 2>/dev/null || true)}
-  FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-Administrator}
-  FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-$(cat "$installer_config/https-proxy" 2>/dev/null || true)}
-  FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-caddy}
-  if [ -z "$FERRIX_PUBLIC_URL" ]; then terminal; printf 'Public HTTPS URL (https://panel.example.com): ' >&3; IFS= read -r FERRIX_PUBLIC_URL <&3; fi
-  if [ -z "$FERRIX_ADMIN_EMAIL" ]; then terminal; printf 'Administrator email: ' >&3; IFS= read -r FERRIX_ADMIN_EMAIL <&3; fi
-  FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL%/}
-  printf '%s\n' "$FERRIX_PUBLIC_URL" | grep -Eq '^https://(\[[a-fA-F0-9:]+\]|[A-Za-z0-9][A-Za-z0-9.-]*)(:[0-9]{1,5})?$' || die 'FERRIX_PUBLIC_URL must be an HTTPS origin without a path, query, or credentials.'
-  printf '%s\n' "$FERRIX_ADMIN_EMAIL" | grep -Eq '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' || die 'Set a valid FERRIX_ADMIN_EMAIL.'
-  case "$FERRIX_HTTPS_PROXY" in caddy|external) ;; *) die 'FERRIX_HTTPS_PROXY must be caddy or external.';; esac
-  if [ "$FERRIX_HTTPS_PROXY" = caddy ]; then
-    case "${FERRIX_PUBLIC_URL#https://}" in *:*) die 'For custom HTTPS ports or IPv6 origins, use FERRIX_HTTPS_PROXY=external.';; esac
+  SYSCRAFT_PUBLIC_URL=${SYSCRAFT_PUBLIC_URL:-$(cat "$installer_config/public-url" 2>/dev/null || true)}
+  SYSCRAFT_ADMIN_EMAIL=${SYSCRAFT_ADMIN_EMAIL:-$(cat "$installer_config/admin-email" 2>/dev/null || true)}
+  SYSCRAFT_ADMIN_NAME=${SYSCRAFT_ADMIN_NAME:-$(cat "$installer_config/admin-name" 2>/dev/null || true)}
+  SYSCRAFT_ADMIN_NAME=${SYSCRAFT_ADMIN_NAME:-Administrator}
+  SYSCRAFT_HTTPS_PROXY=${SYSCRAFT_HTTPS_PROXY:-$(cat "$installer_config/https-proxy" 2>/dev/null || true)}
+  SYSCRAFT_HTTPS_PROXY=${SYSCRAFT_HTTPS_PROXY:-caddy}
+  if [ -z "$SYSCRAFT_PUBLIC_URL" ]; then terminal; printf 'Public HTTPS URL (https://panel.example.com): ' >&3; IFS= read -r SYSCRAFT_PUBLIC_URL <&3; fi
+  if [ -z "$SYSCRAFT_ADMIN_EMAIL" ]; then terminal; printf 'Administrator email: ' >&3; IFS= read -r SYSCRAFT_ADMIN_EMAIL <&3; fi
+  SYSCRAFT_PUBLIC_URL=${SYSCRAFT_PUBLIC_URL%/}
+  printf '%s\n' "$SYSCRAFT_PUBLIC_URL" | grep -Eq '^https://(\[[a-fA-F0-9:]+\]|[A-Za-z0-9][A-Za-z0-9.-]*)(:[0-9]{1,5})?$' || die 'SYSCRAFT_PUBLIC_URL must be an HTTPS origin without a path, query, or credentials.'
+  printf '%s\n' "$SYSCRAFT_ADMIN_EMAIL" | grep -Eq '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' || die 'Set a valid SYSCRAFT_ADMIN_EMAIL.'
+  case "$SYSCRAFT_HTTPS_PROXY" in caddy|external) ;; *) die 'SYSCRAFT_HTTPS_PROXY must be caddy or external.';; esac
+  if [ "$SYSCRAFT_HTTPS_PROXY" = caddy ]; then
+    case "${SYSCRAFT_PUBLIC_URL#https://}" in *:*) die 'For custom HTTPS ports or IPv6 origins, use SYSCRAFT_HTTPS_PROXY=external.';; esac
   fi
-  export FERRIX_PUBLIC_URL FERRIX_ADMIN_EMAIL FERRIX_ADMIN_NAME FERRIX_HTTPS_PROXY
-  printf '%s\n' "$FERRIX_PUBLIC_URL" >"$installer_config/public-url"
-  printf '%s\n' "$FERRIX_ADMIN_EMAIL" >"$installer_config/admin-email"
-  printf '%s\n' "$FERRIX_ADMIN_NAME" >"$installer_config/admin-name"
-  printf '%s\n' "$FERRIX_HTTPS_PROXY" >"$installer_config/https-proxy"
+  export SYSCRAFT_PUBLIC_URL SYSCRAFT_ADMIN_EMAIL SYSCRAFT_ADMIN_NAME SYSCRAFT_HTTPS_PROXY
+  printf '%s\n' "$SYSCRAFT_PUBLIC_URL" >"$installer_config/public-url"
+  printf '%s\n' "$SYSCRAFT_ADMIN_EMAIL" >"$installer_config/admin-email"
+  printf '%s\n' "$SYSCRAFT_ADMIN_NAME" >"$installer_config/admin-name"
+  printf '%s\n' "$SYSCRAFT_HTTPS_PROXY" >"$installer_config/https-proxy"
 }
 
 password() {
   installer_password=''
   if [ -f "$installer_config/install-complete" ]; then return; fi
-  if [ -n "${FERRIX_ADMIN_PASSWORD_FILE:-}" ]; then
-    [ -f "$FERRIX_ADMIN_PASSWORD_FILE" ] || die 'FERRIX_ADMIN_PASSWORD_FILE must name a readable file.'
-    installer_password=$(cat "$FERRIX_ADMIN_PASSWORD_FILE")
+  if [ -n "${SYSCRAFT_ADMIN_PASSWORD_FILE:-}" ]; then
+    [ -f "$SYSCRAFT_ADMIN_PASSWORD_FILE" ] || die 'SYSCRAFT_ADMIN_PASSWORD_FILE must name a readable file.'
+    installer_password=$(cat "$SYSCRAFT_ADMIN_PASSWORD_FILE")
   else
     terminal
     installer_terminal_state=$(stty -g <&3)
@@ -164,28 +164,28 @@ password() {
 }
 
 launcher() {
-  if [ -e /usr/local/bin/ferrix ] || [ -L /usr/local/bin/ferrix ]; then
-    [ ! -L /usr/local/bin/ferrix ] && grep -q '^# Ferrix installer launcher$' /usr/local/bin/ferrix || die 'Refusing to replace an unrelated /usr/local/bin/ferrix command.'
+  if [ -e /usr/local/bin/syscraft ] || [ -L /usr/local/bin/syscraft ]; then
+    [ ! -L /usr/local/bin/syscraft ] && grep -q '^# SysCraft installer launcher$' /usr/local/bin/syscraft || die 'Refusing to replace an unrelated /usr/local/bin/syscraft command.'
   fi
   mkdir -p /usr/local/bin
-  cat >"$installer_temp/ferrix" <<'EOF'
+  cat >"$installer_temp/syscraft" <<'EOF'
 #!/bin/sh
-# Ferrix installer launcher
+# SysCraft installer launcher
 set -eu
-FERRIX_PUBLIC_URL=${FERRIX_PUBLIC_URL:-$(cat /srv/ferrix/config/public-url)}
-FERRIX_ADMIN_EMAIL=${FERRIX_ADMIN_EMAIL:-$(cat /srv/ferrix/config/admin-email)}
-FERRIX_ADMIN_NAME=${FERRIX_ADMIN_NAME:-$(cat /srv/ferrix/config/admin-name)}
-FERRIX_HTTPS_PROXY=${FERRIX_HTTPS_PROXY:-$(cat /srv/ferrix/config/https-proxy)}
-export FERRIX_PUBLIC_URL FERRIX_ADMIN_EMAIL FERRIX_ADMIN_NAME FERRIX_HTTPS_PROXY
-exec sh /srv/ferrix/installer/current/ferrix "$@"
+SYSCRAFT_PUBLIC_URL=${SYSCRAFT_PUBLIC_URL:-$(cat /etc/syscraft/public-url)}
+SYSCRAFT_ADMIN_EMAIL=${SYSCRAFT_ADMIN_EMAIL:-$(cat /etc/syscraft/admin-email)}
+SYSCRAFT_ADMIN_NAME=${SYSCRAFT_ADMIN_NAME:-$(cat /etc/syscraft/admin-name)}
+SYSCRAFT_HTTPS_PROXY=${SYSCRAFT_HTTPS_PROXY:-$(cat /etc/syscraft/https-proxy)}
+export SYSCRAFT_PUBLIC_URL SYSCRAFT_ADMIN_EMAIL SYSCRAFT_ADMIN_NAME SYSCRAFT_HTTPS_PROXY
+exec sh /var/lib/syscraft/installer/current/syscraft "$@"
 EOF
-  install -m 0755 "$installer_temp/ferrix" /usr/local/bin/ferrix
+  install -m 0755 "$installer_temp/syscraft" /usr/local/bin/syscraft
 }
 
 main() {
   case "${1:-}" in
-    -h|--help) printf '%s\n' 'Usage: sudo sh install.sh [--non-interactive]' 'Variables: FERRIX_REF (main), FERRIX_PUBLIC_URL, FERRIX_ADMIN_EMAIL, FERRIX_ADMIN_NAME,' 'FERRIX_ADMIN_PASSWORD_FILE, FERRIX_HTTPS_PROXY (caddy|external), FERRIX_INSTALL_DOCKER (1|0).'; return;;
-    --non-interactive) FERRIX_NONINTERACTIVE=1;;
+    -h|--help) printf '%s\n' 'Usage: sudo sh install.sh [--non-interactive]' 'Variables: SYSCRAFT_REF (main), SYSCRAFT_PUBLIC_URL, SYSCRAFT_ADMIN_EMAIL, SYSCRAFT_ADMIN_NAME,' 'SYSCRAFT_ADMIN_PASSWORD_FILE, SYSCRAFT_HTTPS_PROXY (caddy|external), SYSCRAFT_INSTALL_DOCKER (1|0).'; return;;
+    --non-interactive) SYSCRAFT_NONINTERACTIVE=1;;
     '') ;;
     *) die 'Unknown option. Use --help.';;
   esac
@@ -195,25 +195,25 @@ main() {
   prepare_directories
   command -v flock >/dev/null 2>&1 || die 'Install util-linux (flock), then retry.'
   exec 9>"$installer_root/install.lock"
-  flock -n 9 || die 'Another Ferrix installation is running.'
-  installer_temp=$(mktemp -d /tmp/ferrix-install.XXXXXX)
+  flock -n 9 || die 'Another SysCraft installation is running.'
+  installer_temp=$(mktemp -d /tmp/syscraft-install.XXXXXX)
   configuration
   password
   check_docker
   command -v tar >/dev/null 2>&1 || die 'Install tar, then retry.'
   command -v gzip >/dev/null 2>&1 || die 'Install gzip, then retry.'
-  installer_ref=${FERRIX_REF:-main}
-  case "$installer_ref" in ''|-*|/*|*..*|*[!a-zA-Z0-9._/-]*) die 'FERRIX_REF must be a Git branch, tag, or commit.';; esac
+  installer_ref=${SYSCRAFT_REF:-main}
+  case "$installer_ref" in ''|-*|/*|*..*|*[!a-zA-Z0-9._/-]*) die 'SYSCRAFT_REF must be a Git branch, tag, or commit.';; esac
   installer_release=$(mktemp -d "$installer_root/releases/release.XXXXXX")
   log "Downloading $installer_repository ($installer_ref)."
-  download "https://codeload.github.com/$installer_repository/tar.gz/$installer_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and FERRIX_REF.'
+  download "https://codeload.github.com/$installer_repository/tar.gz/$installer_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and SYSCRAFT_REF.'
   tar -xzf "$installer_temp/source.tar.gz" -C "$installer_release" --strip-components=1
-  for installer_file in install.sh Dockerfile ferrix ops/production/compose.yaml ops/production/Caddyfile ops/containers/healthcheck.ts; do
+  for installer_file in install.sh Dockerfile syscraft ops/production/compose.yaml ops/production/Caddyfile ops/containers/healthcheck.ts; do
     [ -f "$installer_release/$installer_file" ] || die "The archive is missing $installer_file.";
   done
   printf '%s\n' "$installer_ref" >"$installer_release/source-ref"
   log 'Building containers, provisioning PostgreSQL and the administrator, and waiting for readiness.'
-  printf '%s' "$installer_password" | sh "$installer_release/ferrix" setup
+  printf '%s' "$installer_password" | sh "$installer_release/syscraft" setup
   unset installer_password
   if [ -L "$installer_root/current" ]; then
     installer_previous=$(readlink "$installer_root/current")
@@ -223,13 +223,13 @@ main() {
   mv -Tf "$installer_root/current.next.$$" "$installer_root/current"
   launcher
   printf '%s\n' "$installer_ref" >"$installer_config/install-complete"
-  log "Ferrix is running. Open $FERRIX_PUBLIC_URL and sign in as $FERRIX_ADMIN_EMAIL."
-  if [ "$FERRIX_HTTPS_PROXY" = caddy ]; then
+  log "SysCraft is running. Open $SYSCRAFT_PUBLIC_URL and sign in as $SYSCRAFT_ADMIN_EMAIL."
+  if [ "$SYSCRAFT_HTTPS_PROXY" = caddy ]; then
     log 'Caddy obtains the HTTPS certificate automatically; DNS must point here and ports 80/443 must be reachable.'
   else
     log 'Configure your existing HTTPS proxy to forward to 127.0.0.1:3000.'
   fi
-  log 'Manage the installation with: sudo ferrix logs | sudo ferrix up | sudo ferrix down'
+  log 'Manage the installation with: sudo syscraft logs | sudo syscraft up | sudo syscraft down'
 }
 
 main "$@"

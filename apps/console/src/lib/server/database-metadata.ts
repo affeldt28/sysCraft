@@ -3,7 +3,7 @@ import {
 	databaseInstancePublicSchema,
 	databasePublicSchema,
 	databaseUserPublicSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import type { databaseInstances, databaseUsers, managedDatabases } from './db/schema';
 export function publicDatabaseInstance(row: typeof databaseInstances.$inferSelect) {
 	return databaseInstancePublicSchema.parse({

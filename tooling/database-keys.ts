@@ -1,9 +1,9 @@
 // Shared by private development/deployment configuration generation; never reads database metadata.
 export function databaseKeyConfiguration(source: Record<string, string | undefined>) {
 	try {
-		const id = source.FERRIX_DATABASE_KEY_ID ?? 'primary-v1';
+		const id = source.SYSCRAFT_DATABASE_KEY_ID ?? 'primary-v1';
 		if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) throw Error();
-		const previous: unknown = JSON.parse(source.FERRIX_DATABASE_PREVIOUS_KEYS ?? '{}');
+		const previous: unknown = JSON.parse(source.SYSCRAFT_DATABASE_PREVIOUS_KEYS ?? '{}');
 		if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw Error();
 		const entries = Object.entries(previous);
 		if (
@@ -18,8 +18,8 @@ export function databaseKeyConfiguration(source: Record<string, string | undefin
 		)
 			throw Error();
 		return {
-			FERRIX_DATABASE_KEY_ID: id,
-			FERRIX_DATABASE_PREVIOUS_KEYS: JSON.stringify(previous),
+			SYSCRAFT_DATABASE_KEY_ID: id,
+			SYSCRAFT_DATABASE_PREVIOUS_KEYS: JSON.stringify(previous),
 		};
 	} catch {
 		throw Error('Invalid database encryption key configuration');

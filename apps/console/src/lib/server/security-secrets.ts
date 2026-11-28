@@ -10,7 +10,7 @@ const secret = z
 	.refine((v) => !/[\0\n\r]/.test(v));
 const payloadSchema = z
 	.object({
-		schema: z.literal('ferrix-security-secret-v1'),
+		schema: z.literal('syscraft-security-secret-v1'),
 		subjectId: z.uuid(),
 		purpose: z.enum(['decision_reader', 'watcher', 'traefik_bouncer']),
 		credential: secret,
@@ -34,7 +34,7 @@ export function encryptSecuritySecret(payload: Omit<Payload, 'schema'>, env = pr
 		version: 1,
 		keyId: id,
 		ciphertext: seal(
-			payloadSchema.parse({ ...payload, schema: 'ferrix-security-secret-v1' }),
+			payloadSchema.parse({ ...payload, schema: 'syscraft-security-secret-v1' }),
 			key,
 		),
 	});

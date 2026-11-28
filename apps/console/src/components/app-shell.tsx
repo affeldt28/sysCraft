@@ -81,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const unread = notifications.filter((note) => !note.read).length;
 	useEffect(() => {
 		try {
-			const stored = localStorage.getItem('ferrix-sidebar');
+			const stored = localStorage.getItem('syscraft-sidebar');
 			if (stored === 'collapsed') service.saveSettings({ collapsed: true });
 		} catch {
 			/* Browser storage is optional. */
@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	function collapse(value: boolean) {
 		service.saveSettings({ collapsed: value });
 		try {
-			localStorage.setItem('ferrix-sidebar', value ? 'collapsed' : 'expanded');
+			localStorage.setItem('syscraft-sidebar', value ? 'collapsed' : 'expanded');
 		} catch {
 			/* Browser storage is optional. */
 		}
@@ -111,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<NavLink href="/" onClick={() => setMobile(false)} className="brand">
 					<BrandLogo compact={compact} />
 				</NavLink>
-				{!compact && instanceName && !['Ferrix', 'SysCraft'].includes(instanceName) && (
+				{!compact && instanceName && !['SysCraft', 'SysCraft'].includes(instanceName) && (
 					<p className="brand-context">{instanceName}</p>
 				)}
 				<div className="workspace-switcher">

@@ -1,4 +1,4 @@
-import { securityCommandSchema } from '@ferrix/api-contract';
+import { securityCommandSchema } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 export const getSecurityOverview = createServerFn({ method: 'GET' }).handler(() =>
@@ -30,7 +30,7 @@ export const getSecurityHardening = createServerFn({ method: 'GET' })
 			run('security.hardening.read', async (_, requestId) => {
 				const { server } = await import('./server/infrastructure');
 				const host = await server(data);
-				const { securityHardeningSchema } = await import('@ferrix/api-contract');
+				const { securityHardeningSchema } = await import('@syscraft/api-contract');
 				return (await import('./server/agent')).agentQuery(
 					host.endpointRef,
 					'/api/v1/security/hardening',

@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 export function payloadKey(secret: string) {
 	if (secret.length < 32) throw new Error('A persistent BETTER_AUTH_SECRET is required');
-	return createHash('sha256').update(`ferrix-operation-payload-v1:${secret}`).digest();
+	return createHash('sha256').update(`syscraft-operation-payload-v1:${secret}`).digest();
 }
 export function seal(value: unknown, secret = process.env.BETTER_AUTH_SECRET ?? '') {
 	const iv = randomBytes(12),

@@ -1,6 +1,6 @@
 import '@tanstack/react-start/server-only';
 import { createHash } from 'node:crypto';
-import { managedSecurityObservationSchema } from '@ferrix/api-contract';
+import { managedSecurityObservationSchema } from '@syscraft/api-contract';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { database } from './db';
 import { securityEvents, servers } from './db/schema';
@@ -31,7 +31,7 @@ export async function recordSecurityAlerts(serverId: string, input: unknown, now
 					serverId,
 					nativeId: String(alert.id),
 					kind:
-						alert.scenario.startsWith('ferrix:') ||
+						alert.scenario.startsWith('syscraft:') ||
 						alert.decisions.some((decision) => decision.origin === 'cscli')
 							? 'manual_decision'
 							: alert.scenario.includes('appsec') ||

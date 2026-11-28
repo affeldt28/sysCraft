@@ -1,22 +1,22 @@
 # GitHub deployments
 
-Ferrix can deploy public and private repositories using a GitHub App owned by
+SysCraft can deploy public and private repositories using a GitHub App owned by
 your account or organization. Personal access tokens are not used.
 
 ## Connect your GitHub account
 
-1. Give Ferrix a public HTTPS origin (`BETTER_AUTH_URL`). GitHub must be able to
+1. Give SysCraft a public HTTPS origin (`BETTER_AUTH_URL`). GitHub must be able to
    reach `/api/github/callback` and `/api/github/webhook` through your reverse proxy.
 2. Sign in as an administrator and open **Settings → GitHub App**.
 3. Optionally enter an organization name, then choose **Create GitHub App**.
    GitHub asks you to create the private app in that account. The manifest asks
    for read access to contents/metadata and subscribes to push events.
-4. Return to Ferrix and choose **Install or manage repository access**. Select
-   only the repositories this Ferrix instance should be able to deploy.
+4. Return to SysCraft and choose **Install or manage repository access**. Select
+   only the repositories this SysCraft instance should be able to deploy.
 
-Ferrix stores the app private key and webhook secret encrypted in its database.
+SysCraft stores the app private key and webhook secret encrypted in its database.
 Keep the existing `BETTER_AUTH_SECRET` and database backups: that secret protects
-the encrypted app configuration. All Ferrix administrators can deploy repositories
+the encrypted app configuration. All SysCraft administrators can deploy repositories
 available to this instance's app. To revoke access, uninstall the app or remove
 the repository in GitHub's installation settings.
 
@@ -37,7 +37,7 @@ receives only its checkout, not the GitHub token or the Docker socket.
 
 **GitHub · Docker Compose** reads the selected Compose file from the project
 directory. Choose the HTTP service and its internal port. Services may pull images
-or build local Dockerfiles. Ferrix replaces names, networks, resource limits and
+or build local Dockerfiles. SysCraft replaces names, networks, resource limits and
 host port mappings, then connects only the HTTP gateway to the shared proxy.
 Only the chosen HTTP service is publicly routed; services communicate privately
 on the site's network. Keep SSH/submodules, remote build contexts, Compose includes,
@@ -62,7 +62,7 @@ volumes:
   uploads:
 ```
 
-The agent runs the trusted controller inside its Ferrix container. Application
+The agent runs the trusted controller inside its SysCraft container. Application
 commands, Dockerfile builds and services run in separate containers. Runtime
 containers have bounded CPU, memory and process counts. Deployment has a bounded
 execution time; failed operations require an explicit retry when marked for
@@ -72,9 +72,9 @@ intervention. A failed static build preserves the previously running site.
 
 | Host path | Purpose |
 | --- | --- |
-| `/srv/ferrix/github-<website-id>/releases/<operation-id>` | Checkouts and build output |
-| `/srv/ferrix/github-<website-id>/data/<volume-name>` | Compose application data |
-| `/srv/ferrix/agent/github/<website-id>` | Private controller configuration and resource IDs |
+| `/var/lib/syscraft/github-<website-id>/releases/<operation-id>` | Checkouts and build output |
+| `/var/lib/syscraft/github-<website-id>/data/<volume-name>` | Compose application data |
+| `/var/lib/syscraft/agent/github/<website-id>` | Private controller configuration and resource IDs |
 
 Source releases are retained. Include the data directories in your backup policy
 and manage old release retention separately. Normal rebuilds retain named-volume
@@ -85,7 +85,7 @@ operation payloads and never returned by the website API or placed in a reposito
 If a queued deployment outlives its token, retry it to mint a fresh token.
 
 Enable **Deploy automatically when this branch receives a push** to enqueue a
-deployment from signed GitHub push events. Ferrix verifies the signature, matches
+deployment from signed GitHub push events. SysCraft verifies the signature, matches
 installation/repository/branch, and derives an idempotency key per site and delivery.
 Pushes received during a busy deployment are persisted and coalesced per website;
 the worker deploys the latest branch HEAD when the current operation finishes.
@@ -104,7 +104,7 @@ Run all checks in containers. `ops/github/test_runner.py` tests the Compose poli
 operations beside a disposable Docker-in-Docker engine with a fixture checkout.
 The fixture does not use real GitHub credentials. Real account installation,
 private clone and webhook delivery require completing the app setup on a reachable
-Ferrix instance.
+SysCraft instance.
 
 `sh ops/testing/github.sh` builds the toolchain and runs the real lifecycle suite
 against a disposable nested Docker engine, then removes the test containers and

@@ -1,4 +1,4 @@
-//! Ferrix-owned Traefik. Management is reachable only inside its container namespace.
+//! SysCraft-owned Traefik. Management is reachable only inside its container namespace.
 use crate::{
     docker::connect,
     error::ApiError,
@@ -351,14 +351,14 @@ pub async fn apply_website(
         for router in dynamic.http.routers.values_mut() {
             let mut middlewares = vec![];
             if !security.policy.route_allowlist.is_empty() {
-                middlewares.push("ferrix-route-allowlist@file".into());
+                middlewares.push("syscraft-route-allowlist@file".into());
             }
             if security.policy.rate_average > 0 {
-                middlewares.push("ferrix-rate@file".into());
+                middlewares.push("syscraft-rate@file".into());
             }
-            middlewares.push("ferrix-security@file".into());
+            middlewares.push("syscraft-security@file".into());
             if security.policy.secure_headers {
-                middlewares.push("ferrix-headers@file".into());
+                middlewares.push("syscraft-headers@file".into());
             }
             router.middlewares = middlewares;
         }

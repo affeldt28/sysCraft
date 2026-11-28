@@ -472,7 +472,7 @@ export function BackupStorage() {
 							name: 'path',
 							label: 'Path or bucket URL',
 							required: true,
-							placeholder: '/var/lib/ferrix/backups',
+							placeholder: '/var/lib/syscraft/backups',
 						},
 					]}
 					initial={

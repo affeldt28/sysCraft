@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tanstack/react-start/server-only', () => ({}));
 
-import { securityPolicySchema } from '@ferrix/api-contract';
+import { securityPolicySchema } from '@syscraft/api-contract';
 import { closeDatabase, database, initializeDatabase } from './db';
 import {
 	auditEvents,
@@ -22,21 +22,21 @@ import { applySecurityResult, commandSecurity } from './security-management';
 import { decryptSecuritySecret } from './security-secrets';
 
 it('requires an administrator and queues encrypted idempotent security capabilities', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'ferrix-security-queue-'));
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-security-queue-'));
 	const previous = { ...process.env };
 	const globals = globalThis as typeof globalThis & {
-		__ferrixWorker?: ReturnType<typeof setInterval>;
+		__sysCraftWorker?: ReturnType<typeof setInterval>;
 	};
-	process.env.FERRIX_DEV_MANAGED = '1';
-	process.env.FERRIX_DEV_DATABASE = directory;
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
 	process.env.BETTER_AUTH_SECRET = 'a'.repeat(64);
-	process.env.FERRIX_DATABASE_ENCRYPTION_KEY = 'b'.repeat(64);
-	process.env.FERRIX_AGENT_ID = 'security-agent';
-	delete process.env.FERRIX_AGENTS;
-	globals.__ferrixWorker = setInterval(() => {
+	process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY = 'b'.repeat(64);
+	process.env.SYSCRAFT_AGENT_ID = 'security-agent';
+	delete process.env.SYSCRAFT_AGENTS;
+	globals.__sysCraftWorker = setInterval(() => {
 		/* Manual queue inspection only. */
 	}, 1000000);
-	globals.__ferrixWorker.unref();
+	globals.__sysCraftWorker.unref();
 	try {
 		await initializeDatabase();
 		const db = database().db;
@@ -129,8 +129,8 @@ it('requires an administrator and queues encrypted idempotent security capabilit
 		expect(JSON.stringify(rotated)).not.toContain(newKey);
 		expect(JSON.stringify(await db.select().from(auditEvents))).not.toContain(newKey);
 	} finally {
-		clearInterval(globals.__ferrixWorker);
-		delete globals.__ferrixWorker;
+		clearInterval(globals.__sysCraftWorker);
+		delete globals.__sysCraftWorker;
 		await closeDatabase();
 		process.env = previous;
 		await rm(directory, { recursive: true, force: true });

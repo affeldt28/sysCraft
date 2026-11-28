@@ -8,12 +8,12 @@ use crate::{
     mutations::own,
     operations::{Operation, Store},
 };
-use ferrix_database::{
+use serde::{Deserialize, Serialize};
+use syscraft_database::{
     client::Client,
     credentials::Password,
     models::{Engine, PermissionPreset, Permissions},
 };
-use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManagedWebsiteDatabase {

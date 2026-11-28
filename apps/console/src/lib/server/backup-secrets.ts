@@ -12,7 +12,7 @@ const secret = z
 const payloadSchema = z.discriminatedUnion('purpose', [
 	z
 		.object({
-			schema: z.literal('ferrix-backup-secret-v1'),
+			schema: z.literal('syscraft-backup-secret-v1'),
 			subjectId: z.uuid(),
 			purpose: z.literal('repository'),
 			password: secret.min(32),
@@ -20,7 +20,7 @@ const payloadSchema = z.discriminatedUnion('purpose', [
 		.strict(),
 	z
 		.object({
-			schema: z.literal('ferrix-backup-secret-v1'),
+			schema: z.literal('syscraft-backup-secret-v1'),
 			subjectId: z.uuid(),
 			purpose: z.literal('storage'),
 			accessKey: secret,
@@ -44,7 +44,7 @@ export function encryptBackupSecret(
 		version: 1,
 		keyId: id,
 		ciphertext: seal(
-			payloadSchema.parse({ ...payload, schema: 'ferrix-backup-secret-v1' }),
+			payloadSchema.parse({ ...payload, schema: 'syscraft-backup-secret-v1' }),
 			key,
 		),
 	});

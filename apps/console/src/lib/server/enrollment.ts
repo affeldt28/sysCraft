@@ -35,14 +35,14 @@ export const enrollmentSchema = z.record(
 );
 export function enrollments(env: Record<string, string | undefined>) {
 	return enrollmentSchema.parse(
-		env.FERRIX_AGENTS
-			? JSON.parse(env.FERRIX_AGENTS)
+		env.SYSCRAFT_AGENTS
+			? JSON.parse(env.SYSCRAFT_AGENTS)
 			: {
 					local: {
 						transport: 'unix',
-						socket: env.FERRIX_AGENT_SOCKET ?? '/tmp/ferrix-agent/agent.sock',
-						identity: env.FERRIX_AGENT_ID ?? 'ferrix-local',
-						tokenEnv: 'FERRIX_AGENT_TOKEN',
+						socket: env.SYSCRAFT_AGENT_SOCKET ?? '/run/syscraft/agent.sock',
+						identity: env.SYSCRAFT_AGENT_ID ?? 'syscraft-local',
+						tokenEnv: 'SYSCRAFT_AGENT_TOKEN',
 					},
 				},
 	);

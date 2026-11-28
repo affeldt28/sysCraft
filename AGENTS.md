@@ -13,8 +13,10 @@ code/logs/configuration. Fonts are served locally with license notices retained.
 Reuse `BrandLogo` and the assets in `apps/console/public/brand` for all logo modes.
 Reuse shared components, semantic status colors and existing theme preferences.
 
-Preserve APIs, routes, permissions, authentication, configuration, storage paths
-and internal `ferrix` identifiers. Do not turn brand concepts into feature claims.
+SysCraft is the exclusive first-party identity. Use `syscraft`, `SYSCRAFT_`,
+`@syscraft`, `SysCraft` and `sysCraft` for identifiers in their respective styles.
+Do not introduce previous-name aliases or compatibility paths. Preserve application
+features, API behavior, authorization and authentication security. Do not turn brand concepts into feature claims.
 Validate both themes, visible keyboard focus, reduced motion, contrast and narrow
 layouts. Save sanitized visual evidence in `docs/brand/review/`. Naming clearance
 and final logo approval remain separate from implementation.
@@ -25,13 +27,73 @@ live screenshots. Never commit review sessions, credentials or production data.
 
 Run all application code, builds, migrations, tests and dependency installation
 inside containers. Do not run Bun, Node, Cargo, Rust or project scripts directly
-on the host. Use `sh ferrix dev`, `sh ferrix setup`, and `sh ferrix <check>`;
+on the host. Use `sh syscraft dev`, `sh syscraft setup`, and `sh syscraft <check>`;
 the host launcher performs only shell orchestration and Docker CLI calls.
 
-Persist service data through host bind mounts under `/srv/ferrix/<service>`.
-The agent must see `/srv/ferrix` at the same absolute path as the Docker host.
+Configuration belongs in `/etc/syscraft`, persistent service data in
+`/var/lib/syscraft/<service>`, and transient sockets in `/run/syscraft`.
+Use `/var/log/syscraft` only when file logging is needed; existing services log
+to container stdout/stderr. Do not invent a service or extra directory.
+Run `python3 ops/brand/check_identity.py` inside a container with every repository check.
+Record any legally required identity exceptions as exact lines in that checker.
+The agent must see `/var/lib/syscraft` at the same absolute path as the Docker host.
 Do not silently replace or migrate existing volumes. See
 `docs/production-deployment.md` for service directories and migration boundaries.
+
+## Project Identity and Pre-release Policy
+
+SysCraft is the exclusive canonical first-party
+identity of this project.
+
+- Product name: SysCraft
+- Wordmark: sysCraft
+- Internal identifiers: syscraft
+- Uppercase identifiers: SYSCRAFT
+- Package scope: @syscraft
+- Environment variable prefix: SYSCRAFT_
+- Primary brand color: #D91A8C
+
+### Pre-release development
+
+SysCraft is currently a pre-release project.
+
+Backward compatibility with previous development
+installations is not required unless explicitly
+requested.
+
+Prefer clean implementations over:
+
+- Legacy aliases
+- Compatibility wrappers
+- Deprecated configuration keys
+- Redundant migration mechanisms
+- Obsolete internal identifiers
+
+Breaking changes to development installations are
+acceptable when they improve architecture, security
+or maintainability.
+
+Fresh installations must remain functional.
+
+Never delete existing user data without explicit
+authorization.
+
+### Legacy identity
+
+Do not introduce references to the previous project
+identity in first-party code, configuration,
+documentation or deployment resources.
+
+Required legal attribution and legitimate historical
+records must be preserved.
+
+### Brand compliance
+
+Follow the guidelines in:
+
+- docs/brand/BRAND_GUIDELINES.md
+- docs/brand/LLM_INSTRUCTIONS.md
+- docs/brand/tokens.css
 
 <!-- BEGIN:turborepo-agent-rules -->
 

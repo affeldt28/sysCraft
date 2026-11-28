@@ -2,22 +2,22 @@
 
 ## Current status
 
-Ferrix manages private MariaDB 11.8 and PostgreSQL 18 instances, logical databases, application accounts, engine-specific grants, credentials, resource limits and application dependencies through the existing persistent operation system. Live database pages replace the prototype in live mode; demo mode remains simulated.
+SysCraft manages private MariaDB 11.8 and PostgreSQL 18 instances, logical databases, application accounts, engine-specific grants, credentials, resource limits and application dependencies through the existing persistent operation system. Live database pages replace the prototype in live mode; demo mode remains simulated.
 
 Existing WordPress databases, accounts, encrypted credentials and shared MariaDB containers remain unchanged. New WordPress websites resolve a ready managed MariaDB instance on the selected server and receive their own database and account. Deploy a compatible instance first; a missing instance stops admission rather than silently creating another shared server. Phase 6's domain, middleware and ACME milestones also remain pending.
 
 ## Rust capability
 
-`apps/database` is the `ferrix-database` Cargo workspace member, re-exported by the agent as `ferrix_agent::database`. The existing Turborepo Rust tasks already build, lint, check and test all workspace members. Task inputs and development watching include the new crate alongside the agent and core.
+`apps/database` is the `syscraft-database` Cargo workspace member, re-exported by the agent as `syscraft_agent::database`. The existing Turborepo Rust tasks already build, lint, check and test all workspace members. Task inputs and development watching include the new crate alongside the agent and core.
 
 The implementation uses SQLx 0.9's native PostgreSQL and MySQL/MariaDB drivers with Tokio and rustls. It provides:
 
 - Explicit MariaDB and PostgreSQL engine models, supported version families (11.8 and 18), resource/connection-limit validation and stable error codes.
 - Bounded authenticated health queries reporting actual engine version and sampling time. A successful TCP connection alone never produces a healthy result.
 - Verified TLS with hostname/certificate checks for remote or loopback endpoints. Unencrypted transport is restricted to explicit private Docker addresses; these constructors are not deserializable HTTP request types. The caller must independently verify Docker ownership and endpoint provenance before constructing a private target. An RFC1918 address is not ownership proof.
-- Separate provisioning/monitoring service-account namespaces. Root, PostgreSQL bootstrap, Ferrix control-plane and cluster-administrator logins are refused by the health client. Provisioning creates separate non-superuser PostgreSQL provisioners and unprivileged monitoring roles; MariaDB provisioners receive a controlled privilege set while monitors receive PROCESS rather than global application-data access. Bootstrap administrator credentials are used only on a newly allocated, ownership-verified instance.
+- Separate provisioning/monitoring service-account namespaces. Root, PostgreSQL bootstrap, SysCraft control-plane and cluster-administrator logins are refused by the health client. Provisioning creates separate non-superuser PostgreSQL provisioners and unprivileged monitoring roles; MariaDB provisioners receive a controlled privilege set while monitors receive PROCESS rather than global application-data access. Bootstrap administrator credentials are used only on a newly allocated, ownership-verified instance.
 - Password generation with 256 bits of operating-system randomness. Rust password wrappers redact Debug output, have no Serialize implementation and zeroize their owned buffers on drop. SQLx may retain its own transient connection-option copies; this is not a guarantee that every runtime allocation is erased.
-- Strict ASCII identifiers, engine-specific length limits and quoting. System databases, PostgreSQL's reserved namespace and Ferrix's control-plane identities are protected.
+- Strict ASCII identifiers, engine-specific length limits and quoting. System databases, PostgreSQL's reserved namespace and SysCraft's control-plane identities are protected.
 - Distinct permission policies: MariaDB database-scoped capabilities; PostgreSQL database, schema, table, sequence, routine, future-object and ownership policies. Read/write presets do not grant routine execution or sequence-reset privileges by default. No preset exposes superuser, role administration or grant-option capabilities.
 - Explicit MariaDB account-host identity: exact IP, localhost or a network/netmask; `%` requires acknowledgement. PostgreSQL roles have no account-host field.
 
@@ -46,13 +46,13 @@ The migrations do not import, recreate or re-encrypt existing WordPress resource
 
 New database credentials reuse the existing AES-256-GCM encryption primitive with a **dedicated random key**, independently of `BETTER_AUTH_SECRET`.
 
-Development preparation creates `.ferrix/development/database-encryption-key`; deployment preparation creates `.ferrix/production/database-encryption-key`. Files are generated with mode 0600, preserved across setup runs and rejected if accessible to group/other users. Runtime configuration remains private. Production supplies the database key to the web application, not the agent environment file. Managed development uses the existing shared private development environment.
+Development preparation creates `/var/lib/syscraft/console/development/database-encryption-key`; deployment preparation creates `/etc/syscraft/database-encryption-key`. Files are generated with mode 0600, preserved across setup runs and rejected if accessible to group/other users. Runtime configuration remains private. Production supplies the database key to the web application, not the agent environment file. Managed development uses the existing shared private development environment.
 
 Configuration variables:
 
-- `FERRIX_DATABASE_ENCRYPTION_KEY`: required 64-character hexadecimal key; never falls back to the authentication secret.
-- `FERRIX_DATABASE_KEY_ID`: stable active-key label, default `primary-v1`.
-- `FERRIX_DATABASE_PREVIOUS_KEYS`: protected JSON configuration containing at most four previous key labels/values; defaults to an empty keyring.
+- `SYSCRAFT_DATABASE_ENCRYPTION_KEY`: required 64-character hexadecimal key; never falls back to the authentication secret.
+- `SYSCRAFT_DATABASE_KEY_ID`: stable active-key label, default `primary-v1`.
+- `SYSCRAFT_DATABASE_PREVIOUS_KEYS`: protected JSON configuration containing at most four previous key labels/values; defaults to an empty keyring.
 
 Envelopes carry a version and key label. Their authenticated plaintext binds the password to a resource ID and a purpose (`instance_admin`, `instance_monitor` or `application_user`). Swapping subjects or purposes, tampering with ciphertext, or losing a required key fails closed. Ordinary listing/detail responses cannot reveal passwords.
 
@@ -96,7 +96,7 @@ Interrupted or partially failed database operations retain their encrypted paylo
 
 ## Testing and Phase 8
 
-`CI=true bun ops/testing/database-native.ts` also exercises native bootstrap, database/user creation, isolation (including similarly named MariaDB schemas), read-only/future-object grants, revocation, password rotation and safe logical deletion using disposable TLS fixtures. `CI=true bash ops/testing/database-instances.sh` deploys both engines inside an isolated nested Docker daemon, verifies lifecycle/storage retention, and runs two real managed WordPress sites through a shared MariaDB restart and safe website removal. The browser fixture uses its own generated route tree and a Linux agent, keeping normal development separate. Test daemons inherit standard proxy environment variables. For a local network that blocks nested registry access, `FERRIX_TEST_PRELOAD_DATABASE_IMAGES=1` imports locally cached MariaDB/PostgreSQL images into the disposable browser daemon; `FERRIX_TEST_DATABASE_BROWSER_ONLY=1` selects its PostgreSQL workflow. `FERRIX_TEST_AGENT_IMAGE` can reuse a locally rebuilt test agent, and `FERRIX_TEST_RUST_IMAGE` can reuse a toolchain image with cached dependencies. `FERRIX_TEST_INSTANCE_FILTER` selects a Rust instance integration test; the instance runner also accepts preloaded database images. CI defaults still build and run all workflows.
+`CI=true bun ops/testing/database-native.ts` also exercises native bootstrap, database/user creation, isolation (including similarly named MariaDB schemas), read-only/future-object grants, revocation, password rotation and safe logical deletion using disposable TLS fixtures. `CI=true bash ops/testing/database-instances.sh` deploys both engines inside an isolated nested Docker daemon, verifies lifecycle/storage retention, and runs two real managed WordPress sites through a shared MariaDB restart and safe website removal. The browser fixture uses its own generated route tree and a Linux agent, keeping normal development separate. Test daemons inherit standard proxy environment variables. For a local network that blocks nested registry access, `SYSCRAFT_TEST_PRELOAD_DATABASE_IMAGES=1` imports locally cached MariaDB/PostgreSQL images into the disposable browser daemon; `SYSCRAFT_TEST_DATABASE_BROWSER_ONLY=1` selects its PostgreSQL workflow. `SYSCRAFT_TEST_AGENT_IMAGE` can reuse a locally rebuilt test agent, and `SYSCRAFT_TEST_RUST_IMAGE` can reuse a toolchain image with cached dependencies. `SYSCRAFT_TEST_INSTANCE_FILTER` selects a Rust instance integration test; the instance runner also accepts preloaded database images. CI defaults still build and run all workflows.
 
 Phase 8 still supplies backups, verified recovery points and restore workflows. Neither retained volumes nor a successful database operation establish a verified backup. No automatic engine upgrades, replication, public database exposure, arbitrary SQL editor, destructive restore or PITR implementation is provided here.
 

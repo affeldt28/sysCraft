@@ -3,7 +3,7 @@ import {
 	databaseInstanceCommandSchema,
 	databaseInstanceCreateSchema,
 	databaseInstanceObservationSchema,
-} from '@ferrix/api-contract';
+} from '@syscraft/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requestAgent } from './agent';
@@ -427,7 +427,7 @@ export async function commandDatabaseInstance(
 }
 
 export async function provisionDatabase(
-	value: import('zod').infer<typeof import('@ferrix/api-contract').databaseProvisionSchema>,
+	value: import('zod').infer<typeof import('@syscraft/api-contract').databaseProvisionSchema>,
 	actor: string,
 ) {
 	await administrator(actor);
@@ -436,7 +436,7 @@ export async function provisionDatabase(
 		databaseIdentifierSchema,
 		databaseUserCreateSchema,
 		databasePermissionsSchema,
-	} = await import('@ferrix/api-contract');
+	} = await import('@syscraft/api-contract');
 	const input = databaseProvisionSchema.parse(value),
 		hash = fingerprint(input),
 		row = await instance(input.instanceId);
@@ -853,7 +853,7 @@ export async function inspectDatabaseCatalog(id: string, databaseId?: string) {
 		admin_password,
 		database_id: databaseId ?? null,
 	});
-	const { databaseCatalogSchema } = await import('@ferrix/api-contract');
+	const { databaseCatalogSchema } = await import('@syscraft/api-contract');
 	return databaseCatalogSchema.parse(
 		await requestAgent(
 			host.endpointRef,
@@ -867,7 +867,7 @@ export async function inspectDatabaseCatalog(id: string, databaseId?: string) {
 }
 
 export async function legacyWebsiteDatabases() {
-	const { websiteObservationSchema } = await import('@ferrix/api-contract');
+	const { websiteObservationSchema } = await import('@syscraft/api-contract');
 	const rows = await database()
 		.db.select({ site: websites, serverName: servers.name })
 		.from(websites)

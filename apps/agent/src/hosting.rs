@@ -216,7 +216,7 @@ pub struct WebsiteRecord {
     pub retained_database: bool,
 }
 pub fn component(site: &str, role: &str) -> String {
-    let hash = Sha256::digest(format!("ferrix-hosting-v1/{site}/{role}"));
+    let hash = Sha256::digest(format!("syscraft-hosting-v1/{site}/{role}"));
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&hash[..16]);
     bytes[6] = (bytes[6] & 15) | 128;
@@ -224,11 +224,11 @@ pub fn component(site: &str, role: &str) -> String {
     uuid::Uuid::from_bytes(bytes).to_string()
 }
 pub(crate) fn label_name(site: &str, role: &str) -> String {
-    format!("ferrix-{}-{role}", site.replace('-', ""))
+    format!("syscraft-{}-{role}", site.replace('-', ""))
 }
 pub(crate) fn database_names(site: &str) -> (String, String) {
     let id = site.replace('-', "");
-    (format!("ferrix_wp_{id}"), format!("fw_{}", &id[..24]))
+    (format!("syscraft_wp_{id}"), format!("fw_{}", &id[..24]))
 }
 pub(crate) fn child(
     op: &Operation,
@@ -506,7 +506,7 @@ fn php_ini(runtime: &Runtime) -> String {
     )
 }
 fn http_port() -> Result<u16, ApiError> {
-    std::env::var("FERRIX_HOSTING_HTTP_PORT")
+    std::env::var("SYSCRAFT_HOSTING_HTTP_PORT")
         .unwrap_or_else(|_| "8080".into())
         .parse::<u16>()
         .ok()
@@ -681,7 +681,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     spec.validate(op)?;
     let routing_http_port = crate::proxy::http_port(store, &spec.server_id, http_port()?).await?;
     let socket =
-        std::env::var("FERRIX_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
+        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
     if !std::path::Path::new(&socket).is_absolute() {
         return Err(ApiError::DockerUnavailable);
     }
@@ -797,7 +797,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             shared,
             &crate::proxy::Settings {
                 http_port: routing_http_port,
-                https_port: std::env::var("FERRIX_HOSTING_HTTPS_PORT")
+                https_port: std::env::var("SYSCRAFT_HOSTING_HTTPS_PORT")
                     .unwrap_or_else(|_| "8443".into())
                     .parse()
                     .map_err(|_| ApiError::Validation)?,
@@ -831,7 +831,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         step(store, op, "private_storage_network").await?;
         let (database, user) = database_names(&op.resource_id);
         if spec.managed_database.is_none() {
-            let metadata = "CREATE DATABASE IF NOT EXISTS ferrix_hosting; CREATE TABLE IF NOT EXISTS ferrix_hosting.websites (id CHAR(36) PRIMARY KEY, db_name VARCHAR(64) UNIQUE, user_name VARCHAR(32) UNIQUE);";
+            let metadata = "CREATE DATABASE IF NOT EXISTS syscraft_hosting; CREATE TABLE IF NOT EXISTS syscraft_hosting.websites (id CHAR(36) PRIMARY KEY, db_name VARCHAR(64) UNIQUE, user_name VARCHAR(32) UNIQUE);";
             let mut ready = false;
             for _ in 0..60 {
                 if sql(
@@ -866,7 +866,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             &db,
             &spec.database_root_password,
             format!(
-                "SELECT CONCAT(db_name,':',user_name) FROM ferrix_hosting.websites WHERE id='{}';",
+                "SELECT CONCAT(db_name,':',user_name) FROM syscraft_hosting.websites WHERE id='{}';",
                 op.resource_id
             ),
         )
@@ -882,7 +882,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     &db,
                     &spec.database_root_password,
                     format!(
-                        "INSERT INTO ferrix_hosting.websites VALUES ('{}','{database}','{user}');",
+                        "INSERT INTO syscraft_hosting.websites VALUES ('{}','{database}','{user}');",
                         op.resource_id
                     ),
                 )
@@ -924,7 +924,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             &docker,
             &app.docker_id,
             "/usr/local/etc/php/conf.d",
-            "zz-ferrix.ini",
+            "zz-syscraft.ini",
             php_ini(&spec.runtime).as_bytes(),
         )
         .await?;
@@ -1163,7 +1163,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             &docker,
             &app.docker_id,
             "/usr/local/etc/php/conf.d",
-            "zz-ferrix.ini",
+            "zz-syscraft.ini",
             php_ini(&spec.runtime).as_bytes(),
         )
         .await?;
@@ -1276,11 +1276,11 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             if spec.purge_database {
                 let db = own(store, &component(&spec.server_id, "database"), "container").await?;
                 let (database, user) = database_names(&op.resource_id);
-                let proof=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT CONCAT(db_name,':',user_name) FROM ferrix_hosting.websites WHERE id='{}';",op.resource_id)).await?;
+                let proof=sql(&docker,store,&db,&spec.database_root_password,format!("SELECT CONCAT(db_name,':',user_name) FROM syscraft_hosting.websites WHERE id='{}';",op.resource_id)).await?;
                 if proof.trim() != format!("{database}:{user}") {
                     return Err(ApiError::Forbidden);
                 }
-                sql(&docker,store,&db,&spec.database_root_password,format!("DROP DATABASE `{database}`; DROP USER '{user}'@'%'; DELETE FROM ferrix_hosting.websites WHERE id='{}';",op.resource_id)).await?;
+                sql(&docker,store,&db,&spec.database_root_password,format!("DROP DATABASE `{database}`; DROP USER '{user}'@'%'; DELETE FROM syscraft_hosting.websites WHERE id='{}';",op.resource_id)).await?;
             }
             if spec.purge_data {
                 let files = own(store, &component(&op.resource_id, "files"), "volume").await?;

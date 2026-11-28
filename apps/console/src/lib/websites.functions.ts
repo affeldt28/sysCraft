@@ -1,4 +1,4 @@
-import { websiteCommandSchema, websiteCreateSchema } from '@ferrix/api-contract';
+import { websiteCommandSchema, websiteCreateSchema } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 

@@ -27,15 +27,15 @@ impl Identifier {
             "postgres",
             "template0",
             "template1",
-            "ferrix",
-            "ferrix_hosting",
+            "syscraft",
+            "syscraft_hosting",
         ]
         .contains(&value)
             || value.starts_with("pg_")
-            || value.starts_with("ferrix_control")
-            || value.starts_with("ferrix_cluster_")
-            || value.starts_with("ferrix_provision_")
-            || value.starts_with("ferrix_monitor_")
+            || value.starts_with("syscraft_control")
+            || value.starts_with("syscraft_cluster_")
+            || value.starts_with("syscraft_provision_")
+            || value.starts_with("syscraft_monitor_")
         {
             return Err(DatabaseError::Protected);
         }
@@ -95,8 +95,8 @@ mod tests {
                 "a.b",
                 "A",
                 "pg_app",
-                "ferrix",
-                "ferrix_control",
+                "syscraft",
+                "syscraft_control",
                 "postgres",
                 "mysql",
                 "",

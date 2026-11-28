@@ -322,7 +322,7 @@ export class MockService {
 							ports: '8080:80',
 							volumes: '',
 							environment: input.config.environment ?? '',
-							network: 'ferrix-web',
+							network: 'syscraft-web',
 							cpuLimit: input.config.cpuLimit ?? '2',
 							memoryLimit: input.config.memoryLimit ?? '1024',
 						},
@@ -333,7 +333,7 @@ export class MockService {
 			}
 			if (kind === 'servers')
 				state.services[resource.id] = {
-					'Ferrix agent': true,
+					'SysCraft agent': true,
 					'Reverse proxy': true,
 					'Container engine': true,
 				};
