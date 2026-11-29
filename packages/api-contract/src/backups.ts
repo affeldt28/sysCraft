@@ -164,6 +164,8 @@ export const backupResultSchema = z
 		full_data: z.boolean().optional(),
 		steps: z.array(z.string().max(100)).max(32).optional(),
 		restored_resource_id: z.uuid().optional(),
+		restored_docker_id: z.string().min(1).max(100).optional(),
+		verified_files: z.number().int().nonnegative().optional(),
 		verified_tables: z.number().int().nonnegative().optional(),
 		manifest: z
 			.object({
@@ -192,6 +194,11 @@ export const backupResultSchema = z
 			.array(z.string().regex(/^[a-f0-9]{64}$/))
 			.max(10000)
 			.optional(),
+		removed: z
+			.array(z.string().regex(/^[a-f0-9]{64}$/))
+			.max(1000)
+			.optional(),
+		pruned: z.literal(true).optional(),
 		stats: z
 			.object({
 				total_size: z.number().nonnegative(),

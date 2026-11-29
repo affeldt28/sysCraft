@@ -37,11 +37,24 @@ pub enum Request {
         policy_id: String,
         target: Box<super::adapters::DatabaseRestoreTarget>,
     },
+    RestoreVolume {
+        snapshot_id: String,
+        resource_id: String,
+        policy_id: String,
+        name: String,
+    },
     RetentionPreview {
         resource_id: String,
         policy_id: String,
         retention: Retention,
     },
+    RetentionApply {
+        resource_id: String,
+        policy_id: String,
+        retention: Retention,
+        approved: Vec<String>,
+    },
+    Prune,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -83,10 +96,32 @@ impl Spec {
             identifier(policy_id)?;
             target.validate(op, resource_id)?;
         }
+        if let Request::RestoreVolume {
+            snapshot_id,
+            resource_id,
+            policy_id,
+            name,
+        } = &self.request
+        {
+            full_snapshot(snapshot_id)?;
+            identifier(resource_id)?;
+            identifier(policy_id)?;
+            if !crate::operations::name(name)
+                || crate::hosting::component(&op.id, "restore-volume") == *resource_id
+            {
+                return Err(ApiError::Validation);
+            }
+        }
         if let Request::RetentionPreview {
             resource_id,
             policy_id,
             retention,
+        }
+        | Request::RetentionApply {
+            resource_id,
+            policy_id,
+            retention,
+            ..
         } = &self.request
         {
             identifier(resource_id)?;
@@ -130,6 +165,21 @@ pub async fn execute(
         spec.limits.clone(),
         matches!(spec.request, Request::Initialize),
     )?;
+    {
+        let name = session
+            .workspace
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(ApiError::Internal)?;
+        identifier(name)?;
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(operation.id.clone())
+            .or_default()
+            .workspace = Some(name.into());
+        store.save(&journal).await?;
+    }
     let result = if let Request::Backup {
         source,
         policy_id,
@@ -182,10 +232,37 @@ pub async fn execute(
         .await?;
         super::adapters::restore_database(store, operation, &session, target, &directory, &manifest)
             .await?
+    } else if let Request::RestoreVolume {
+        snapshot_id,
+        resource_id,
+        policy_id,
+        name,
+    } = &spec.request
+    {
+        stage(store, operation, "restoring_snapshot_files", 15).await?;
+        let (directory, _, _) = super::restore::read_snapshot(
+            &session,
+            &store.identity,
+            snapshot_id,
+            resource_id,
+            policy_id,
+            "volume",
+        )
+        .await?;
+        super::adapters::restore_volume(
+            store,
+            operation,
+            &session,
+            &directory.join("files.tar"),
+            name,
+        )
+        .await?
     } else {
         repository_command(&session, &spec.request).await?
     };
+    drop(session);
     let mut journal = store.journal.lock().await;
+    journal.backup_recovery.remove(&operation.id);
     let receipt = journal
         .operations
         .get_mut(&operation.id)
@@ -195,9 +272,10 @@ pub async fn execute(
 }
 async fn repository_command(session: &Session, request: &Request) -> Result<Value> {
     match request {
-        Request::Backup { .. } | Request::VerifyFiles { .. } | Request::RestoreDatabase { .. } => {
-            Err(BackupError::Validation)
-        }
+        Request::Backup { .. }
+        | Request::VerifyFiles { .. }
+        | Request::RestoreDatabase { .. }
+        | Request::RestoreVolume { .. } => Err(BackupError::Validation),
         Request::Initialize => session.initialize().await,
         Request::Inspect => session.inspect().await,
         Request::Check { full_data } => session.check(*full_data).await,
@@ -216,23 +294,23 @@ async fn repository_command(session: &Session, request: &Request) -> Result<Valu
             resource_id,
             policy_id,
             retention,
+        } => Ok(
+            json!({"preview":session.retention_candidates(resource_id, policy_id, retention).await?}),
+        ),
+        Request::RetentionApply {
+            resource_id,
+            policy_id,
+            retention,
+            approved,
         } => {
-            let value = session
-                .retention_preview(resource_id, policy_id, retention)
+            let removed = session
+                .apply_retention(resource_id, policy_id, retention, approved)
                 .await?;
-            let mut remove = Vec::new();
-            for group in value.as_array().ok_or(BackupError::Integrity)? {
-                if let Some(snapshots) = group["remove"].as_array() {
-                    for snapshot in snapshots {
-                        let id = snapshot["id"].as_str().ok_or(BackupError::Integrity)?;
-                        full_snapshot(id)?;
-                        remove.push(id.to_owned());
-                    }
-                }
-            }
-            remove.sort();
-            remove.dedup();
-            Ok(json!({"preview":remove}))
+            Ok(json!({"removed":removed,"verification":"repository_checked","full_data":false}))
+        }
+        Request::Prune => {
+            session.prune().await?;
+            Ok(json!({"pruned":true,"verification":"repository_checked","full_data":false}))
         }
     }
 }

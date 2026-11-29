@@ -59,6 +59,7 @@ const start = () =>
 			SYSCRAFT_AGENT_TOKEN: token,
 			SYSCRAFT_AGENT_ID: identity,
 			SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
+			SYSCRAFT_BACKUP_ROOT: join(directory, 'backups'),
 			SYSCRAFT_DOCKER_SOCKET: socket,
 		},
 		stdio: 'ignore',
@@ -119,6 +120,7 @@ try {
 	const volume = operation({ action: 'volume_create', name: 'syscraft-isolated-data' }),
 		vol = await run(volume);
 	assert.equal(vol.status, 'Succeeded');
+
 	const network = operation({ action: 'network_create', name: 'syscraft-isolated-network' }),
 		net = await run(network);
 	assert.equal(net.status, 'Succeeded');
@@ -127,7 +129,7 @@ try {
 			config: {
 				name: 'syscraft-isolated-app',
 				image: 'busybox:1.37',
-				command: ['sleep', '3600'],
+				command: ['sh', '-c', 'trap "exit 0" TERM; while true; do sleep 1 & wait; done'],
 				environment: { PASSWORD: 'test-redaction' },
 				ports: [],
 				mounts: [
@@ -143,6 +145,113 @@ try {
 		created = await run(container);
 	assert.equal(created.status, 'Succeeded', JSON.stringify(created));
 	assert.equal((await run(container)).docker_id, created.docker_id);
+
+	if (process.env.SYSCRAFT_RESTIC_BIN) {
+		async function fixture(args: string[]) {
+			const child = spawn('docker', ['--host', `unix://${socket}`, ...args], {
+				stdio: ['ignore', 'pipe', 'pipe'],
+			});
+			const parts: Buffer[] = [];
+			child.stdout.on('data', (part) => parts.push(part));
+			child.stderr.on('data', (part) => parts.push(part));
+			const code = await new Promise((done) => child.once('exit', done));
+			const output = Buffer.concat(parts).toString();
+			assert.equal(code, 0, output);
+			return output;
+		}
+		await fixture(['pull', 'busybox:1.37.0']);
+		await fixture([
+			'run',
+			'--rm',
+			'--network',
+			'none',
+			'--mount',
+			`type=volume,src=${vol.docker_id},dst=/data`,
+			'busybox:1.37',
+			'sh',
+			'-ec',
+			'printf proof > /data/proof.txt && chown 123:456 /data/proof.txt && chmod 640 /data/proof.txt',
+		]);
+		const repository = {
+			id: crypto.randomUUID(),
+			destination: { type: 'local' },
+			password: randomBytes(32).toString('hex'),
+			access_key: null,
+			secret_key: null,
+		};
+		const policy = crypto.randomUUID();
+		async function backup(request: Record<string, unknown>) {
+			const result = await run({
+				...operation(
+					{
+						action: 'backup_operation',
+						spec: {
+							repository,
+							request,
+							limits: {
+								timeout_seconds: 120,
+								temporary_bytes: 10485760,
+								upload_kib: 0,
+								download_kib: 0,
+							},
+						},
+					},
+					repository.id,
+				),
+				project_id: repository.id,
+			});
+			assert.equal(result.status, 'Succeeded', JSON.stringify(result));
+			return result.result as {
+				snapshot: { id: string };
+				verified_files: number;
+				restored_docker_id: string;
+				restored_resource_id: string;
+			};
+		}
+		await backup({ command: 'initialize' });
+		const saved = await backup({
+			command: 'backup',
+			source: { type: 'volume', volume_id: volume.resource_id },
+			policy_id: policy,
+			run_id: crypto.randomUUID(),
+			consistency: 'offline',
+		});
+		const restored = await backup({
+			command: 'restore_volume',
+			snapshot_id: saved.snapshot.id,
+			resource_id: volume.resource_id,
+			policy_id: policy,
+			name: 'syscraft-isolated-restored',
+		});
+		assert.equal(restored.verified_files, 1);
+		assert.equal(
+			(
+				await fixture([
+					'inspect',
+					'--format',
+					'{{.State.Running}}',
+					String(created.docker_id),
+				])
+			).trim(),
+			'true',
+		);
+		const read = await fixture([
+			'run',
+			'--rm',
+			'--network',
+			'none',
+			'--mount',
+			`type=volume,src=${restored.restored_docker_id},dst=/restored,readonly`,
+			'busybox:1.37',
+			'sh',
+			'-ec',
+			'cat /restored/proof.txt; stat -c " %a %u %g" /restored/proof.txt',
+		]);
+		assert.equal(read.trim(), 'proof 640 123 456');
+		await fixture(['volume', 'rm', restored.restored_docker_id]);
+		await fixture(['image', 'rm', 'busybox:1.37.0']);
+		process.stdout.write('Verified restored volume contents, mode, UID and GID.\n');
+	}
 	const used = await run(
 		operation({ action: 'volume_delete' }, volume.resource_id, String(vol.docker_id)),
 	);

@@ -224,6 +224,126 @@ export function BackupHosting({
 					)}
 				</Card>
 			)}
+			{section === 'storage' && selected && (
+				<Card title="Repository maintenance">
+					<FieldsForm
+						key={selected.id}
+						fields={[
+							{
+								name: 'policy',
+								label: 'Retention policy',
+								required: true,
+								options: policies
+									.filter((policy) => policy.repositoryId === selected.id)
+									.map((policy) => ({ value: policy.id, label: policy.name })),
+							},
+						]}
+						initial={{ policy: '' }}
+						submit="Preview retention"
+						successMessage="Retention preview queued."
+						onSave={async ({ policy }) => {
+							unwrap(
+								await mutateBackupRepository({
+									data: {
+										idempotencyKey: crypto.randomUUID(),
+										repositoryId: selected.id,
+										command: 'retention_preview',
+										policyId: policy,
+									},
+								}),
+							);
+							refresh();
+						}}
+					/>
+					{(data?.reviews ?? [])
+						.filter((review) => review.repositoryId === selected.id)
+						.map((review) => (
+							<div key={review.id} className="my-3 border-t pt-3">
+								<p>
+									{policies.find((policy) => policy.id === review.policyId)?.name}{' '}
+									· {review.snapshotIds.length} snapshots eligible
+								</p>
+								{review.appliedAt ? (
+									<p>Applied</p>
+								) : new Date(review.expiresAt).getTime() <= Date.now() ? (
+									<p>Preview expired</p>
+								) : (
+									review.snapshotIds.length > 0 && (
+										<FieldsForm
+											fields={[
+												{
+													name: 'confirmName',
+													label: `Type ${selected.name} to confirm`,
+													required: true,
+												},
+											]}
+											initial={{ confirmName: '' }}
+											submit="Forget reviewed snapshots"
+											successMessage="Retention application queued."
+											onSave={async ({ confirmName }) => {
+												unwrap(
+													await mutateBackupRepository({
+														data: {
+															idempotencyKey: crypto.randomUUID(),
+															repositoryId: selected.id,
+															command: 'retention_apply',
+															policyId: review.policyId,
+															previewId: review.id,
+															confirmName,
+														},
+													}),
+												);
+												refresh();
+											}}
+										>
+											<details>
+												<summary>Review snapshot IDs</summary>
+												<ul>
+													{review.snapshotIds.map((id) => (
+														<li
+															className="break-all font-mono"
+															key={id}
+														>
+															{id}
+														</li>
+													))}
+												</ul>
+											</details>
+										</FieldsForm>
+									)
+								)}
+							</div>
+						))}
+					<FieldsForm
+						key={`prune-${selected.id}`}
+						fields={[
+							{
+								name: 'confirmName',
+								label: `Type ${selected.name} to approve pruning`,
+								required: true,
+							},
+						]}
+						initial={{ confirmName: '' }}
+						submit="Prune repository"
+						successMessage="Pruning queued."
+						onSave={async ({ confirmName }) => {
+							unwrap(
+								await mutateBackupRepository({
+									data: {
+										idempotencyKey: crypto.randomUUID(),
+										repositoryId: selected.id,
+										command: 'prune',
+										confirmName,
+									},
+								}),
+							);
+							refresh();
+						}}
+					>
+						<p>Pruning reclaims data blocks that no retained snapshot references.</p>
+					</FieldsForm>
+				</Card>
+			)}
 			{ready && section === 'storage' && (
 				<Card title="Add encrypted repository">
 					<FieldsForm
@@ -623,6 +743,30 @@ export function BackupHosting({
 						Restores the snapshot into temporary agent storage and checks its files
 						against the backup manifest.
 					</p>
+					{detailed.resourceType === 'volume' && (
+						<FieldsForm
+							title="Restore as a new volume"
+							fields={[{ name: 'name', label: 'New volume name', required: true }]}
+							initial={{ name: '' }}
+							submit="Queue volume restore"
+							successMessage="Volume restore queued."
+							onSave={async ({ name }) => {
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'new',
+											targetName: name ?? '',
+											acknowledgeDataLoss: false,
+											acknowledgeDowntime: false,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
 					{detailed.resourceType === 'database' && restoreTargets.length > 0 && (
 						<FieldsForm
 							key={detailed.id}
@@ -671,8 +815,8 @@ export function BackupHosting({
 								key: 'result',
 								label: 'Verification',
 								value: (restore) =>
-									restore.databaseVerified
-										? 'Database restored and verified'
+									restore.resourceVerified
+										? 'Resource restored and verified'
 										: restore.filesVerified
 											? 'Files restored and verified'
 											: '—',

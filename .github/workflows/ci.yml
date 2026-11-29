@@ -27,12 +27,14 @@ jobs:
         run: sh ops/testing/ci-worker.sh run bun run build
       - name: Verify isolated Docker API operations
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun other/test-docker-operations.ts'
-      - name: Verify operations against a dedicated Docker Engine
-        run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
       - name: Install verified backup test executables
         env:
           SYSCRAFT_TEST_BACKUP_TOOLS: ${{ runner.temp }}/syscraft-backup-tools
         run: sh ops/testing/ci-worker.sh run bun ops/testing/install-backup-tools.ts
+      - name: Verify Docker operations and volume restoration against a dedicated Engine
+        env:
+          SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
+        run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
       - name: Verify encrypted local repositories and actual file restoration
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
@@ -46,6 +48,10 @@ jobs:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
           SYSCRAFT_TEST_MINIO_BIN: ${{ runner.temp }}/syscraft-backup-tools/minio
         run: sh ops/testing/ci-worker.sh run bun ops/testing/backup-storage.ts
+      - name: Verify isolated control-plane PostgreSQL recovery and keyring
+        env:
+          SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
+        run: sh ops/testing/ci-worker.sh run bun apps/console/other/test-control-plane-recovery.ts
       - name: Verify native database authentication and TLS
         run: sh ops/testing/ci-worker.sh run bun ops/testing/database-native.ts
       - name: Verify managed database restore and shared WordPress lifecycles

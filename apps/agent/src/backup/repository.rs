@@ -513,6 +513,100 @@ impl Session {
         }
         serde_json::from_slice(&self.command(&args).await?).map_err(|_| BackupError::Integrity)
     }
+
+    pub async fn retention_candidates(
+        &self,
+        resource: &str,
+        policy: &str,
+        retention: &Retention,
+    ) -> Result<Vec<String>> {
+        let preview = self.retention_preview(resource, policy, retention).await?;
+        if preview.is_null() {
+            return Ok(vec![]);
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for group in preview.as_array().ok_or(BackupError::Integrity)? {
+            if let Some(snapshots) = group["remove"].as_array() {
+                for snapshot in snapshots {
+                    let id = snapshot["id"].as_str().ok_or(BackupError::Integrity)?;
+                    full_snapshot(id)?;
+                    ids.insert(id.to_owned());
+                }
+            }
+        }
+        Ok(ids.into_iter().collect())
+    }
+
+    pub async fn apply_retention(
+        &self,
+        resource: &str,
+        policy: &str,
+        retention: &Retention,
+        approved: &[String],
+    ) -> Result<Vec<String>> {
+        if approved.is_empty()
+            || approved.len() > 1000
+            || approved.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(BackupError::Validation);
+        }
+        for id in approved {
+            full_snapshot(id)?;
+        }
+        if self
+            .retention_candidates(resource, policy, retention)
+            .await?
+            != approved
+        {
+            return Err(BackupError::Integrity);
+        }
+        let ownership = self.tags(resource, policy)?;
+        let before = self.snapshots().await?;
+        if !approved.iter().all(|id| {
+            before.iter().any(|snapshot| {
+                &snapshot.id == id && ownership.iter().all(|tag| snapshot.tags.contains(tag))
+            })
+        }) {
+            return Err(BackupError::Ownership);
+        }
+        let mut args = vec!["forget".into(), "--".into()];
+        args.extend_from_slice(approved);
+        self.command(&args).await?;
+        let remaining = self.snapshots().await?;
+        if remaining
+            .iter()
+            .any(|snapshot| approved.binary_search(&snapshot.id).is_ok())
+            || before.iter().any(|snapshot| {
+                approved.binary_search(&snapshot.id).is_err()
+                    && !remaining.iter().any(|other| other.id == snapshot.id)
+            })
+        {
+            return Err(BackupError::Integrity);
+        }
+        self.check(false).await?;
+        Ok(approved.to_vec())
+    }
+
+    pub async fn prune(&self) -> Result<()> {
+        self.check(false).await?;
+        self.command(&["prune".into()]).await?;
+        self.check(false).await?;
+        Ok(())
+    }
+}
+
+pub(super) fn remove_recorded_workspace(root: &Path, workspace: &str) -> Result<()> {
+    identifier(workspace)?;
+    let path = root.join("workspaces").join(workspace);
+    match std::fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_dir() => {
+            private_directory(&path)?;
+            std::fs::remove_dir_all(&path).map_err(|_| BackupError::Storage)
+        }
+        Ok(_) => Err(BackupError::Ownership),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(BackupError::Storage),
+    }
 }
 
 fn available_bytes(directory: &Path) -> Result<u128> {
@@ -574,6 +668,33 @@ mod tests {
         private_directory(&root).unwrap();
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
         assert!(private_directory(&root.join("link/nested")).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn recovery_removes_only_the_recorded_private_workspace() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("syscraft-workspace-test-{}", uuid::Uuid::new_v4()));
+        let wanted = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let symlink = uuid::Uuid::new_v4().to_string();
+        let parent = root.join("workspaces");
+        private_directory(&parent.join(&wanted)).unwrap();
+        private_directory(&parent.join(&other)).unwrap();
+        std::os::unix::fs::symlink(parent.join(&other), parent.join(&symlink)).unwrap();
+        assert!(remove_recorded_workspace(&root, &symlink).is_err());
+        assert!(remove_recorded_workspace(&root, "../").is_err());
+        remove_recorded_workspace(&root, &wanted).unwrap();
+        remove_recorded_workspace(&root, &wanted).unwrap();
+        assert!(parent.join(other).exists());
+        assert!(!parent.join(wanted).exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.skip(!process.env.SYSCRAFT_RESTIC_BIN, 'Requires the isolated Restic executable');
 
 test('captures a real backup and verifies its restored files', async ({ page }, testInfo) => {
-	test.setTimeout(240_000);
+	test.setTimeout(300_000);
 	page.setDefaultTimeout(15000);
 	await page.goto('/login');
 	await page.getByLabel('Email', { exact: true }).fill('e2e@example.test');
@@ -41,13 +41,20 @@ test('captures a real backup and verifies its restored files', async ({ page }, 
 	await page.getByRole('option', { name: `${repository} · ${host}` }).click();
 	await page.getByRole('combobox', { name: 'Source resource', exact: true }).click();
 	await page.getByRole('option', { name: `${host} · configuration` }).click();
+	await page.getByRole('spinbutton', { name: 'Keep last', exact: true }).fill('1');
+	for (const interval of ['daily', 'weekly', 'monthly', 'yearly']) {
+		await page.getByRole('spinbutton', { name: `Keep ${interval}`, exact: true }).fill('0');
+	}
 	await page.getByRole('button', { name: 'Save backup policy' }).click();
-	await page.getByRole('button', { name: `Actions for ${policy}`, exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Back up now', exact: true }).click();
-	await page
-		.getByRole('textbox', { name: `Type ${policy} to confirm`, exact: true })
-		.fill(policy);
-	await page.getByRole('button', { name: 'Start backup', exact: true }).click();
+	async function startBackup() {
+		await page.getByRole('button', { name: `Actions for ${policy}`, exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Back up now', exact: true }).click();
+		await page
+			.getByRole('textbox', { name: `Type ${policy} to confirm`, exact: true })
+			.fill(policy);
+		await page.getByRole('button', { name: 'Start backup', exact: true }).click();
+	}
+	await startBackup();
 	const snapshot = page.getByRole('link', { name: /^[a-f0-9]{12}$/ });
 	await expect(snapshot).toBeVisible({ timeout: 60000 });
 	await snapshot.click();
@@ -68,4 +75,31 @@ test('captures a real backup and verifies its restored files', async ({ page }, 
 			.scrollIntoViewIfNeeded();
 		await page.screenshot({ path: testInfo.outputPath(`snapshot-restore-${theme}.png`) });
 	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/backups/schedules');
+	await startBackup();
+	await expect(snapshot).toHaveCount(2, { timeout: 60000 });
+	await page.goto('/backups/storage');
+	await page.getByRole('combobox', { name: 'Retention policy', exact: true }).click();
+	await page.getByRole('option', { name: policy, exact: true }).click();
+	await page.getByRole('button', { name: 'Preview retention', exact: true }).click();
+	await expect(page.getByText(`${policy} · 1 snapshots eligible`, { exact: true })).toBeVisible({
+		timeout: 60000,
+	});
+	await page
+		.getByRole('textbox', { name: `Type ${repository} to confirm`, exact: true })
+		.fill(repository);
+	await page.getByRole('button', { name: 'Forget reviewed snapshots', exact: true }).click();
+	await expect(page.getByText('Applied', { exact: true })).toBeVisible({ timeout: 60000 });
+	await expect(snapshot).toHaveCount(1);
+	await page
+		.getByRole('textbox', { name: `Type ${repository} to approve pruning`, exact: true })
+		.fill(repository);
+	await page.getByRole('button', { name: 'Prune repository', exact: true }).click();
+	const prune = page
+		.getByText(`${repository} · backup repository prune`, { exact: true })
+		.locator('..');
+	await expect(prune.getByText('Succeeded · 100%', { exact: true })).toBeVisible({
+		timeout: 60000,
+	});
 });

@@ -62,7 +62,21 @@ vi.mock('./agent', () => ({
 					? { repository_id: 'a'.repeat(64), format: 2, remote: false }
 					: request.command === 'verify_files'
 						? { verification: 'files_verified', bytes: 123 }
-						: { verification: 'repository_checked', full_data: false },
+						: request.command === 'retention_preview'
+							? { preview: ['c'.repeat(64)] }
+							: request.command === 'retention_apply'
+								? {
+										removed: request.approved,
+										verification: 'repository_checked',
+										full_data: false,
+									}
+								: request.command === 'prune'
+									? {
+											pruned: true,
+											verification: 'repository_checked',
+											full_data: false,
+										}
+									: { verification: 'repository_checked', full_data: false },
 		};
 	},
 }));
@@ -220,6 +234,56 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		const overview = await backupOverview();
 		expect(overview.restores[0]).toMatchObject({ status: 'Succeeded', filesVerified: true });
 		expect(overview.snapshots[0]?.verification).toBe('metadata_verified');
+		await commandRepository(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				repositoryId: job.resourceId,
+				command: 'retention_preview',
+				policyId: policy.id,
+			},
+			'administrator',
+		);
+		await tick();
+		const [review] = (await backupOverview()).reviews;
+		expect(review?.snapshotIds).toEqual(['c'.repeat(64)]);
+		await expect(
+			commandRepository(
+				{
+					idempotencyKey: crypto.randomUUID(),
+					repositoryId: job.resourceId,
+					command: 'retention_apply',
+					policyId: policy.id,
+					previewId: review?.id,
+					confirmName: 'wrong repository',
+				},
+				'administrator',
+			),
+		).rejects.toMatchObject({ code: 'validation_error' });
+		await commandRepository(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				repositoryId: job.resourceId,
+				command: 'retention_apply',
+				policyId: policy.id,
+				previewId: review?.id,
+				confirmName: 'Private backups',
+			},
+			'administrator',
+		);
+		await tick();
+		expect((await backupOverview()).snapshots).toHaveLength(0);
+		expect((await backupOverview()).reviews[0]?.appliedAt).toBeInstanceOf(Date);
+		await commandRepository(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				repositoryId: job.resourceId,
+				command: 'prune',
+				confirmName: 'Private backups',
+			},
+			'administrator',
+		);
+		await tick();
+		expect((await backupOverview()).repositories[0]?.health).toBe('checked');
 
 		expect(JSON.stringify(await backupOverview())).not.toContain(recovery.password);
 		const audit = await db.select().from(auditEvents);

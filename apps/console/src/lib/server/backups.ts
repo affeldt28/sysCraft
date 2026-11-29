@@ -8,7 +8,7 @@ import {
 	databaseIdentifierSchema,
 	databasePermissionPreset,
 } from '@syscraft/api-contract';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	decryptBackupSecret,
@@ -44,7 +44,7 @@ import {
 import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
-import { fingerprint, seal } from './operation-security';
+import { fingerprint, seal, unseal } from './operation-security';
 import { componentId, ensureWorker, publicOperation } from './operations';
 export type Transaction = Parameters<
 	Parameters<ReturnType<typeof database>['db']['transaction']>[0]
@@ -294,11 +294,19 @@ export async function commandRepository(
 			return existing;
 		}
 		let request: Record<string, unknown>;
+		let reviewId: string | undefined;
 		if (input.command === 'check' || input.command === 'check_data')
 			request = { command: 'check', full_data: input.command === 'check_data' };
 		else if (input.command === 'inspect' || input.command === 'stats')
 			request = { command: input.command };
-		else if (input.command === 'retention_preview' && input.policyId) {
+		else if (input.command === 'prune') {
+			const { repository: repo } = await repository(input.repositoryId, tx);
+			if (input.confirmName !== repo.name) throw new ControlError('validation_error');
+			request = { command: 'prune' };
+		} else if (
+			['retention_preview', 'retention_apply'].includes(input.command) &&
+			input.policyId
+		) {
 			const [policy] = await tx
 				.select()
 				.from(backupPolicies)
@@ -310,11 +318,38 @@ export async function commandRepository(
 				);
 			if (!policy) throw new ControlError('not_found');
 			request = {
-				command: 'retention_preview',
+				command: input.command,
 				resource_id: policy.resourceId,
 				policy_id: policy.id,
 				retention: policy.retention,
 			};
+			if (input.command === 'retention_apply') {
+				const { repository: repo } = await repository(input.repositoryId, tx);
+				if (!input.previewId || input.confirmName !== repo.name)
+					throw new ControlError('validation_error');
+				const [review] = await tx
+					.select()
+					.from(backupRetentionReviews)
+					.where(
+						and(
+							eq(backupRetentionReviews.id, input.previewId),
+							eq(backupRetentionReviews.repositoryId, repo.id),
+							eq(backupRetentionReviews.policyId, policy.id),
+							eq(backupRetentionReviews.createdBy, actor),
+							isNull(backupRetentionReviews.appliedAt),
+							sql`${backupRetentionReviews.expiresAt} > now()`,
+						),
+					);
+				if (
+					!review ||
+					!review.snapshotIds.length ||
+					review.snapshotIds.length > 1000 ||
+					policy.updatedAt > review.createdAt
+				)
+					throw new ControlError('conflict');
+				reviewId = review.id;
+				request.approved = review.snapshotIds;
+			}
 		} else throw new ControlError('validation_error');
 		return queueRepositoryOperation(
 			tx,
@@ -324,6 +359,7 @@ export async function commandRepository(
 			actor,
 			hash,
 			`backup_repository_${input.command}`,
+			{ backupTransition: { policyId: input.policyId, reviewId } },
 		);
 	});
 	ensureWorker();
@@ -334,7 +370,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 	const input = backupRestoreSchema.parse(value);
 	if (
 		!['files', 'new'].includes(input.mode) ||
-		(input.mode === 'new') !== Boolean(input.targetInstanceId) ||
+		(input.mode === 'files' && Boolean(input.targetInstanceId)) ||
 		input.acknowledgeDataLoss ||
 		input.acknowledgeDowntime ||
 		input.confirmName
@@ -364,6 +400,15 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			resource_id: snapshot.resourceId,
 			policy_id: snapshot.policyId,
 		};
+		const volume = input.mode === 'new' && snapshot.resourceType === 'volume';
+		if (
+			input.mode === 'new' &&
+			(volume
+				? input.targetInstanceId ||
+					!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(input.targetName)
+				: snapshot.resourceType !== 'database' || !input.targetInstanceId)
+		)
+			throw new ControlError('validation_error');
 		const target = input.targetInstanceId
 			? await reserveDatabaseRestore(tx, snapshot, input.targetInstanceId, input.targetName)
 			: null;
@@ -372,17 +417,26 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			snapshot.repositoryId,
 			target
 				? { command: 'restore_database', ...source, target }
-				: { command: 'verify_files', ...source, resource_type: snapshot.resourceType },
+				: volume
+					? { command: 'restore_volume', ...source, name: input.targetName }
+					: { command: 'verify_files', ...source, resource_type: snapshot.resourceType },
 			input.idempotencyKey,
 			actor,
 			hash,
-			target ? 'backup_restore_database' : 'backup_restore_files',
+			target
+				? 'backup_restore_database'
+				: volume
+					? 'backup_restore_volume'
+					: 'backup_restore_files',
+			{ backupTransition: { volumeName: volume ? input.targetName : undefined } },
 		);
 		await tx.insert(backupRestores).values({
 			id: crypto.randomUUID(),
 			snapshotId: snapshot.id,
 			operationId: operation.id,
-			targetResourceId: target?.database_id,
+			targetResourceId: volume
+				? componentId(operation.id, 'restore-volume')
+				: target?.database_id,
 			mode: input.mode,
 		});
 		return operation;
@@ -556,7 +610,7 @@ export async function backupOverview() {
 		).map(({ verification, ...restore }) => ({
 			...restore,
 			filesVerified: verification?.level === 'files_verified',
-			databaseVerified: verification?.level === 'restore_tested',
+			resourceVerified: verification?.level === 'restore_tested',
 		})),
 		databaseRestoreTargets: await database()
 			.db.select({
@@ -588,7 +642,11 @@ export async function applyBackupResult(
 	const result = backupResultSchema.safeParse(receipt.result);
 	if (receipt.status === 'Succeeded' && !result.success)
 		throw new ControlError('agent_unavailable');
-	if (row.type === 'backup_restore_files' || row.type === 'backup_restore_database') {
+	if (
+		['backup_restore_files', 'backup_restore_database', 'backup_restore_volume'].includes(
+			row.type,
+		)
+	) {
 		const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(
 			receipt.status,
 		);
@@ -598,8 +656,7 @@ export async function applyBackupResult(
 			.from(backupRestores)
 			.where(eq(backupRestores.operationId, row.id));
 		if (!restore) throw new ControlError('internal_error');
-		const verified =
-			row.type === 'backup_restore_database' ? 'restore_tested' : 'files_verified';
+		const verified = row.type === 'backup_restore_files' ? 'files_verified' : 'restore_tested';
 		if (
 			receipt.status === 'Succeeded' &&
 			(details?.verification !== verified ||
@@ -607,7 +664,42 @@ export async function applyBackupResult(
 					details.restored_resource_id !== restore.targetResourceId))
 		)
 			throw new ControlError('agent_unavailable');
-		if (receipt.status === 'Succeeded' && restore.targetResourceId) {
+		if (row.type === 'backup_restore_volume' && receipt.status === 'Succeeded') {
+			const { backupTransition } = z
+				.object({ backupTransition: z.object({ volumeName: z.string() }) })
+				.parse(unseal(row.payload!));
+			if (
+				!restore.targetResourceId ||
+				details?.restored_docker_id !== backupTransition.volumeName ||
+				typeof details.verified_files !== 'number'
+			)
+				throw new ControlError('agent_unavailable');
+			const [repo] = await tx
+				.select()
+				.from(dockerResources)
+				.where(eq(dockerResources.id, row.resourceId));
+			if (!repo) throw new ControlError('internal_error');
+			await tx
+				.insert(dockerResources)
+				.values({
+					id: restore.targetResourceId,
+					serverId: row.serverId,
+					serverIdentity: repo.serverIdentity,
+					projectId: row.id,
+					kind: 'volume',
+					name: backupTransition.volumeName,
+					dockerId: details.restored_docker_id,
+				})
+				.onConflictDoNothing();
+			await tx
+				.update(backupSnapshots)
+				.set({ verification: 'restore_tested', verifiedAt: new Date() })
+				.where(eq(backupSnapshots.id, restore.snapshotId));
+		} else if (
+			row.type === 'backup_restore_database' &&
+			receipt.status === 'Succeeded' &&
+			restore.targetResourceId
+		) {
 			const [database] = await tx
 				.update(managedDatabases)
 				.set({ observedState: 'ready', updatedAt: new Date() })
@@ -633,7 +725,7 @@ export async function applyBackupResult(
 				.update(backupSnapshots)
 				.set({ verification: 'restore_tested', verifiedAt: new Date() })
 				.where(eq(backupSnapshots.id, restore.snapshotId));
-		} else if (terminal && restore.targetResourceId) {
+		} else if (row.type === 'backup_restore_database' && terminal && restore.targetResourceId) {
 			await tx
 				.update(managedDatabases)
 				.set({ observedState: 'failed', updatedAt: new Date() })
@@ -665,6 +757,69 @@ export async function applyBackupResult(
 		if (details)
 			await tx.update(operations).set({ result: details }).where(eq(operations.id, row.id));
 		return;
+	}
+	if (
+		receipt.status === 'Succeeded' &&
+		result.success &&
+		[
+			'backup_repository_retention_preview',
+			'backup_repository_retention_apply',
+			'backup_repository_prune',
+		].includes(row.type)
+	) {
+		const transition = z
+			.object({
+				backupTransition: z.object({
+					policyId: z.uuid().optional(),
+					reviewId: z.uuid().optional(),
+				}),
+			})
+			.parse(unseal(row.payload!)).backupTransition;
+		const now = new Date();
+		if (row.type === 'backup_repository_retention_preview') {
+			if (!transition.policyId || !result.data.preview)
+				throw new ControlError('agent_unavailable');
+			await tx
+				.insert(backupRetentionReviews)
+				.values({
+					id: crypto.randomUUID(),
+					repositoryId: row.resourceId,
+					policyId: transition.policyId,
+					operationId: row.id,
+					snapshotIds: result.data.preview,
+					createdBy: row.requestedBy,
+					expiresAt: new Date(now.getTime() + 15 * 60_000),
+				})
+				.onConflictDoNothing();
+		} else if (row.type === 'backup_repository_retention_apply') {
+			if (!transition.reviewId || !result.data.removed)
+				throw new ControlError('agent_unavailable');
+			const [review] = await tx
+				.select()
+				.from(backupRetentionReviews)
+				.where(eq(backupRetentionReviews.id, transition.reviewId));
+			if (
+				!review ||
+				JSON.stringify(review.snapshotIds) !== JSON.stringify(result.data.removed)
+			)
+				throw new ControlError('agent_unavailable');
+			await tx
+				.update(backupRetentionReviews)
+				.set({ appliedAt: now })
+				.where(eq(backupRetentionReviews.id, review.id));
+			await tx
+				.update(backupSnapshots)
+				.set({ forgottenAt: now })
+				.where(
+					and(
+						eq(backupSnapshots.repositoryId, row.resourceId),
+						eq(backupSnapshots.policyId, review.policyId),
+						inArray(backupSnapshots.resticId, result.data.removed),
+					),
+				);
+		} else if (result.data.pruned !== true) {
+			throw new ControlError('agent_unavailable');
+		}
 	}
 	await tx
 		.update(backupRepositories)
@@ -1141,7 +1296,15 @@ export async function cancelBackupReservation(tx: Transaction, id: string) {
 		.set({ status: 'Cancelled', completedAt: new Date() })
 		.where(eq(backupRestores.operationId, id))
 		.returning();
-	if (restore?.targetResourceId) {
+	if (
+		restore?.targetResourceId &&
+		(
+			await tx
+				.select({ id: managedDatabases.id })
+				.from(managedDatabases)
+				.where(eq(managedDatabases.id, restore.targetResourceId))
+		).length
+	) {
 		await tx
 			.update(managedDatabases)
 			.set({ desiredState: 'deleted', observedState: 'deleted', deletedAt: new Date() })

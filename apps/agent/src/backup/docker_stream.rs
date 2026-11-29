@@ -4,7 +4,9 @@ use bollard::{
     Docker,
     container::LogOutput,
     exec::{CreateExecOptions, StartExecResults},
-    query_parameters::{DownloadFromContainerOptions, RemoveContainerOptions},
+    query_parameters::{
+        DownloadFromContainerOptions, RemoveContainerOptions, UploadToContainerOptions,
+    },
 };
 use futures_util::StreamExt;
 use std::path::Path;
@@ -161,6 +163,38 @@ pub async fn remove_helper(docker: &Docker, id: &str) -> Result<()> {
                 v: true,
                 ..Default::default()
             }),
+        )
+        .await
+        .map_err(|_| BackupError::Process)
+}
+
+pub async fn upload_archive(
+    docker: &Docker,
+    id: &str,
+    destination: &str,
+    archive: &Path,
+) -> Result<()> {
+    let input = tokio::fs::File::open(archive)
+        .await
+        .map_err(|_| BackupError::Storage)?;
+    let body = futures_util::stream::try_unfold(input, |mut file| async move {
+        let mut buffer = vec![0_u8; 65536];
+        let size = file.read(&mut buffer).await?;
+        if size == 0 {
+            return Ok(None);
+        }
+        buffer.truncate(size);
+        Ok(Some((buffer.into(), file)))
+    });
+    docker
+        .upload_to_container(
+            id,
+            Some(UploadToContainerOptions {
+                path: destination.into(),
+                copy_uidgid: Some("true".into()),
+                no_overwrite_dir_non_dir: Some("true".into()),
+            }),
+            bollard::body_try_stream(body),
         )
         .await
         .map_err(|_| BackupError::Process)

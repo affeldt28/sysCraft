@@ -70,6 +70,22 @@ pub async fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(target_os = "linux")]
+    {
+        let parent = std::process::id();
+        // These calls are async-signal-safe and use no allocation in the child.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() as u32 != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::EINTR));
+                }
+                Ok(())
+            });
+        }
+    }
     let mut child = command.spawn().map_err(|_| BackupError::ToolUnavailable)?;
     let stdout = child.stdout.take().ok_or(BackupError::Process)?;
     let stderr = child.stderr.take().ok_or(BackupError::Process)?;

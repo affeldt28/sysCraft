@@ -78,6 +78,53 @@ async fn encrypted_repository_snapshots_checks_restore_and_policy_isolation() {
                 .unwrap()
                 .is_array()
         );
+        let other_resource = uuid::Uuid::new_v4().to_string();
+        let foreign = session
+            .backup(
+                &payload,
+                &other_resource,
+                &policy,
+                &uuid::Uuid::new_v4().to_string(),
+            )
+            .await
+            .unwrap();
+        let latest = session
+            .backup(
+                &payload,
+                &resource,
+                &policy,
+                &uuid::Uuid::new_v4().to_string(),
+            )
+            .await
+            .unwrap();
+        let eligible = session
+            .retention_candidates(&resource, &policy, &retention)
+            .await
+            .unwrap();
+        assert_eq!(eligible, vec![snapshot.id.clone()]);
+        assert!(
+            session
+                .apply_retention(
+                    &resource,
+                    &policy,
+                    &retention,
+                    std::slice::from_ref(&foreign.id)
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            session
+                .apply_retention(&resource, &policy, &retention, &eligible)
+                .await
+                .unwrap(),
+            eligible
+        );
+        session.prune().await.unwrap();
+        let kept = session.snapshots().await.unwrap();
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().any(|item| item.id == foreign.id));
+        assert!(kept.iter().any(|item| item.id == latest.id));
         assert!(
             Session::open(
                 &root,
@@ -99,7 +146,23 @@ async fn encrypted_repository_snapshots_checks_restore_and_policy_isolation() {
         false,
     )
     .unwrap();
-    assert_eq!(session.snapshots().await.unwrap()[0].id, snapshot.id);
+    assert_eq!(session.snapshots().await.unwrap().len(), 2);
+    let retained = session
+        .snapshots()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| item.tags.contains(&format!("syscraft-resource:{resource}")))
+        .unwrap();
+    let target = session
+        .restore(&retained.id, &resource, &policy)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(target.join("application.txt")).unwrap(),
+        b"private application content"
+    );
+
     drop(session);
     let mut wrong = repository;
     wrong.password = Secret("c".repeat(64));

@@ -965,6 +965,36 @@ async fn reconcile(
     op: &Operation,
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
+    if let Action::BackupOperation { spec } = &op.request {
+        {
+            let mut journal = store.journal.lock().await;
+            if journal
+                .operations
+                .values()
+                .any(|operation| operation.status == "Running")
+            {
+                return Ok(receipt);
+            }
+            let mut active = receipt.clone();
+            active.status = "Running".into();
+            journal.operations.insert(op.id.clone(), active);
+            store.save(&journal).await?;
+        }
+        let recovered = tokio::time::timeout(
+            std::time::Duration::from_secs(120),
+            crate::backup::adapters::recover_interrupted(store, op, spec),
+        )
+        .await;
+        if matches!(recovered, Ok(Ok(true))) {
+            receipt.status = "Failed".into();
+            receipt.manual_intervention = false;
+            receipt.code = Some("backup_interrupted_cleaned".into());
+        }
+        let mut journal = store.journal.lock().await;
+        journal.operations.insert(op.id.clone(), receipt.clone());
+        store.save(&journal).await?;
+        return Ok(receipt);
+    }
     if let Action::ProxyOperation { spec } = &op.request
         && spec.command == "migrate"
     {

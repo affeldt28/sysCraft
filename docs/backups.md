@@ -58,7 +58,79 @@ and reads the restored tables before the console marks the database ready.
 
 MariaDB dumps that include routines or events are rejected. The logical
 restore supports matching engine versions. Existing database overwrite,
-WordPress and Docker volume restoration, applied retention and pruning,
-crash reconciliation, and full control-plane recovery remain open.
+WordPress restoration, overwrite of existing Docker volumes, and a full
+control-plane recovery drill remain open. Interrupted backup recovery checks
+recorded temporary resources and requires manual review for uncertain outcomes.
 Configuration snapshots contain bounded definitions and encrypted secret
 records. They do not contain a complete control-plane database backup.
+
+### Review retention and prune a repository
+
+In **Repositories**, select a repository and a retention policy. Run **Preview
+retention** and review the full snapshot IDs. The initiating administrator can
+apply the review within 15 minutes by typing the repository name. The agent
+recomputes the preview under the repository lock and requires an exact match
+before forgetting those IDs. It checks that other snapshots still exist and
+checks repository integrity before reporting success.
+
+**Prune repository** is a separately confirmed operation that reclaims
+unreferenced data. The agent checks the repository before and after pruning and
+uses Restic's native locks. A failed maintenance operation can require
+inspection of the repository before further jobs are admitted.
+
+### Recover the control-plane database on a replacement host
+
+Keep an encrypted off-host PostgreSQL dump together with the SysCraft revision,
+the PostgreSQL major version and the deployment topology. Save the active and
+retired database encryption keys, the authentication secret, agent tokens and
+remote enrollment configuration separately in protected recovery storage.
+Keep independently usable repository recovery exports and off-host copies of
+local repositories. Preserve the agent ownership journal with the corresponding
+managed workload storage when that infrastructure must be recovered.
+
+Run these commands with Docker Compose from the deployment checkout. The
+destination for the dump must be private, encrypted storage on a recoverable
+system. The dump includes authentication records and encrypted application
+secrets.
+
+```sh
+umask 077
+: "${SYSCRAFT_RECOVERY_MEDIA:?Set the encrypted recovery mount}"
+docker compose -f ops/production/compose.yaml exec -T postgres \
+  pg_dump --format=custom --no-owner --no-privileges \
+  --username=syscraft_cluster_admin --dbname=syscraft \
+  > "$SYSCRAFT_RECOVERY_MEDIA/control-plane.dump"
+```
+
+On an isolated replacement host, restore the matching version and protected
+configuration. Start only the PostgreSQL service. Provision the
+`syscraft_control` role and an empty `syscraft` database using the existing
+deployment bootstrap, before running application setup. Restore into this
+empty database as the application owner.
+
+```sh
+: "${SYSCRAFT_RECOVERY_MEDIA:?Set the encrypted recovery mount}"
+docker compose -f ops/production/compose.yaml exec -T postgres \
+  pg_restore --exit-on-error --single-transaction --no-owner --no-privileges \
+  --username=syscraft_cluster_admin --role=syscraft_control --dbname=syscraft \
+  < "$SYSCRAFT_RECOVERY_MEDIA/control-plane.dump"
+```
+
+Start the console with the recovered keyring and the restored PostgreSQL
+database on an isolated network. Keep production agents disconnected during
+validation. Check administrator sign-in, decryption of a known retained secret,
+repository access and the enrolled identities before reconnecting agents.
+Inspect outstanding operations and compare the ownership journal to the
+recovered infrastructure before dispatching mutations. The isolated CI drill provisions a second PostgreSQL cluster with the
+production role bootstrap. It removes the source cluster before import,
+uses the matching external keyring to decrypt a credential and reopen the
+independent encrypted Restic repository, and checks administrator sign-in. A full replacement installation with agent
+reconnection and infrastructure reconciliation remains pending.
+
+### Restore into a new Docker volume
+
+Choose **Restore as a new volume** on a volume snapshot and supply an unused
+name. The agent validates the archive before creating the volume and rereads
+the extracted files to check their contents, permissions and ownership.
+Restoration into a retained bind directory or a volume with the same name is
+rejected. A failed volume restore requires operator inspection before use.

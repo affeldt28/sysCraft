@@ -222,16 +222,16 @@ impl Quiesced {
 }
 impl Drop for Quiesced {
     fn drop(&mut self) {
-        let mut pending = Self {
-            operation_id: self.operation_id.clone(),
-            store: self.store.clone(),
-            docker: self.docker.clone(),
-            containers: std::mem::take(&mut self.containers),
-        };
-        if pending.containers.is_empty() {
+        if self.containers.is_empty() {
             return;
         }
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let mut pending = Self {
+                operation_id: self.operation_id.clone(),
+                store: self.store.clone(),
+                docker: self.docker.clone(),
+                containers: std::mem::take(&mut self.containers),
+            };
             runtime.spawn(async move {
                 let _ = pending.resume().await;
                 pending.containers.clear();
@@ -239,6 +239,7 @@ impl Drop for Quiesced {
         }
     }
 }
+
 async fn quiesce_volume(
     store: &Store,
     op: &Operation,
@@ -316,17 +317,20 @@ async fn quiesce_volume(
                     .push(owned.clone());
                 store.save(&journal).await?;
             }
-            docker
-                .stop_container(
+            guard.containers.push(owned);
+            tokio::time::timeout(
+                std::time::Duration::from_secs(45),
+                docker.stop_container(
                     &id,
                     Some(StopContainerOptions {
                         t: Some(30),
                         ..Default::default()
                     }),
-                )
-                .await
-                .map_err(crate::docker::docker_error)?;
-            guard.containers.push(owned);
+                ),
+            )
+            .await
+            .map_err(|_| BackupError::Timeout)?
+            .map_err(crate::docker::docker_error)?;
         }
     }
     Ok((guard, selected))
@@ -352,8 +356,9 @@ async fn capture_volume(
     }
     drop(record);
     let (guard, selected) = quiesce_volume(store, op, &docker, &volume, offline).await?;
+    super::coordinator::stage(store, op, "volume_writers_checked", 20).await?;
     let mut temporary = None;
-    let (container, path) = if let Some(source) = selected {
+    let (container, path) = if let Some(source) = selected.filter(|_| !offline) {
         source
     } else {
         let h = helper(
@@ -373,6 +378,7 @@ async fn capture_volume(
         temporary = Some(h);
         source
     };
+    super::coordinator::stage(store, op, "reading_volume_archive", 25).await?;
     let raw = payload.join("files.raw.tar");
     let maximum = session.limits.temporary_bytes / 3;
     docker_stream::archive(&docker, &container.docker_id, &path, &raw, maximum).await?;
@@ -1121,4 +1127,335 @@ pub(super) async fn restore_database(
         .map_err(|_| ApiError::Internal)?;
     }
     result
+}
+
+pub(super) async fn restore_volume(
+    store: &Store,
+    op: &Operation,
+    session: &Session,
+    archive: &Path,
+    name: &str,
+) -> std::result::Result<Value, ApiError> {
+    let expected = volume_signature(archive, false)?;
+    if let Some(root) = std::env::var_os("SYSCRAFT_VOLUME_ROOT") {
+        match std::fs::symlink_metadata(std::path::PathBuf::from(root).join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(_) => return Err(ApiError::Conflict),
+            Err(_) => return Err(BackupError::Storage.into()),
+        }
+    }
+    super::coordinator::stage(store, op, "creating_restore_volume", 40).await?;
+    let volume = resource(
+        store,
+        op,
+        &op.id,
+        "restore-volume",
+        Action::VolumeCreate { name: name.into() },
+    )
+    .await?;
+    let docker = crate::docker::connect()?;
+    verify(&docker, &volume, store).await?;
+    let mut container = helper(
+        store,
+        op,
+        &op.id,
+        "busybox:1.37.0",
+        vec![],
+        vec![Mount {
+            resource_id: volume.resource_id.clone(),
+            destination: "/restore".into(),
+            read_only: false,
+        }],
+    )
+    .await?;
+    let result = async {
+        super::coordinator::stage(store, op, "extracting_volume_archive", 60).await?;
+        docker_stream::upload_archive(&docker, &container.owned.docker_id, "/restore", archive)
+            .await?;
+        let inspected = session.workspace.join("volume-readback.tar");
+        docker_stream::archive(
+            &docker,
+            &container.owned.docker_id,
+            "/restore",
+            &inspected,
+            session.limits.temporary_bytes.saturating_sub(
+                std::fs::metadata(archive)
+                    .map_err(|_| BackupError::Storage)?
+                    .len(),
+            ),
+        )
+        .await?;
+        if expected != volume_signature(&inspected, true)? {
+            return Err(BackupError::Integrity.into());
+        }
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    container.finish().await?;
+    result?;
+    Ok(
+        json!({"verification":"restore_tested","restored_resource_id":volume.resource_id,
+        "restored_docker_id":volume.docker_id,"verified_files":expected.len()}),
+    )
+}
+
+type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
+
+fn volume_signature(
+    path: &Path,
+    wrapped: bool,
+) -> super::Result<BTreeMap<std::path::PathBuf, VolumeEntry>> {
+    use sha2::{Digest, Sha256};
+    use std::{io::Read, path::Component};
+    let input = std::fs::File::open(path).map_err(|_| BackupError::Storage)?;
+    let mut archive = tar::Archive::new(input);
+    let mut entries = BTreeMap::new();
+    for entry in archive.entries().map_err(|_| BackupError::Integrity)? {
+        let mut entry = entry.map_err(|_| BackupError::Integrity)?;
+        let path = entry.path().map_err(|_| BackupError::Integrity)?;
+        let path = path
+            .components()
+            .skip(usize::from(wrapped))
+            .filter_map(|part| match part {
+                Component::Normal(name) => Some(Ok(name)),
+                Component::CurDir => None,
+                _ => Some(Err(BackupError::Integrity)),
+            })
+            .collect::<super::Result<std::path::PathBuf>>()?;
+        if path.as_os_str().is_empty() {
+            if wrapped && entry.header().entry_type().is_dir() {
+                continue;
+            }
+            return Err(BackupError::Integrity);
+        }
+        let header = entry.header();
+        let kind = header.entry_type();
+        let mode = header.mode().map_err(|_| BackupError::Integrity)?;
+        let uid = header.uid().map_err(|_| BackupError::Integrity)?;
+        let gid = header.gid().map_err(|_| BackupError::Integrity)?;
+        if mode & 0o6000 != 0
+            || uid > u32::MAX.into()
+            || gid > u32::MAX.into()
+            || entries.len() >= 100000
+        {
+            return Err(BackupError::Integrity);
+        }
+        let data = if kind.is_file() {
+            let mut hash = Sha256::new();
+            let mut buffer = [0_u8; 65536];
+            loop {
+                let count = entry
+                    .read(&mut buffer)
+                    .map_err(|_| BackupError::Integrity)?;
+                if count == 0 {
+                    break;
+                }
+                hash.update(&buffer[..count]);
+            }
+            hash.finalize().to_vec()
+        } else if kind.is_symlink() {
+            let link = entry
+                .link_name()
+                .map_err(|_| BackupError::Integrity)?
+                .ok_or(BackupError::Integrity)?;
+            if link
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+            {
+                return Err(BackupError::Integrity);
+            }
+            link.as_os_str().as_encoded_bytes().to_vec()
+        } else if kind.is_dir() {
+            vec![]
+        } else {
+            return Err(BackupError::Integrity);
+        };
+        if entries
+            .insert(path, (kind.as_byte(), mode & 0o1777, uid, gid, data))
+            .is_some()
+        {
+            return Err(BackupError::Integrity);
+        }
+    }
+    if entries.keys().any(|path| {
+        path.ancestors().skip(1).any(|ancestor| {
+            entries
+                .get(ancestor)
+                .is_some_and(|metadata| !tar::EntryType::new(metadata.0).is_dir())
+        })
+    }) {
+        return Err(BackupError::Integrity);
+    }
+    Ok(entries)
+}
+
+pub async fn recover_interrupted(
+    store: &Store,
+    op: &Operation,
+    spec: &super::coordinator::Spec,
+) -> std::result::Result<bool, ApiError> {
+    use super::coordinator::Request;
+    spec.validate(op)?;
+    let recovery = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&op.id)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(workspace) = &recovery.workspace {
+        super::repository::remove_recorded_workspace(&super::coordinator::root(), workspace)?;
+    }
+    if !recovery.helpers.is_empty() || !recovery.stopped.is_empty() || !recovery.readers.is_empty()
+    {
+        let docker = crate::docker::connect()?;
+        for helper in recovery.helpers {
+            let owner = own(store, &helper.resource_id, "container").await?;
+            if owner.docker_id != helper.docker_id
+                || owner.resource_id
+                    != component(
+                        &owner.project_id,
+                        &format!("backup-{}", op.id.replace('-', "")),
+                    )
+            {
+                return Err(ApiError::Forbidden);
+            }
+            match verify(&docker, &helper, store).await {
+                Ok(_) => docker_stream::remove_helper(&docker, &helper.docker_id).await?,
+                Err(ApiError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let mut guard = Quiesced {
+            operation_id: op.id.clone(),
+            store: store.clone(),
+            docker: docker.clone(),
+            containers: recovery.stopped,
+        };
+        guard.resume().await?;
+        if !recovery.readers.is_empty() {
+            let source = match &spec.request {
+                Request::Backup {
+                    source: Source::Database { database } | Source::Website { database, .. },
+                    ..
+                } => database,
+                _ => return Err(ApiError::Conflict),
+            };
+            let record = store
+                .journal
+                .lock()
+                .await
+                .databases
+                .get(&source.instance_id)
+                .cloned()
+                .ok_or(ApiError::Forbidden)?;
+            let engine = record.configuration.engine;
+            let name = Identifier::new(
+                engine,
+                record
+                    .databases
+                    .get(&source.database_id)
+                    .ok_or(ApiError::Forbidden)?,
+            )?;
+            let owner = record
+                .owners
+                .get(&source.database_id)
+                .and_then(|id| record.users.get(id))
+                .and_then(|value| value.split_once('@'))
+                .map(|(name, _)| Identifier::new(engine, name))
+                .transpose()?;
+            let (_, endpoint, _) = target(&docker, store, &source.instance_id, engine).await?;
+            let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+            let admin_user = service_user(&source.instance_id, false);
+            let admin_password = Password::new(source.admin_password.0.clone())?;
+            let mut admin =
+                Client::connect(engine, &endpoint, &admin_user, &admin_password).await?;
+            for (reader, (instance_id, database_id)) in recovery.readers {
+                if instance_id != source.instance_id
+                    || database_id != source.database_id
+                    || reader != format!("backup_{}", op.id.replace('-', ""))
+                {
+                    return Err(ApiError::Forbidden);
+                }
+                let reader = Identifier::new(engine, &reader)?;
+                let account_host = (engine == Engine::Mariadb).then_some("%");
+                if admin.user_exists(&reader, account_host).await? {
+                    let mut scoped = Client::connect_database(
+                        engine,
+                        &endpoint,
+                        &admin_user,
+                        &admin_password,
+                        &name,
+                    )
+                    .await?;
+                    scoped
+                        .revoke_backup_reader(&name, &reader, owner.as_ref())
+                        .await?;
+                    admin.delete_user(&reader, account_host, true).await?;
+                }
+            }
+        }
+    }
+    let safe = match &spec.request {
+        Request::Backup {
+            source,
+            policy_id,
+            run_id,
+            ..
+        } => {
+            let session = Session::open(
+                &super::coordinator::root(),
+                &store.identity,
+                spec.repository.clone(),
+                spec.limits.clone(),
+                false,
+            )?;
+            let tags = [
+                format!("syscraft-repository:{}", spec.repository.id),
+                format!("syscraft-resource:{}", source.resource_id()),
+                format!("syscraft-policy:{policy_id}"),
+                format!("syscraft-run:{run_id}"),
+            ];
+            !session
+                .snapshots()
+                .await?
+                .iter()
+                .any(|snapshot| tags.iter().all(|tag| snapshot.tags.contains(tag)))
+        }
+        Request::VerifyFiles { .. }
+        | Request::Stats
+        | Request::Inspect
+        | Request::Check { .. }
+        | Request::RetentionPreview { .. } => true,
+        _ => false,
+    };
+    let mut journal = store.journal.lock().await;
+    journal.backup_recovery.remove(&op.id);
+    store.save(&journal).await?;
+    Ok(safe)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn completed_quiesce_drops_without_starting_cleanup() {
+        let store = Store::new("fixture-token".into(), "fixture-agent".into());
+        let path =
+            std::env::temp_dir().join(format!("syscraft-quiesce-{}.sock", uuid::Uuid::new_v4()));
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let docker =
+            Docker::connect_with_socket(path.to_str().unwrap(), 1, bollard::API_DEFAULT_VERSION)
+                .unwrap();
+        drop(Quiesced {
+            operation_id: "fixture".into(),
+            store,
+            docker,
+            containers: vec![],
+        });
+        drop(listener);
+        std::fs::remove_file(path).unwrap();
+    }
 }
