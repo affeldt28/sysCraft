@@ -986,6 +986,29 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								routeStatus={observed?.status}
 								routingPending={routing.isPending}
 								tls={observed?.tls}
+								redirect={observed?.redirect}
+								onRedirectChange={
+									observed?.status === 'enabled' &&
+									!domain.primary &&
+									site.lastDeploymentAt &&
+									site.desiredState !== 'deleted'
+										? (permanent) =>
+												command.mutate({
+													command: 'domain',
+													domainChange:
+														permanent === null
+															? {
+																	action: 'clear_redirect',
+																	hostname: domain.hostname,
+																}
+															: {
+																	action: 'set_redirect',
+																	hostname: domain.hostname,
+																	permanent,
+																},
+												})
+										: undefined
+								}
 								canRequestCertificate={
 									observed?.canRequestCertificate &&
 									Boolean(site.lastDeploymentAt) &&
@@ -1314,6 +1337,8 @@ function DomainDns({
 	onRemove,
 	onPromote,
 	tls,
+	redirect,
+	onRedirectChange,
 	canRequestCertificate,
 	onTlsChange,
 	routeChangePending,
@@ -1325,6 +1350,8 @@ function DomainDns({
 	onRemove?: () => void;
 	onPromote?: () => void;
 	tls?: 'configured' | 'degraded' | null;
+	redirect?: 'permanent' | 'temporary' | null;
+	onRedirectChange?: (permanent: boolean | null) => void;
 	canRequestCertificate?: boolean;
 	onTlsChange: (action: 'request_certificate' | 'disable_tls') => void;
 	routeChangePending: boolean;
@@ -1417,6 +1444,38 @@ function DomainDns({
 								</p>
 							)}
 						</>
+					)}
+				</div>
+			)}
+			{onRedirectChange && (
+				<div className="flex flex-wrap items-center gap-2 py-2 text-sm">
+					{redirect && <p>HTTP {redirect} redirect to the primary domain.</p>}
+					{redirect !== 'temporary' && (
+						<Button
+							variant="outline"
+							disabled={routeChangePending}
+							onClick={() => onRedirectChange(false)}
+						>
+							Set temporary HTTP redirect
+						</Button>
+					)}
+					{redirect !== 'permanent' && (
+						<Button
+							variant="outline"
+							disabled={routeChangePending}
+							onClick={() => onRedirectChange(true)}
+						>
+							Set permanent HTTP redirect
+						</Button>
+					)}
+					{redirect && (
+						<Button
+							variant="outline"
+							disabled={routeChangePending}
+							onClick={() => onRedirectChange(null)}
+						>
+							Clear HTTP redirect
+						</Button>
 					)}
 				</div>
 			)}

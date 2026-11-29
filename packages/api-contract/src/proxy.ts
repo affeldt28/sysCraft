@@ -48,6 +48,7 @@ export const proxyObservationSchema = z.object({
 				status: z.string().nullable(),
 				service: z.string().nullable(),
 				entry_points: z.array(z.string()).nullable(),
+				redirect_permanent: z.boolean().nullable().optional(),
 				cert_resolver: z.string().nullable().optional(),
 				errors: z.array(z.string()).nullable(),
 			}),

@@ -156,10 +156,23 @@ export const websiteCommandSchema = z
 		]),
 		domainChange: z
 			.object({
-				action: z.enum(['add', 'remove', 'promote', 'request_certificate', 'disable_tls']),
+				action: z.enum([
+					'add',
+					'remove',
+					'promote',
+					'request_certificate',
+					'disable_tls',
+					'set_redirect',
+					'clear_redirect',
+				]),
 				hostname: websiteHostnameSchema,
+				permanent: z.boolean().optional(),
 			})
 			.strict()
+			.refine(
+				(change) => (change.action === 'set_redirect') === (change.permanent !== undefined),
+				'Select a temporary or permanent redirect for this operation.',
+			)
 			.optional(),
 		wordpressCommand: wordpressCommandSchema.optional(),
 		slug: wordpressSlugSchema.optional(),

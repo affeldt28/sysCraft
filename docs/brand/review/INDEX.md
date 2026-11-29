@@ -173,3 +173,11 @@ offer a certificate request.
 
 - [Light desktop Domains view](screenshots/syscraft-domain-tls-light.png)
 - [Dark mobile Domains view with focus](screenshots/syscraft-domain-tls-dark.png)
+
+## WordPress alias redirects
+
+Captured with an assigned alias on a deployed WordPress site behind Traefik in
+the disposable acceptance environment.
+
+- [Light desktop redirect controls](screenshots/syscraft-alias-redirect-light.png)
+- [Dark mobile redirect controls with focus](screenshots/syscraft-alias-redirect-dark.png)

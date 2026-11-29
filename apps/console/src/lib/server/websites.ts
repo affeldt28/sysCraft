@@ -184,9 +184,20 @@ export async function websiteRouting(id: string, requestId: string) {
 				: tlsRouter
 					? ('degraded' as const)
 					: null;
+		const redirectRouter = proxy.routers?.find(
+			(candidate) => candidate.name === `${routerName}-redirect-${hostname}@file`,
+		);
+		const redirect =
+			redirectRouter?.status === 'enabled' &&
+			typeof redirectRouter.redirect_permanent === 'boolean'
+				? redirectRouter.redirect_permanent
+					? ('permanent' as const)
+					: ('temporary' as const)
+				: null;
 		const domain = {
 			hostname,
 			tls,
+			redirect,
 			canRequestCertificate:
 				resolverAvailable &&
 				!tlsRouter &&
@@ -196,6 +207,7 @@ export async function websiteRouting(id: string, requestId: string) {
 		};
 		if (proxy.status !== 'running') return { ...domain, status: proxy.status };
 		if (proxy.observation !== 'available') return { ...domain, status: 'unavailable' as const };
+		if (redirect) return { ...domain, status: 'enabled' as const };
 		if (!router || !hostRules.has(`Host(\`${hostname}\`)`))
 			return { ...domain, status: 'missing' as const };
 		if (router.status !== 'enabled') return { ...domain, status: 'disabled' as const };

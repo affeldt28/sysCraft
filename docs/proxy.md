@@ -34,7 +34,7 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 - Domain/route entities and Docker application backends.
 - Explicit migration of existing static configuration and verified HTTPS activation for WordPress.
 - Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
-- Controlled reusable middleware and managed domain redirects.
+- HTTP-to-HTTPS and cross-site redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
 
 Phase 7 database management remains outside this work.
@@ -118,3 +118,18 @@ It reports trust and expiration per endpoint. Scheduled renewal monitoring and
 automated ACME acceptance remain open. HTTP remains
 available while Traefik handles the request, and WordPress continues using
 its configured HTTP canonical URL.
+
+
+### Redirect a WordPress alias
+
+Choose **Set temporary HTTP redirect** or **Set permanent HTTP redirect** on an
+assigned alias. Traefik redirects the HTTP request to the site's current HTTP
+primary hostname and preserves the path and query string. The alias must belong
+to the same website. **Clear HTTP redirect** restores direct HTTP routing for
+the alias. HTTPS requests continue to use their own routers.
+
+The agent verifies each redirect router and its middleware before accepting the
+configuration. It preserves the site's security middleware. Promoting a
+redirected alias removes its redirect and retargets other aliases to the new
+primary. If the WordPress canonical URL update fails, the agent restores the
+previous routing configuration.

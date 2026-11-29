@@ -195,8 +195,21 @@ struct Backend {
 }
 #[derive(Serialize)]
 struct Http {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    middlewares: BTreeMap<String, RedirectMiddleware>,
     routers: BTreeMap<String, Router>,
     services: BTreeMap<String, Service>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RedirectMiddleware {
+    redirect_regex: RedirectRegex,
+}
+#[derive(Serialize)]
+struct RedirectRegex {
+    regex: &'static str,
+    replacement: String,
+    permanent: bool,
 }
 #[derive(Serialize)]
 pub struct Dynamic {
@@ -214,6 +227,7 @@ impl Dynamic {
         let key = format!("site-{id}");
         Ok(Self {
             http: Http {
+                middlewares: BTreeMap::new(),
                 routers: BTreeMap::from([(
                     key.clone(),
                     Router {
@@ -262,6 +276,61 @@ impl Dynamic {
                         cert_resolver: "syscraft",
                     }),
                     middlewares: vec![],
+                },
+            );
+        }
+        Ok(self)
+    }
+    fn with_redirects(
+        mut self,
+        id: &str,
+        hosts: &[String],
+        redirects: &BTreeMap<String, bool>,
+        port: u16,
+    ) -> Result<Self, ApiError> {
+        if redirects.is_empty() {
+            return Ok(self);
+        }
+        let base = format!("site-{id}");
+        let primary = &hosts[0];
+        self.http
+            .routers
+            .get_mut(&base)
+            .ok_or(ApiError::Internal)?
+            .rule = hosts
+            .iter()
+            .filter(|hostname| !redirects.contains_key(*hostname))
+            .map(|hostname| format!("Host(`{hostname}`)"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        let origin = if port == 80 {
+            format!("http://{primary}")
+        } else {
+            format!("http://{primary}:{port}")
+        };
+        for (hostname, permanent) in redirects {
+            if !hosts.iter().skip(1).any(|host| host == hostname) {
+                return Err(ApiError::Validation);
+            }
+            let key = format!("{base}-redirect-{hostname}");
+            self.http.middlewares.insert(
+                key.clone(),
+                RedirectMiddleware {
+                    redirect_regex: RedirectRegex {
+                        regex: "^http://[^/?#]+(/.*)$",
+                        replacement: format!("{origin}${{1}}"),
+                        permanent: *permanent,
+                    },
+                },
+            );
+            self.http.routers.insert(
+                key.clone(),
+                Router {
+                    rule: format!("Host(`{hostname}`)"),
+                    entry_points: vec!["web".into()],
+                    service: base.clone(),
+                    tls: None,
+                    middlewares: vec![format!("{key}@file")],
                 },
             );
         }
@@ -410,28 +479,45 @@ async fn file_command(
     Ok(())
 }
 pub(crate) fn effective(actual: &Value, expected: &Value) -> bool {
-    ["routers", "services"].iter().all(|kind| {
-        expected["http"][kind].as_object().is_none_or(|items| {
-            items.iter().all(|(key, value)| {
-                let actual = &actual[kind][format!("{key}@file")];
-                actual["status"] == "enabled"
-                    && if *kind == "routers" {
-                        actual["middlewares"]
-                            .as_array()
-                            .map_or(&[][..], |v| v.as_slice())
-                            == value["middlewares"]
+    let middlewares_match = expected["http"]["middlewares"]
+        .as_object()
+        .is_none_or(|items| {
+            items.iter().all(|(name, configuration)| {
+                let observed = &actual["middlewares"][format!("{name}@file")];
+                let spec = &configuration["redirectRegex"];
+                if !spec.is_object() {
+                    return true;
+                }
+                let redirect = &observed["redirectRegex"];
+                observed["status"] == "enabled"
+                    && redirect["regex"] == spec["regex"]
+                    && redirect["replacement"] == spec["replacement"]
+                    && redirect["permanent"].as_bool().unwrap_or(false) == spec["permanent"]
+            })
+        });
+    middlewares_match
+        && ["routers", "services"].iter().all(|kind| {
+            expected["http"][kind].as_object().is_none_or(|items| {
+                items.iter().all(|(key, value)| {
+                    let actual = &actual[kind][format!("{key}@file")];
+                    actual["status"] == "enabled"
+                        && if *kind == "routers" {
+                            actual["middlewares"]
                                 .as_array()
                                 .map_or(&[][..], |v| v.as_slice())
-                            && actual["rule"] == value["rule"]
-                            && actual["service"] == value["service"]
-                            && actual["entryPoints"] == value["entryPoints"]
-                            && actual["tls"]["certResolver"] == value["tls"]["certResolver"]
-                    } else {
-                        actual["loadBalancer"]["servers"] == value["loadBalancer"]["servers"]
-                    }
+                                == value["middlewares"]
+                                    .as_array()
+                                    .map_or(&[][..], |v| v.as_slice())
+                                && actual["rule"] == value["rule"]
+                                && actual["service"] == value["service"]
+                                && actual["entryPoints"] == value["entryPoints"]
+                                && actual["tls"]["certResolver"] == value["tls"]["certResolver"]
+                        } else {
+                            actual["loadBalancer"]["servers"] == value["loadBalancer"]["servers"]
+                        }
+                })
             })
         })
-    })
 }
 async fn wait_effective(
     docker: &Docker,
@@ -443,6 +529,7 @@ async fn wait_effective(
         .as_object()
         .ok_or(ApiError::Internal)?;
     let tls_prefix = format!("site-{id}-tls-");
+    let redirect_prefix = format!("site-{id}-redirect-");
     for _ in 0..24 {
         if api(docker, proxy, "/api/rawdata")
             .await
@@ -450,7 +537,7 @@ async fn wait_effective(
                 effective(&actual, expected)
                     && actual["routers"].as_object().is_some_and(|observed| {
                         observed.keys().all(|name| {
-                            !name.starts_with(&tls_prefix)
+                            !(name.starts_with(&tls_prefix) || name.starts_with(&redirect_prefix))
                                 || name
                                     .strip_suffix("@file")
                                     .is_none_or(|key| routers.contains_key(key))
@@ -471,15 +558,15 @@ pub async fn apply_website(
     id: &str,
     hosts: &[String],
 ) -> Result<(), ApiError> {
-    let tls_hosts = store
+    let (tls_hosts, redirects) = store
         .journal
         .lock()
         .await
         .websites
         .get(id)
-        .map(|site| site.tls_hosts.clone())
+        .map(|site| (site.tls_hosts.clone(), site.redirects.clone()))
         .unwrap_or_default();
-    write_website_routes(store, server, id, hosts, &tls_hosts, false).await
+    write_website_routes(store, server, id, hosts, &tls_hosts, &redirects, false).await
 }
 
 pub async fn edit_website_routes(
@@ -488,8 +575,9 @@ pub async fn edit_website_routes(
     id: &str,
     hosts: &[String],
     tls_hosts: &BTreeSet<String>,
+    redirects: &BTreeMap<String, bool>,
 ) -> Result<(), ApiError> {
-    write_website_routes(store, server, id, hosts, tls_hosts, true).await
+    write_website_routes(store, server, id, hosts, tls_hosts, redirects, true).await
 }
 
 async fn write_website_routes(
@@ -498,9 +586,16 @@ async fn write_website_routes(
     id: &str,
     hosts: &[String],
     tls_hosts: &BTreeSet<String>,
+    redirects: &BTreeMap<String, bool>,
     require_existing_route: bool,
 ) -> Result<(), ApiError> {
+    let docker = connect()?;
+    let proxy = own(store, &component(server, "proxy"), "container").await?;
+    let observed = verify(&docker, &proxy, store).await?;
     let mut dynamic = Dynamic::website(id, hosts)?.with_tls(id, hosts, tls_hosts)?;
+    if !redirects.is_empty() {
+        dynamic = dynamic.with_redirects(id, hosts, redirects, bound_http_port(&observed)?)?;
+    }
     if let Some(security) = store
         .journal
         .lock()
@@ -523,13 +618,11 @@ async fn write_website_routes(
             if security.policy.secure_headers {
                 middlewares.push("syscraft-headers@file".into());
             }
+            middlewares.append(&mut router.middlewares);
             router.middlewares = middlewares;
         }
     }
     let expected = serde_json::to_value(dynamic).map_err(|_| ApiError::Internal)?;
-    let docker = connect()?;
-    let proxy = own(store, &component(server, "proxy"), "container").await?;
-    let observed = verify(&docker, &proxy, store).await?;
     if !tls_hosts.is_empty() && observed_acme_environment(&observed).is_none() {
         return Err(ApiError::Conflict);
     }
@@ -560,6 +653,7 @@ async fn write_website_routes(
         routers.iter().any(|(key, router)| {
             key != &format!("site-{id}@file")
                 && !key.starts_with(&format!("site-{id}-tls-"))
+                && !key.starts_with(&format!("site-{id}-redirect-"))
                 && hosts.iter().any(|host| {
                     router["rule"]
                         .as_str()
@@ -691,8 +785,21 @@ pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
     } else {
         None
     };
-    let routers: Vec<Value> = raw.as_ref().and_then(|v| v["routers"].as_object()).map(|items| items.iter()
-        .filter(|(key,_)| key.ends_with("@file")).map(|(name,v)| json!({"name":name,"rule":v["rule"],"status":v["status"],"service":v["service"],"entry_points":v["entryPoints"],"cert_resolver":v["tls"]["certResolver"],"errors":v["error"]})).collect()).unwrap_or_default();
+    let routers: Vec<Value> = raw.as_ref().and_then(|data| data["routers"].as_object().map(|items| {
+        items.iter().filter(|(name, _)| name.ends_with("@file")).map(|(name, router)| {
+            let redirect = &data["middlewares"][name]["redirectRegex"];
+            let redirect_permanent = (redirect.is_object()
+                && data["middlewares"][name]["status"] == "enabled"
+                && router["middlewares"].as_array().is_some_and(|middlewares| middlewares.iter().any(|item| item.as_str() == Some(name))))
+                .then(|| redirect["permanent"].as_bool().unwrap_or(false));
+            json!({
+                "name": name, "rule": router["rule"], "status": router["status"],
+                "service": router["service"], "entry_points": router["entryPoints"],
+                "cert_resolver": router["tls"]["certResolver"], "redirect_permanent": redirect_permanent,
+                "errors": router["error"]
+            })
+        }).collect()
+    })).unwrap_or_default();
     Ok(
         json!({"installed":true,"resource_id":id,"docker_id":proxy.docker_id,"status":if running {"running"} else {"stopped"},
         "image":observed["Config"]["Image"],"version":version.as_ref().map(|v| &v["Version"]),
@@ -821,6 +928,40 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+    #[test]
+    fn redirects_only_route_assigned_aliases_to_the_primary() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let hosts = [
+            "site.example.org".to_owned(),
+            "alias.example.org".to_owned(),
+        ];
+        let alias = hosts[1].clone();
+        let config = Dynamic::website(&id, &hosts)
+            .unwrap()
+            .with_redirects(&id, &hosts, &BTreeMap::from([(alias.clone(), false)]), 8080)
+            .unwrap();
+        let config = serde_json::to_value(config).unwrap();
+        let base = format!("site-{id}");
+        let redirect = format!("{base}-redirect-{alias}");
+        assert_eq!(
+            config["http"]["routers"][&base]["rule"],
+            "Host(`site.example.org`)"
+        );
+        assert_eq!(
+            config["http"]["middlewares"][&redirect]["redirectRegex"],
+            json!({
+                "regex": "^http://[^/?#]+(/.*)$", "replacement": "http://site.example.org:8080${1}", "permanent": false
+            })
+        );
+        for invalid in ["site.example.org", "unassigned.example.org"] {
+            assert!(
+                Dynamic::website(&id, &hosts)
+                    .unwrap()
+                    .with_redirects(&id, &hosts, &BTreeMap::from([(invalid.into(), true)]), 80)
+                    .is_err()
+            );
+        }
     }
     #[test]
     fn acme_routes_are_scoped_to_explicit_hostnames() {
