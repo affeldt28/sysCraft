@@ -44,7 +44,7 @@ The live backup screens manage repositories and policies, queue manual captures,
 
 Database capture uses engine-matched helper images and temporary readers. PostgreSQL dumps use the custom format without ownership or ACL restoration; MariaDB uses a single transaction and refuses non-InnoDB tables. WordPress capture requires its managed database association and combines files with a logical database dump. Offline website/volume capture stops only verified, managed writers and resumes those writers before repository upload. Online capture is explicitly best effort. Managed database volumes cannot be captured as ordinary volumes.
 
-Archives reject escaping paths and links, hard links, device entries and privileged modes. Temporary data and child output are bounded. Cleanup intents persist in the agent journal, including temporary readers, helpers and stopped writers; unresolved crash cleanup still needs operator reconciliation. Failed captures are not automatically replayed.
+Archives reject escaping paths and links, hard links, device entries and privileged modes. Temporary data and child output are bounded. Cleanup intents persist in the agent journal, including temporary readers, helpers and stopped writers. Recovery finishes any recorded stop before resuming its writer. Completed operations persist verification and terminal status together, so resubmitting the same operation after an agent restart returns the stored receipt. Unresolved crash cleanup still needs operator reconciliation. Failed captures are never automatically replayed.
 
 ### Restore a logical database into a new database
 
@@ -58,8 +58,8 @@ and reads the restored tables before the console marks the database ready.
 
 MariaDB dumps that include routines or events are rejected. The logical
 restore supports matching engine versions. Existing database overwrite,
-WordPress restoration, overwrite of existing Docker volumes, and a full
-control-plane recovery drill remain open. Interrupted backup recovery checks
+WordPress restoration, and overwrite of existing Docker volumes remain open.
+Interrupted backup recovery checks
 recorded temporary resources and requires manual review for uncertain outcomes.
 Configuration snapshots contain bounded definitions and encrypted secret
 records. They do not contain a complete control-plane database backup.
@@ -120,12 +120,14 @@ Start the console with the recovered keyring and the restored PostgreSQL
 database on an isolated network. Keep production agents disconnected during
 validation. Check administrator sign-in, decryption of a known retained secret,
 repository access and the enrolled identities before reconnecting agents.
-Inspect outstanding operations and compare the ownership journal to the
-recovered infrastructure before dispatching mutations. The isolated CI drill provisions a second PostgreSQL cluster with the
-production role bootstrap. It removes the source cluster before import,
-uses the matching external keyring to decrypt a credential and reopen the
-independent encrypted Restic repository, and checks administrator sign-in. A full replacement installation with agent
-reconnection and infrastructure reconciliation remains pending.
+Inspect outstanding operations and compare the ownership journal to the recovered
+infrastructure before dispatching mutations. The isolated CI drill provisions a
+second PostgreSQL cluster with the production role bootstrap and removes the
+source cluster before import. It verifies administrator sign-in, decrypts a
+credential with the matching external keyring, reconnects the enrolled agent,
+and runs a queued file verification against the independently retained Restic
+repository. It compares the recovered ownership record with a live Docker
+volume and checks that the set of managed volumes did not change.
 
 ### Restore into a new Docker volume
 
@@ -134,3 +136,8 @@ name. The agent validates the archive before creating the volume and rereads
 the extracted files to check their contents, permissions and ownership.
 Restoration into a retained bind directory or a volume with the same name is
 rejected. A failed volume restore requires operator inspection before use.
+
+Choose **Test volume restore** on a volume snapshot to run the same archive
+validation and readback comparison inside a disposable Docker container.
+The container has no network or mounted volumes. The test removes it before
+recording functional verification and creates no managed restore target.

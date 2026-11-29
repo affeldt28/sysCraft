@@ -18,15 +18,17 @@ vi.mock('./agent', () => ({
 		const body = JSON.parse(mutation.body);
 		expect(body.backupTransition).toBeUndefined();
 		const request = body.request.spec.request;
+		const sourceId = request.source?.volume_id ?? request.source?.server_id;
+		const volume = request.source?.type === 'volume';
 		const captured =
 			request.command === 'backup'
 				? {
 						snapshot: {
-							id: 'c'.repeat(64),
+							id: (volume ? 'd' : 'c').repeat(64),
 							time: new Date().toISOString(),
 							tags: [
 								`syscraft-repository:${body.resource_id}`,
-								`syscraft-resource:${request.source.server_id}`,
+								`syscraft-resource:${sourceId}`,
 								`syscraft-policy:${request.policy_id}`,
 								`syscraft-run:${request.run_id}`,
 							],
@@ -37,15 +39,21 @@ vi.mock('./agent', () => ({
 						manifest: {
 							format: 1,
 							resource_type: request.source.type,
-							resource_id: request.source.server_id,
+							resource_id: sourceId,
 							engine_version: null,
 							engine: null,
 							consistency: request.consistency,
-							files: ['configuration.json'],
+							files: [volume ? 'files.tar' : 'configuration.json'],
 							agent_version: '0.1.0',
 						},
 					}
 				: null;
+		if (request.command === 'test_volume') {
+			expect(request).toMatchObject({
+				resource_id: expect.any(String),
+				snapshot_id: 'd'.repeat(64),
+			});
+		}
 		return {
 			id: body.id,
 			resource_id: body.resource_id,
@@ -56,27 +64,33 @@ vi.mock('./agent', () => ({
 			digest: null,
 			manual_intervention: false,
 			fingerprint: 'fixture',
-			result: captured
-				? captured
-				: body.request.spec.request.command === 'initialize'
-					? { repository_id: 'a'.repeat(64), format: 2, remote: false }
-					: request.command === 'verify_files'
-						? { verification: 'files_verified', bytes: 123 }
-						: request.command === 'retention_preview'
-							? { preview: ['c'.repeat(64)] }
-							: request.command === 'retention_apply'
-								? {
-										removed: request.approved,
-										verification: 'repository_checked',
-										full_data: false,
-									}
-								: request.command === 'prune'
-									? {
-											pruned: true,
-											verification: 'repository_checked',
-											full_data: false,
-										}
-									: { verification: 'repository_checked', full_data: false },
+			result:
+				request.command === 'test_volume'
+					? { verification: 'restore_tested', verified_files: 1 }
+					: captured
+						? captured
+						: body.request.spec.request.command === 'initialize'
+							? { repository_id: 'a'.repeat(64), format: 2, remote: false }
+							: request.command === 'verify_files'
+								? { verification: 'files_verified', bytes: 123 }
+								: request.command === 'retention_preview'
+									? { preview: ['c'.repeat(64)] }
+									: request.command === 'retention_apply'
+										? {
+												removed: request.approved,
+												verification: 'repository_checked',
+												full_data: false,
+											}
+										: request.command === 'prune'
+											? {
+													pruned: true,
+													verification: 'repository_checked',
+													full_data: false,
+												}
+											: {
+													verification: 'repository_checked',
+													full_data: false,
+												},
 		};
 	},
 }));
@@ -97,6 +111,7 @@ import {
 	backupRuns,
 	backupSecrets,
 	backupSnapshots,
+	dockerResources,
 	operations,
 	servers,
 	user,
@@ -284,6 +299,66 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		);
 		await tick();
 		expect((await backupOverview()).repositories[0]?.health).toBe('checked');
+
+		const volumeId = crypto.randomUUID();
+		await db.insert(dockerResources).values({
+			id: volumeId,
+			serverId: host!.id,
+			serverIdentity: 'backup-test-agent',
+			projectId: crypto.randomUUID(),
+			kind: 'volume',
+			name: 'fixture-volume',
+			dockerId: 'fixture-volume',
+		});
+		const volumePolicy = await saveBackupPolicy(
+			{
+				name: 'Volume test fixture',
+				repositoryId: job.resourceId,
+				source: { resourceType: 'volume', resourceId: volumeId },
+				cron: '0 * * * *',
+				timezone: 'UTC',
+				consistency: 'offline',
+				enabled: false,
+				retention: { last: 1, hourly: 0, daily: 0, weekly: 0, monthly: 0, yearly: 0 },
+				limits: {
+					timeout_seconds: 480,
+					temporary_bytes: 10485760,
+					upload_kib: 0,
+					download_kib: 0,
+				},
+			},
+			'administrator',
+		);
+		await requestBackup(
+			{
+				policyId: volumePolicy.id,
+				idempotencyKey: crypto.randomUUID(),
+				acknowledgeDowntime: true,
+			},
+			'administrator',
+		);
+		await tick();
+		const [volumeSnapshot] = await db
+			.select()
+			.from(backupSnapshots)
+			.where(eq(backupSnapshots.resourceId, volumeId));
+		const testVolume = {
+			...verify,
+			idempotencyKey: crypto.randomUUID(),
+			snapshotId: volumeSnapshot!.id,
+			mode: 'test' as const,
+		};
+		await expect(requestRestore(testVolume, 'viewer')).rejects.toThrow('forbidden');
+		await requestRestore(testVolume, 'administrator');
+		await tick();
+		const tested = await backupOverview();
+		expect(
+			tested.restores.find((restore) => restore.snapshotId === volumeSnapshot!.id),
+		).toMatchObject({ status: 'Succeeded', resourceVerified: true, targetResourceId: null });
+		expect(tested.snapshots[0]?.verification).toBe('restore_tested');
+		expect(
+			await db.select().from(dockerResources).where(eq(dockerResources.kind, 'volume')),
+		).toHaveLength(1);
 
 		expect(JSON.stringify(await backupOverview())).not.toContain(recovery.password);
 		const audit = await db.select().from(auditEvents);

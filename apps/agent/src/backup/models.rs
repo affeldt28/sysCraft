@@ -104,6 +104,10 @@ pub struct Manifest {
 pub struct RecoveryState {
     #[serde(default)]
     pub workspace: Option<String>,
+    #[serde(default)]
+    pub stopping: Option<String>,
+    #[serde(default)]
+    pub report_reconciliation: bool,
     pub stopped: Vec<crate::operations::Owned>,
     pub helpers: Vec<crate::operations::Owned>,
     pub readers: std::collections::BTreeMap<String, (String, String)>,

@@ -43,6 +43,11 @@ pub enum Request {
         policy_id: String,
         name: String,
     },
+    TestVolume {
+        snapshot_id: String,
+        resource_id: String,
+        policy_id: String,
+    },
     RetentionPreview {
         resource_id: String,
         policy_id: String,
@@ -95,6 +100,16 @@ impl Spec {
             identifier(resource_id)?;
             identifier(policy_id)?;
             target.validate(op, resource_id)?;
+        }
+        if let Request::TestVolume {
+            snapshot_id,
+            resource_id,
+            policy_id,
+        } = &self.request
+        {
+            full_snapshot(snapshot_id)?;
+            identifier(resource_id)?;
+            identifier(policy_id)?;
         }
         if let Request::RestoreVolume {
             snapshot_id,
@@ -165,19 +180,20 @@ pub async fn execute(
         spec.limits.clone(),
         matches!(spec.request, Request::Initialize),
     )?;
+    let workspace_name = session
+        .workspace
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(ApiError::Internal)?
+        .to_owned();
+    identifier(&workspace_name)?;
     {
-        let name = session
-            .workspace
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or(ApiError::Internal)?;
-        identifier(name)?;
         let mut journal = store.journal.lock().await;
         journal
             .backup_recovery
             .entry(operation.id.clone())
             .or_default()
-            .workspace = Some(name.into());
+            .workspace = Some(workspace_name.clone());
         store.save(&journal).await?;
     }
     let result = if let Request::Backup {
@@ -232,6 +248,24 @@ pub async fn execute(
         .await?;
         super::adapters::restore_database(store, operation, &session, target, &directory, &manifest)
             .await?
+    } else if let Request::TestVolume {
+        snapshot_id,
+        resource_id,
+        policy_id,
+    } = &spec.request
+    {
+        stage(store, operation, "restoring_snapshot_files", 15).await?;
+        let (directory, _, _) = super::restore::read_snapshot(
+            &session,
+            &store.identity,
+            snapshot_id,
+            resource_id,
+            policy_id,
+            "volume",
+        )
+        .await?;
+        super::adapters::test_volume(store, operation, &session, &directory.join("files.tar"))
+            .await?
     } else if let Request::RestoreVolume {
         snapshot_id,
         resource_id,
@@ -260,21 +294,37 @@ pub async fn execute(
     } else {
         repository_command(&session, &spec.request).await?
     };
+    super::repository::remove_recorded_workspace(&root(), &workspace_name)?;
     drop(session);
     let mut journal = store.journal.lock().await;
-    journal.backup_recovery.remove(&operation.id);
     let receipt = journal
         .operations
         .get_mut(&operation.id)
         .ok_or(ApiError::Internal)?;
+    let running = receipt.clone();
     receipt.result = Some(result);
-    store.save(&journal).await
+    receipt.status = "Succeeded".into();
+    receipt.progress = 100;
+    let recovery = journal.backup_recovery.remove(&operation.id);
+    // Persist verification and terminal status together so a restart can return
+    // the completed receipt without re-running infrastructure mutations.
+    if let Err(error) = store.save(&journal).await {
+        journal.operations.insert(operation.id.clone(), running);
+        if let Some(recovery) = recovery {
+            journal
+                .backup_recovery
+                .insert(operation.id.clone(), recovery);
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 async fn repository_command(session: &Session, request: &Request) -> Result<Value> {
     match request {
         Request::Backup { .. }
         | Request::VerifyFiles { .. }
         | Request::RestoreDatabase { .. }
+        | Request::TestVolume { .. }
         | Request::RestoreVolume { .. } => Err(BackupError::Validation),
         Request::Initialize => session.initialize().await,
         Request::Inspect => session.inspect().await,

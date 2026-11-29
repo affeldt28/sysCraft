@@ -31,7 +31,7 @@ jobs:
         env:
           SYSCRAFT_TEST_BACKUP_TOOLS: ${{ runner.temp }}/syscraft-backup-tools
         run: sh ops/testing/ci-worker.sh run bun ops/testing/install-backup-tools.ts
-      - name: Verify Docker operations and volume restoration against a dedicated Engine
+      - name: Verify volume restoration and interrupted capture against a dedicated Engine
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
@@ -48,7 +48,7 @@ jobs:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
           SYSCRAFT_TEST_MINIO_BIN: ${{ runner.temp }}/syscraft-backup-tools/minio
         run: sh ops/testing/ci-worker.sh run bun ops/testing/backup-storage.ts
-      - name: Verify isolated control-plane PostgreSQL recovery and keyring
+      - name: Verify control-plane replacement, keyring, agent reconnection, and recovered operations
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bun apps/console/other/test-control-plane-recovery.ts
@@ -66,6 +66,11 @@ jobs:
           SYSCRAFT_TEST_AGENT_PID_FILE: /tmp/syscraft-e2e-agent.pid
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bun run --filter web test:e2e
+      - name: Verify real Docker volume test restores and new volumes through the browser
+        env:
+          SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
+          SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
+        run: sh ops/testing/ci-worker.sh run env SYSCRAFT_TEST_BACKUP_VOLUME=1 bun run --filter web test:e2e e2e/backup-volume.spec.ts
 
       - name: Remove isolated worker
         if: always()

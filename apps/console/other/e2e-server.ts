@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
@@ -13,6 +13,22 @@ if (
 	!['/syscraft_e2e', '/syscraft_hosting_e2e'].includes(new URL(connection).pathname)
 )
 	throw new Error('Use a dedicated loopback syscraft_e2e database in SYSCRAFT_TEST_DATABASE_URL');
+const realBackup = process.env.SYSCRAFT_TEST_BACKUP_VOLUME === '1';
+if (realBackup) {
+	const engine = spawnSync('docker', [
+		'--host',
+		'unix:///var/run/docker.sock',
+		'info',
+		'--format',
+		'{{json .Labels}}',
+	]);
+	if (
+		process.env.CI !== 'true' ||
+		engine.status !== 0 ||
+		!engine.stdout.toString().includes('"io.syscraft.integration=true"')
+	)
+		throw Error('Volume backup browser tests require a dedicated Docker test engine');
+}
 const directory = await mkdtemp(join(tmpdir(), 'syscraft-e2e-'));
 const root = resolve('../..');
 const env = {
@@ -30,8 +46,9 @@ const env = {
 	SYSCRAFT_AGENT_TOKEN: randomBytes(32).toString('hex'),
 	SYSCRAFT_AGENT_ID: 'e2e-agent',
 	SYSCRAFT_AGENT_SOCKET: join(directory, 'agent.sock'),
-	SYSCRAFT_DOCKER_SOCKET:
-		process.env.SYSCRAFT_TEST_BROWSER_HOSTING === '1'
+	SYSCRAFT_DOCKER_SOCKET: realBackup
+		? '/var/run/docker.sock'
+		: process.env.SYSCRAFT_TEST_BROWSER_HOSTING === '1'
 			? process.env.SYSCRAFT_TEST_DOCKER_SOCKET!
 			: join(directory, 'docker.sock'),
 	SYSCRAFT_ADMIN_EMAIL: 'e2e@example.test',
@@ -73,7 +90,7 @@ if (
 )
 	throw Error('Hosting browser tests require their dedicated test database and Docker socket');
 const fixture = mutationFixture().server;
-if (!hosting)
+if (!hosting && !realBackup)
 	await new Promise<void>((resolve, reject) => {
 		fixture.once('error', reject);
 		fixture.listen(env.SYSCRAFT_DOCKER_SOCKET, resolve);

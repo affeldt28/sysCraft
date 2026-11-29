@@ -369,8 +369,8 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 	await administrator(actor);
 	const input = backupRestoreSchema.parse(value);
 	if (
-		!['files', 'new'].includes(input.mode) ||
-		(input.mode === 'files' && Boolean(input.targetInstanceId)) ||
+		!['files', 'new', 'test'].includes(input.mode) ||
+		(input.mode !== 'new' && Boolean(input.targetInstanceId)) ||
 		input.acknowledgeDataLoss ||
 		input.acknowledgeDowntime ||
 		input.confirmName
@@ -400,6 +400,8 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			resource_id: snapshot.resourceId,
 			policy_id: snapshot.policyId,
 		};
+		const test = input.mode === 'test';
+		if (test && snapshot.resourceType !== 'volume') throw new ControlError('validation_error');
 		const volume = input.mode === 'new' && snapshot.resourceType === 'volume';
 		if (
 			input.mode === 'new' &&
@@ -419,7 +421,13 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 				? { command: 'restore_database', ...source, target }
 				: volume
 					? { command: 'restore_volume', ...source, name: input.targetName }
-					: { command: 'verify_files', ...source, resource_type: snapshot.resourceType },
+					: test
+						? { command: 'test_volume', ...source }
+						: {
+								command: 'verify_files',
+								...source,
+								resource_type: snapshot.resourceType,
+							},
 			input.idempotencyKey,
 			actor,
 			hash,
@@ -427,7 +435,9 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 				? 'backup_restore_database'
 				: volume
 					? 'backup_restore_volume'
-					: 'backup_restore_files',
+					: test
+						? 'backup_test_volume'
+						: 'backup_restore_files',
 			{ backupTransition: { volumeName: volume ? input.targetName : undefined } },
 		);
 		await tx.insert(backupRestores).values({
@@ -643,9 +653,12 @@ export async function applyBackupResult(
 	if (receipt.status === 'Succeeded' && !result.success)
 		throw new ControlError('agent_unavailable');
 	if (
-		['backup_restore_files', 'backup_restore_database', 'backup_restore_volume'].includes(
-			row.type,
-		)
+		[
+			'backup_restore_files',
+			'backup_restore_database',
+			'backup_restore_volume',
+			'backup_test_volume',
+		].includes(row.type)
 	) {
 		const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(
 			receipt.status,
@@ -661,10 +674,18 @@ export async function applyBackupResult(
 			receipt.status === 'Succeeded' &&
 			(details?.verification !== verified ||
 				(verified === 'restore_tested' &&
+					row.type !== 'backup_test_volume' &&
 					details.restored_resource_id !== restore.targetResourceId))
 		)
 			throw new ControlError('agent_unavailable');
-		if (row.type === 'backup_restore_volume' && receipt.status === 'Succeeded') {
+		if (row.type === 'backup_test_volume' && receipt.status === 'Succeeded') {
+			if (typeof details?.verified_files !== 'number' || details.restored_resource_id)
+				throw new ControlError('agent_unavailable');
+			await tx
+				.update(backupSnapshots)
+				.set({ verification: 'restore_tested', verifiedAt: new Date() })
+				.where(eq(backupSnapshots.id, restore.snapshotId));
+		} else if (row.type === 'backup_restore_volume' && receipt.status === 'Succeeded') {
 			const { backupTransition } = z
 				.object({ backupTransition: z.object({ volumeName: z.string() }) })
 				.parse(unseal(row.payload!));

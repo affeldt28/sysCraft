@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -90,20 +90,24 @@ function operation(
 		request,
 	};
 }
+async function submit(input: ReturnType<typeof operation>) {
+	const body = JSON.stringify(input),
+		expires = String(Math.floor(Date.now() / 1000) + 45),
+		signature = createHmac('sha256', token)
+			.update(`${expires}\n${identity}\n${body}`)
+			.digest('hex');
+	const response = await http(agentSocket, '/api/v1/docker/operations', input, {
+		authorization: `Bearer ${token}`,
+		'x-syscraft-expires': expires,
+		'x-syscraft-capability': signature,
+	});
+	assert.equal(response.status, 200);
+	return response.value;
+}
 async function run(input: ReturnType<typeof operation>) {
 	for (let i = 0; i < 400; i++) {
-		const body = JSON.stringify(input),
-			expires = String(Math.floor(Date.now() / 1000) + 45),
-			signature = createHmac('sha256', token)
-				.update(`${expires}\n${identity}\n${body}`)
-				.digest('hex');
-		const response = await http(agentSocket, '/api/v1/docker/operations', input, {
-			authorization: `Bearer ${token}`,
-			'x-syscraft-expires': expires,
-			'x-syscraft-capability': signature,
-		});
-		assert.equal(response.status, 200);
-		if (response.value.status !== 'Running') return response.value;
+		const receipt = await submit(input);
+		if (receipt.status !== 'Running') return receipt;
 		await new Promise((r) => setTimeout(r, 500));
 	}
 	throw Error('Operation did not finish');
@@ -129,7 +133,12 @@ try {
 			config: {
 				name: 'syscraft-isolated-app',
 				image: 'busybox:1.37',
-				command: ['sh', '-c', 'trap "exit 0" TERM; while true; do sleep 1 & wait; done'],
+				command: [
+					'sh',
+					'-c',
+					`trap 'if [ -f /tmp/arm-stop ]; then rm /tmp/arm-stop; touch /tmp/quiescing; sleep 3; fi; exit 0' TERM
+while true; do sleep 1 & wait; done`,
+				],
 				environment: { PASSWORD: 'test-redaction' },
 				ports: [],
 				mounts: [
@@ -180,8 +189,8 @@ try {
 			secret_key: null,
 		};
 		const policy = crypto.randomUUID();
-		async function backup(request: Record<string, unknown>) {
-			const result = await run({
+		function backupOperation(request: Record<string, unknown>) {
+			return {
 				...operation(
 					{
 						action: 'backup_operation',
@@ -199,7 +208,10 @@ try {
 					repository.id,
 				),
 				project_id: repository.id,
-			});
+			};
+		}
+		async function backup(request: Record<string, unknown>) {
+			const result = await run(backupOperation(request));
 			assert.equal(result.status, 'Succeeded', JSON.stringify(result));
 			return result.result as {
 				snapshot: { id: string };
@@ -209,6 +221,49 @@ try {
 			};
 		}
 		await backup({ command: 'initialize' });
+		const interrupted = backupOperation({
+			command: 'backup',
+			source: { type: 'volume', volume_id: volume.resource_id },
+			policy_id: policy,
+			run_id: crypto.randomUUID(),
+			consistency: 'offline',
+		});
+		const writer = String(created.docker_id);
+		await fixture(['exec', writer, 'touch', '/tmp/arm-stop']);
+		assert.equal((await submit(interrupted)).status, 'Running');
+		let stopping = false;
+		for (let attempt = 0; attempt < 40 && !stopping; attempt++) {
+			stopping =
+				(
+					await fixture([
+						'exec',
+						writer,
+						'sh',
+						'-c',
+						'[ ! -f /tmp/quiescing ] || echo yes',
+					])
+				).trim() === 'yes';
+			if (!stopping) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		assert(stopping, 'The agent did not quiesce the test writer');
+		const crashed = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGKILL');
+		await crashed;
+		agent = start();
+		await ready();
+		assert.equal((await submit(interrupted)).status, 'Running');
+		const recovered = await run(interrupted);
+		assert.equal(recovered.status, 'Failed', JSON.stringify(recovered));
+		assert.equal(recovered.code, 'backup_interrupted_cleaned');
+		assert.equal(recovered.manual_intervention, false);
+		assert.deepEqual(await readdir(join(directory, 'backups', 'workspaces')), []);
+		assert.equal(
+			(await fixture(['inspect', '--format', '{{.State.Running}}', writer])).trim(),
+			'true',
+		);
+		process.stdout.write(
+			'Recovered a volume writer after killing the agent during offline capture.\n',
+		);
 		const saved = await backup({
 			command: 'backup',
 			source: { type: 'volume', volume_id: volume.resource_id },
@@ -216,6 +271,26 @@ try {
 			run_id: crypto.randomUUID(),
 			consistency: 'offline',
 		});
+		const testRestore = backupOperation({
+			command: 'test_volume',
+			snapshot_id: saved.snapshot.id,
+			resource_id: volume.resource_id,
+			policy_id: policy,
+		});
+		const tested = await run(testRestore);
+		assert.equal(tested.status, 'Succeeded', JSON.stringify(tested));
+		assert.deepEqual(tested.result, { verification: 'restore_tested', verified_files: 1 });
+		const terminated = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGKILL');
+		await terminated;
+		agent = start();
+		await ready();
+		assert.deepEqual(await run(testRestore), tested);
+		assert.deepEqual(await readdir(join(directory, 'backups', 'workspaces')), []);
+		assert.equal(
+			(await fixture(['ps', '-aq', '--filter', 'label=syscraft.backup-helper'])).trim(),
+			'',
+		);
 		const restored = await backup({
 			command: 'restore_volume',
 			snapshot_id: saved.snapshot.id,
@@ -331,8 +406,9 @@ try {
 	);
 	process.stdout.write('Dedicated Docker Engine integration passed.\n');
 } finally {
-	const stopped = new Promise((r) => agent.once('exit', r));
-	agent.kill('SIGTERM');
-	await stopped;
+	if (agent.exitCode === null && agent.signalCode === null) {
+		const stopped = new Promise((r) => agent.once('exit', r));
+		if (agent.kill('SIGTERM')) await stopped;
+	}
 	await rm(directory, { recursive: true, force: true });
 }

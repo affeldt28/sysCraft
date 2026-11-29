@@ -745,6 +745,31 @@ export function BackupHosting({
 					</p>
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
+							title="Test volume restore"
+							description="Verifies file contents, ownership, and permissions in an isolated container that is removed after the test."
+							fields={[]}
+							initial={{}}
+							submit="Queue volume restore test"
+							successMessage="Volume restore test queued."
+							onSave={async () => {
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'test',
+											targetName: 'Volume restore test',
+											acknowledgeDataLoss: false,
+											acknowledgeDowntime: false,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
+					{detailed.resourceType === 'volume' && (
+						<FieldsForm
 							title="Restore as a new volume"
 							fields={[{ name: 'name', label: 'New volume name', required: true }]}
 							initial={{ name: '' }}

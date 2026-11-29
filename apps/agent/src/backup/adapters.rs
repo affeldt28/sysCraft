@@ -194,9 +194,49 @@ struct Quiesced {
     containers: Vec<Owned>,
 }
 impl Quiesced {
+    async fn finish_stop(&self, container: &Owned) -> std::result::Result<(), ApiError> {
+        let stopped = tokio::time::timeout(
+            std::time::Duration::from_secs(45),
+            self.docker.stop_container(
+                &container.docker_id,
+                Some(StopContainerOptions {
+                    t: Some(30),
+                    ..Default::default()
+                }),
+            ),
+        )
+        .await
+        .map_err(|_| BackupError::Timeout)?;
+        match stopped {
+            Ok(())
+            | Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 304, ..
+            }) => {}
+            Err(error) => return Err(crate::docker::docker_error(error)),
+        }
+        let mut journal = self.store.journal.lock().await;
+        let recovery = journal
+            .backup_recovery
+            .get_mut(&self.operation_id)
+            .ok_or(ApiError::Internal)?;
+        recovery.stopping = None;
+        self.store.save(&journal).await
+    }
+
     async fn resume(&mut self) -> std::result::Result<(), ApiError> {
         while let Some(container) = self.containers.last() {
             verify(&self.docker, container, &self.store).await?;
+            let stopping = self
+                .store
+                .journal
+                .lock()
+                .await
+                .backup_recovery
+                .get(&self.operation_id)
+                .is_some_and(|state| state.stopping.as_ref() == Some(&container.resource_id));
+            if stopping {
+                self.finish_stop(container).await?;
+            }
             let state = self
                 .docker
                 .inspect_container(&container.docker_id, None)
@@ -309,28 +349,13 @@ async fn quiesce_volume(
         if offline && actual["State"]["Running"] == true {
             {
                 let mut journal = store.journal.lock().await;
-                journal
-                    .backup_recovery
-                    .entry(op.id.clone())
-                    .or_default()
-                    .stopped
-                    .push(owned.clone());
+                let recovery = journal.backup_recovery.entry(op.id.clone()).or_default();
+                recovery.stopping = Some(owned.resource_id.clone());
+                recovery.stopped.push(owned.clone());
                 store.save(&journal).await?;
             }
-            guard.containers.push(owned);
-            tokio::time::timeout(
-                std::time::Duration::from_secs(45),
-                docker.stop_container(
-                    &id,
-                    Some(StopContainerOptions {
-                        t: Some(30),
-                        ..Default::default()
-                    }),
-                ),
-            )
-            .await
-            .map_err(|_| BackupError::Timeout)?
-            .map_err(crate::docker::docker_error)?;
+            guard.containers.push(owned.clone());
+            guard.finish_stop(&owned).await?;
         }
     }
     Ok((guard, selected))
@@ -1168,35 +1193,76 @@ pub(super) async fn restore_volume(
         }],
     )
     .await?;
-    let result = async {
-        super::coordinator::stage(store, op, "extracting_volume_archive", 60).await?;
-        docker_stream::upload_archive(&docker, &container.owned.docker_id, "/restore", archive)
-            .await?;
-        let inspected = session.workspace.join("volume-readback.tar");
-        docker_stream::archive(
-            &docker,
-            &container.owned.docker_id,
-            "/restore",
-            &inspected,
-            session.limits.temporary_bytes.saturating_sub(
-                std::fs::metadata(archive)
-                    .map_err(|_| BackupError::Storage)?
-                    .len(),
-            ),
-        )
-        .await?;
-        if expected != volume_signature(&inspected, true)? {
-            return Err(BackupError::Integrity.into());
-        }
-        Ok::<_, ApiError>(())
-    }
-    .await;
+    let result = verify_volume_archive(store, op, session, archive, &expected, &container).await;
     container.finish().await?;
     result?;
     Ok(
         json!({"verification":"restore_tested","restored_resource_id":volume.resource_id,
         "restored_docker_id":volume.docker_id,"verified_files":expected.len()}),
     )
+}
+
+pub(super) async fn test_volume(
+    store: &Store,
+    op: &Operation,
+    session: &Session,
+    archive: &Path,
+) -> std::result::Result<Value, ApiError> {
+    let expected = volume_signature(archive, false)?;
+    super::coordinator::stage(store, op, "creating_isolated_test_environment", 40).await?;
+    let mut container = helper(store, op, &op.id, "busybox:1.37.0", vec![], vec![]).await?;
+    let outcome = async {
+        docker_stream::command_to_file(
+            &container.docker,
+            &container.owned.docker_id,
+            vec!["mkdir".into(), "/restore".into()],
+            vec![],
+            None,
+            None,
+            1024,
+        )
+        .await?;
+        verify_volume_archive(store, op, session, archive, &expected, &container).await
+    }
+    .await;
+    container.finish().await?;
+    outcome?;
+    Ok(json!({"verification":"restore_tested","verified_files":expected.len()}))
+}
+
+async fn verify_volume_archive(
+    store: &Store,
+    op: &Operation,
+    session: &Session,
+    archive: &Path,
+    expected: &BTreeMap<std::path::PathBuf, VolumeEntry>,
+    container: &Helper,
+) -> std::result::Result<(), ApiError> {
+    super::coordinator::stage(store, op, "extracting_volume_archive", 60).await?;
+    docker_stream::upload_archive(
+        &container.docker,
+        &container.owned.docker_id,
+        "/restore",
+        archive,
+    )
+    .await?;
+    let inspected = session.workspace.join("volume-readback.tar");
+    docker_stream::archive(
+        &container.docker,
+        &container.owned.docker_id,
+        "/restore",
+        &inspected,
+        session.limits.temporary_bytes.saturating_sub(
+            std::fs::metadata(archive)
+                .map_err(|_| BackupError::Storage)?
+                .len(),
+        ),
+    )
+    .await?;
+    if expected != &volume_signature(&inspected, true)? {
+        return Err(BackupError::Integrity.into());
+    }
+    Ok(())
 }
 
 type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
@@ -1424,6 +1490,7 @@ pub async fn recover_interrupted(
                 .any(|snapshot| tags.iter().all(|tag| snapshot.tags.contains(tag)))
         }
         Request::VerifyFiles { .. }
+        | Request::TestVolume { .. }
         | Request::Stats
         | Request::Inspect
         | Request::Check { .. }

@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+
+test.skip(
+	process.env.SYSCRAFT_TEST_BACKUP_VOLUME !== '1' || !process.env.SYSCRAFT_RESTIC_BIN,
+	'Requires a disposable Docker engine and pinned Restic executable',
+);
+
+function docker(args: string[]) {
+	const result = spawnSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], {
+		timeout: 60000,
+	});
+	assert.equal(result.status, 0, result.stderr.toString());
+	return result.stdout.toString().trim();
+}
+
+test('tests an isolated volume restore and creates a verified new volume', async ({
+	page,
+}, info) => {
+	test.setTimeout(240000);
+	const host = 'Volume recovery fixture';
+	const repository = 'Volume recovery repository';
+	const policy = 'Volume recovery policy';
+	const source = 'syscraft-restore-fixture';
+	const target = 'syscraft-restored-fixture';
+	await page.goto('/login');
+	await page.getByLabel('Email', { exact: true }).fill('e2e@example.test');
+	await page.getByLabel('Password', { exact: true }).fill('isolated-e2e-password-123!');
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+
+	await page.goto('/servers/new');
+	await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(host);
+	await page.getByRole('textbox', { name: 'Hostname', exact: true }).fill('volume-recovery.test');
+	await page.getByRole('button', { name: 'Register server', exact: true }).click();
+	await expect(page.getByRole('link', { name: host, exact: true })).toBeVisible();
+
+	await page.goto('/containers/volumes');
+	await page.getByRole('combobox', { name: 'Resource server' }).click();
+	await page.getByRole('option', { name: host, exact: true }).click();
+	await page.getByRole('textbox', { name: 'Resource name' }).fill(source);
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(
+		page.getByRole('row').filter({ hasText: source }).filter({ hasText: 'Managed' }),
+	).toBeVisible({ timeout: 45000 });
+	docker([
+		'run',
+		'--rm',
+		'--network',
+		'none',
+		'--mount',
+		`type=volume,src=${source},dst=/fixture`,
+		'busybox:1.37.0',
+		'sh',
+		'-ec',
+		'printf volume-proof >/fixture/proof.txt; chmod 640 /fixture/proof.txt; chown 123:456 /fixture/proof.txt',
+	]);
+
+	await page.goto('/backups/storage');
+	await page.getByRole('textbox', { name: 'Repository name', exact: true }).fill(repository);
+	await page.getByRole('combobox', { name: 'Server', exact: true }).click();
+	await page.getByRole('option', { name: host, exact: true }).click();
+	await page.getByRole('button', { name: 'Initialize encrypted repository' }).click();
+	await expect(page.getByRole('row').filter({ hasText: repository })).toContainText('ready', {
+		timeout: 45000,
+	});
+
+	await page.goto('/backups/schedules');
+	await page.getByRole('textbox', { name: 'Policy name', exact: true }).fill(policy);
+	await page.getByRole('combobox', { name: 'Repository', exact: true }).click();
+	await page.getByRole('option', { name: `${repository} · ${host}`, exact: true }).click();
+	await page.getByRole('combobox', { name: 'Source resource', exact: true }).click();
+	await page.getByRole('option', { name: `${source} · volume`, exact: true }).click();
+	await page.getByRole('button', { name: 'Save backup policy' }).click();
+	await page.getByRole('button', { name: `Actions for ${policy}`, exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Back up now', exact: true }).click();
+	await page
+		.getByRole('textbox', { name: `Type ${policy} to confirm`, exact: true })
+		.fill(policy);
+	await page.getByRole('button', { name: 'Start backup', exact: true }).click();
+	const snapshot = page
+		.getByRole('row')
+		.filter({ hasText: source })
+		.getByRole('link', { name: /^[a-f0-9]{12}$/ });
+	await expect(snapshot).toBeVisible({ timeout: 60000 });
+	await snapshot.click();
+
+	const verified = page.getByText('Resource restored and verified', { exact: true });
+	await page.getByRole('button', { name: 'Queue volume restore test' }).click();
+	await expect(verified).toHaveCount(1, { timeout: 60000 });
+	for (const theme of ['light', 'dark'] as const) {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+		const button = page.getByRole('button', { name: 'Queue volume restore test' });
+		await button.scrollIntoViewIfNeeded();
+		await button.focus();
+		await expect(button).toBeFocused();
+		await page.screenshot({ path: info.outputPath(`volume-restore-${theme}.png`) });
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
+	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
+	await expect(verified).toHaveCount(2, { timeout: 60000 });
+	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
+	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
+	await expect(page.getByRole('cell', { name: 'Failed', exact: true })).toBeVisible({
+		timeout: 60000,
+	});
+	assert.equal(
+		docker([
+			'run',
+			'--rm',
+			'--network',
+			'none',
+			'--mount',
+			`type=volume,src=${target},dst=/fixture,readonly`,
+			'busybox:1.37.0',
+			'sh',
+			'-ec',
+			'cat /fixture/proof.txt; stat -c " %a %u %g" /fixture/proof.txt',
+		]),
+		'volume-proof 640 123 456',
+	);
+});

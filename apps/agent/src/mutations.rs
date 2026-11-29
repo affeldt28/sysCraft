@@ -828,6 +828,12 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
     tokio::spawn(async move {
         let result =
             tokio::time::timeout(std::time::Duration::from_secs(540), execute(&store, &op)).await;
+        if matches!(
+            (&op.request, &result),
+            (Action::BackupOperation { .. }, Ok(Ok(())))
+        ) {
+            return;
+        }
         let diagnostics = if matches!(&op.request, Action::WebsiteOperation { .. })
             && !matches!(&result, Ok(Ok(())))
         {
@@ -966,8 +972,20 @@ async fn reconcile(
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
     if let Action::BackupOperation { spec } = &op.request {
+        let mut active = receipt.clone();
+        active.status = "Running".into();
+        active.manual_intervention = false;
         {
             let mut journal = store.journal.lock().await;
+            if let Some(recovery) = journal.backup_recovery.get_mut(&op.id)
+                && recovery.report_reconciliation
+            {
+                // Return the completed recovery attempt to the queue first.
+                // A later, explicitly requeued reconciliation can try again.
+                recovery.report_reconciliation = false;
+                store.save(&journal).await?;
+                return Ok(receipt);
+            }
             if journal
                 .operations
                 .values()
@@ -975,25 +993,49 @@ async fn reconcile(
             {
                 return Ok(receipt);
             }
-            let mut active = receipt.clone();
-            active.status = "Running".into();
-            journal.operations.insert(op.id.clone(), active);
-            store.save(&journal).await?;
+            journal.operations.insert(op.id.clone(), active.clone());
+            if let Err(error) = store.save(&journal).await {
+                journal.operations.insert(op.id.clone(), receipt);
+                return Err(error);
+            }
         }
-        let recovered = tokio::time::timeout(
-            std::time::Duration::from_secs(120),
-            crate::backup::adapters::recover_interrupted(store, op, spec),
-        )
-        .await;
-        if matches!(recovered, Ok(Ok(true))) {
-            receipt.status = "Failed".into();
-            receipt.manual_intervention = false;
-            receipt.code = Some("backup_interrupted_cleaned".into());
-        }
-        let mut journal = store.journal.lock().await;
-        journal.operations.insert(op.id.clone(), receipt.clone());
-        store.save(&journal).await?;
-        return Ok(receipt);
+        let (store, op, spec) = (store.clone(), op.clone(), spec.clone());
+        tokio::spawn(async move {
+            let recovered = tokio::time::timeout(
+                std::time::Duration::from_secs(120),
+                crate::backup::adapters::recover_interrupted(&store, &op, &spec),
+            )
+            .await;
+            match recovered {
+                Ok(Ok(true)) => {
+                    receipt.status = "Failed".into();
+                    receipt.manual_intervention = false;
+                    receipt.code = Some("backup_interrupted_cleaned".into());
+                }
+                Ok(Ok(false)) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(operation_id=%op.id, %error, "backup recovery could not confirm cleanup");
+                }
+                Err(_) => tracing::warn!(operation_id=%op.id, "backup recovery timed out"),
+            }
+            let mut journal = store.journal.lock().await;
+            if receipt.manual_intervention {
+                journal
+                    .backup_recovery
+                    .entry(op.id.clone())
+                    .or_default()
+                    .report_reconciliation = true;
+            }
+            journal.operations.insert(op.id.clone(), receipt);
+            if let Err(error) = store.save(&journal).await {
+                if let Some(receipt) = journal.operations.get_mut(&op.id) {
+                    receipt.status = "Interrupted".into();
+                    receipt.manual_intervention = true;
+                }
+                tracing::error!(operation_id=%op.id, %error, "could not persist backup recovery outcome");
+            }
+        });
+        return Ok(active);
     }
     if let Action::ProxyOperation { spec } = &op.request
         && spec.command == "migrate"
