@@ -165,15 +165,26 @@ export const websiteCommandSchema = z
 					'use_https',
 					'use_http',
 					'set_redirect',
+					'set_cross_site_redirect',
 					'clear_redirect',
 				]),
 				hostname: websiteHostnameSchema,
 				permanent: z.boolean().optional(),
+				target_website_id: z.uuid().optional(),
 			})
 			.strict()
 			.refine(
-				(change) => (change.action === 'set_redirect') === (change.permanent !== undefined),
+				(change) =>
+					change.action === 'promote' ||
+					['set_redirect', 'set_cross_site_redirect'].includes(change.action) ===
+						(change.permanent !== undefined),
 				'Select a temporary or permanent redirect for this operation.',
+			)
+			.refine(
+				(change) =>
+					(change.action === 'set_cross_site_redirect') ===
+					Boolean(change.target_website_id),
+				'Select a destination website.',
 			)
 			.optional(),
 		wordpressCommand: wordpressCommandSchema.optional(),

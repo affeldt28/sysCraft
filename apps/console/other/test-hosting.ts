@@ -6,6 +6,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { proxyObservationSchema } from '@syscraft/api-contract';
+import { verifyAcme } from './test-acme';
 
 const socket = process.env.SYSCRAFT_TEST_DOCKER_SOCKET;
 if (!socket?.startsWith('/')) throw Error('Dedicated test Docker Unix socket required');
@@ -302,8 +303,22 @@ try {
 		hostnames: ['other-test.localhost'],
 		secrets: { ...spec.secrets, database_password: randomBytes(32).toString('hex') },
 	};
-	const otherOperation = (command: string) => ({
-		...operation({ action: 'website_operation', spec: { ...otherSpec, command } }, other),
+	const otherOperation = (
+		command: string,
+		domainChange?: {
+			action: string;
+			hostname: string;
+			target_website_id?: string;
+			permanent?: boolean;
+		},
+	) => ({
+		...operation(
+			{
+				action: 'website_operation',
+				spec: { ...otherSpec, command, domain_change: domainChange },
+			},
+			other,
+		),
 		project_id: other,
 	});
 
@@ -349,6 +364,46 @@ try {
 	]);
 	assert.notEqual(denied.code, 0);
 	assert.match(denied.output, /denied/i);
+	const crossAlias = 'cross-site-alias.localhost';
+	assert.equal(
+		(await run(otherOperation('domain', { action: 'add', hostname: crossAlias }))).status,
+		'Succeeded',
+	);
+	otherSpec.hostnames.push(crossAlias);
+	assert.equal(
+		(
+			await run(
+				otherOperation('domain', {
+					action: 'set_cross_site_redirect',
+					hostname: crossAlias,
+					target_website_id: site,
+					permanent: false,
+				}),
+			)
+		).status,
+		'Succeeded',
+	);
+	const crossRedirect = await fetch(
+		new URL(
+			'/cross-site?q=1',
+			process.env.SYSCRAFT_TEST_HOSTING_URL ?? 'http://127.0.0.1:18080',
+		),
+		{
+			headers: { host: `${crossAlias}:8080` },
+			redirect: 'manual',
+		},
+	);
+	assert.equal(crossRedirect.status, 302);
+	assert.equal(
+		crossRedirect.headers.get('location'),
+		'http://syscraft-test.localhost:8080/cross-site?q=1',
+	);
+	assert.equal((await run(websiteOperation({ command: 'delete' }))).status, 'Failed');
+	assert.equal(
+		(await run(otherOperation('domain', { action: 'clear_redirect', hostname: crossAlias })))
+			.status,
+		'Succeeded',
+	);
 	assert.equal((await run(otherOperation('delete'))).status, 'Succeeded');
 
 	await successful({
@@ -381,7 +436,6 @@ try {
 						http_port: 80,
 						https_port: 443,
 						access_logs: false,
-						acme: { email: 'acme@example.test', environment: 'staging' },
 					},
 				},
 			},
@@ -390,25 +444,6 @@ try {
 		project_id: acmeServer,
 	});
 	assert.equal(acmeInstall.status, 'Succeeded', JSON.stringify(acmeInstall));
-	const acmeObservation = proxyObservationSchema.parse(acmeInstall.result);
-	assert.equal(acmeObservation.acme_environment, 'staging');
-	assert(acmeObservation.docker_id);
-	const acmeRestart = await run({
-		...operation(
-			{
-				action: 'proxy_operation',
-				spec: { server_id: acmeServer, command: 'restart', settings: null },
-			},
-			acmeResource,
-		),
-		project_id: acmeServer,
-	});
-	assert.equal(acmeRestart.status, 'Succeeded', JSON.stringify(acmeRestart));
-	const restartedAcme = await http(agentSocket, acmePath, undefined, {
-		authorization: `Bearer ${token}`,
-	});
-	assert.equal(restartedAcme.value.acme_environment, 'staging');
-	assert.equal(restartedAcme.value.docker_id, acmeObservation.docker_id);
 	const tlsSite = crypto.randomUUID();
 	const tlsHostname = 'syscraft-cutover.example.org';
 	const tlsSpec = { ...spec, server_id: acmeServer, hostnames: [tlsHostname] };
@@ -433,6 +468,78 @@ try {
 		await import('@syscraft/api-contract')
 	).websiteObservationSchema.parse(provisioned.result);
 	assert(wordpressId);
+	const invalidMigration = await run({
+		...operation(
+			{
+				action: 'proxy_operation',
+				spec: {
+					server_id: acmeServer,
+					command: 'migrate',
+					settings: { http_port: 8181, https_port: 443, access_logs: false },
+				},
+			},
+			acmeResource,
+		),
+		project_id: acmeServer,
+	});
+	assert.equal(invalidMigration.status, 'Failed', JSON.stringify(invalidMigration));
+	const unchanged = await http(agentSocket, acmePath, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(unchanged.value.status, 'running');
+	assert.equal(
+		unchanged.value.docker_id,
+		proxyObservationSchema.parse(acmeInstall.result).docker_id,
+	);
+	assert(
+		(unchanged.value.routers as { name: string; status: string }[]).some(
+			({ name, status }) => name === `site-${tlsSite}@file` && status === 'enabled',
+		),
+	);
+	const migrated = await run({
+		...operation(
+			{
+				action: 'proxy_operation',
+				spec: {
+					server_id: acmeServer,
+					command: 'migrate',
+					settings: {
+						http_port: 80,
+						https_port: 443,
+						access_logs: false,
+						acme: { email: 'acme@example.test', environment: 'staging' },
+					},
+				},
+			},
+			acmeResource,
+		),
+		project_id: acmeServer,
+	});
+	assert.equal(migrated.status, 'Succeeded', JSON.stringify(migrated));
+	const acmeObservation = proxyObservationSchema.parse(migrated.result);
+	assert.equal(acmeObservation.acme_environment, 'staging');
+	assert(acmeObservation.docker_id);
+	const acmeRestart = await run({
+		...operation(
+			{
+				action: 'proxy_operation',
+				spec: { server_id: acmeServer, command: 'restart', settings: null },
+			},
+			acmeResource,
+		),
+		project_id: acmeServer,
+	});
+	assert.equal(acmeRestart.status, 'Succeeded', JSON.stringify(acmeRestart));
+	const restartedAcme = await http(agentSocket, acmePath, undefined, {
+		authorization: `Bearer ${token}`,
+	});
+	assert.equal(restartedAcme.value.acme_environment, 'staging');
+	assert.equal(restartedAcme.value.docker_id, acmeObservation.docker_id);
+
+	assert.notEqual(
+		acmeObservation.docker_id,
+		proxyObservationSchema.parse(acmeInstall.result).docker_id,
+	);
 
 	const certificate = join(directory, 'cutover.crt');
 	const key = join(directory, 'cutover.key');
@@ -510,6 +617,8 @@ try {
 	assert.equal(reverted.status, 'Succeeded', JSON.stringify(reverted));
 	assert.equal(await observeCutover(), false);
 	process.stdout.write('Trusted WordPress HTTPS cutover and HTTP rollback passed.\n');
+	await fixtureDocker(['exec', fixtureProxy, 'rm', '/etc/traefik/dynamic/test-certificate.yaml']);
+	await verifyAcme(fixtureDocker, directory, fixtureProxy, wordpressId, tlsHostname);
 	process.stdout.write('Isolated WordPress hosting integration passed.\n');
 } catch (error) {
 	async function capture(args: string[]) {

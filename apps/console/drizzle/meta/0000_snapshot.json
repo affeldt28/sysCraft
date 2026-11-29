@@ -1,5 +1,5 @@
 {
-	"id": "8c773739-b1e8-4aa9-ab69-91c24146aeb3",
+	"id": "4650c924-cb37-475e-a680-febe345d224f",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -3779,9 +3779,34 @@
 					"notNull": true,
 					"default": false
 				},
+				"tls_requested": {
+					"name": "tls_requested",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"observed_routing": {
+					"name": "observed_routing",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"dns_inspection": {
 					"name": "dns_inspection",
 					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"certificate_inspection": {
+					"name": "certificate_inspection",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"certificate_check_claimed_at": {
+					"name": "certificate_check_claimed_at",
+					"type": "timestamp with time zone",
 					"primaryKey": false,
 					"notNull": false
 				}

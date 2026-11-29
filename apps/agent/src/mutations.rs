@@ -966,6 +966,44 @@ async fn reconcile(
     op: &Operation,
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
+    if let Action::ProxyOperation { spec } = &op.request
+        && spec.command == "migrate"
+    {
+        {
+            let mut journal = store.journal.lock().await;
+            if !journal
+                .security_proxy_rollback
+                .contains_key(&spec.server_id)
+                || journal
+                    .operations
+                    .values()
+                    .any(|operation| operation.status == "Running")
+            {
+                return Ok(receipt);
+            }
+            let mut recovery = receipt.clone();
+            recovery.status = "Running".into();
+            journal.operations.insert(op.id.clone(), recovery);
+            store.save(&journal).await?;
+        }
+        let restored = crate::security::enforcement::restore_proxy(store, &spec.server_id)
+            .await
+            .is_ok();
+        receipt.status = "Failed".into();
+        receipt.code = Some(
+            if restored {
+                "proxy_migration_rolled_back"
+            } else {
+                "manual_inspection_required"
+            }
+            .into(),
+        );
+        receipt.manual_intervention = !restored;
+        let mut journal = store.journal.lock().await;
+        journal.operations.insert(op.id.clone(), receipt.clone());
+        store.save(&journal).await?;
+        return Ok(receipt);
+    }
     if matches!(
         op.request,
         Action::WebsiteOperation { .. }

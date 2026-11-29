@@ -118,8 +118,8 @@ impl ProxySpec {
         if uuid::Uuid::parse_str(&self.server_id).is_err()
             || op.project_id != self.server_id
             || op.resource_id != component(&self.server_id, "proxy")
-            || !["install", "start", "stop", "restart"].contains(&self.command.as_str())
-            || (self.command == "install") != self.settings.is_some()
+            || !["install", "migrate", "start", "stop", "restart"].contains(&self.command.as_str())
+            || ["install", "migrate"].contains(&self.command.as_str()) != self.settings.is_some()
         {
             return Err(ApiError::Validation);
         }
@@ -286,6 +286,7 @@ impl Dynamic {
         id: &str,
         hosts: &[String],
         redirects: &BTreeMap<String, bool>,
+        destinations: &BTreeMap<String, crate::hosting::RedirectDestination>,
         port: u16,
         primary_https: bool,
     ) -> Result<Self, ApiError> {
@@ -334,13 +335,28 @@ impl Dynamic {
             if !hosts.iter().skip(1).any(|host| host == hostname) {
                 return Err(ApiError::Validation);
             }
+            let target = if let Some(destination) = destinations.get(hostname) {
+                let target = &destination.hostname;
+                if !self::hostname(target) || target == hostname {
+                    return Err(ApiError::Validation);
+                }
+                if destination.https {
+                    format!("https://{target}")
+                } else if port == 80 {
+                    format!("http://{target}")
+                } else {
+                    format!("http://{target}:{port}")
+                }
+            } else {
+                origin.clone()
+            };
             let key = format!("{base}-redirect-{hostname}");
             self.http.middlewares.insert(
                 key.clone(),
                 RedirectMiddleware {
                     redirect_regex: RedirectRegex {
                         regex: "^http://[^/?#]+(/.*)$",
-                        replacement: format!("{origin}${{1}}"),
+                        replacement: format!("{target}${{1}}"),
                         permanent: *permanent,
                     },
                 },
@@ -577,6 +593,7 @@ async fn wait_effective(
 pub(crate) struct WebsiteRoutePolicy {
     pub tls_hosts: BTreeSet<String>,
     pub redirects: BTreeMap<String, bool>,
+    pub redirect_destinations: BTreeMap<String, crate::hosting::RedirectDestination>,
     pub primary_https: bool,
 }
 
@@ -632,6 +649,7 @@ async fn write_website_routes(
             id,
             hosts,
             &policy.redirects,
+            &policy.redirect_destinations,
             bound_http_port(&observed)?,
             policy.primary_https,
         )?;
@@ -836,6 +854,8 @@ pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
                 "name": name, "rule": router["rule"], "status": router["status"],
                 "service": router["service"], "entry_points": router["entryPoints"],
                 "cert_resolver": router["tls"]["certResolver"], "redirect_permanent": redirect_permanent,
+                "redirect_target": redirect_permanent.and_then(|_| redirect["replacement"].as_str())
+                    .and_then(|replacement| replacement.strip_suffix("${1}")),
                 "errors": router["error"]
             })
         }).collect()
@@ -849,9 +869,133 @@ pub async fn inspect(store: &Store, server: &str) -> Result<Value, ApiError> {
     )
 }
 
+pub(crate) fn migration_arguments(
+    args: &mut Vec<String>,
+    settings: &Settings,
+) -> Result<(), ApiError> {
+    if settings.acme.is_some()
+        && args
+            .iter()
+            .any(|arg| arg.starts_with("--certificatesresolvers."))
+    {
+        return Err(ApiError::Conflict);
+    }
+    args.retain(|arg| !arg.starts_with("--api") && !arg.starts_with("--entrypoints.traefik."));
+    args.extend([
+        "--entrypoints.traefik.address=127.0.0.1:9000".into(),
+        "--api.insecure=true".into(),
+        "--api.dashboard=false".into(),
+    ]);
+    args.extend(
+        settings
+            .arguments()
+            .into_iter()
+            .filter(|arg| arg.starts_with(ACME_PREFIX)),
+    );
+    Ok(())
+}
+
+async fn migrate(
+    store: &Store,
+    op: &Operation,
+    spec: &ProxySpec,
+    settings: &Settings,
+) -> Result<(), ApiError> {
+    let server = &spec.server_id;
+    if store
+        .journal
+        .lock()
+        .await
+        .security_proxy_rollback
+        .contains_key(server)
+    {
+        return Err(ApiError::Conflict);
+    }
+
+    let docker = connect()?;
+    let sites = store
+        .journal
+        .lock()
+        .await
+        .websites
+        .iter()
+        .filter(|(_, site)| {
+            site.server_id == *server
+                && !site.deleted
+                && (site.runtime.r#type == "wordpress" || site.deployment.is_some())
+        })
+        .map(|(id, _)| id.clone())
+        .collect::<Vec<_>>();
+    let outcome = async {
+        let proxy =
+            crate::security::enforcement::replace_proxy(store, op, server, None, Some(settings))
+                .await?;
+        for _ in 0..20 {
+            if api(&docker, &proxy, "/api/rawdata")
+                .await
+                .is_ok_and(|data| {
+                    sites
+                        .iter()
+                        .all(|id| data["routers"][format!("site-{id}@file")]["status"] == "enabled")
+                })
+            {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        Err(ApiError::Conflict)
+    }
+    .await;
+    if let Err(error) = outcome {
+        if store
+            .journal
+            .lock()
+            .await
+            .security_proxy_rollback
+            .contains_key(server)
+        {
+            crate::security::enforcement::restore_proxy(store, server)
+                .await
+                .map_err(|_| ApiError::Internal)?;
+        }
+        return Err(error);
+    }
+    let old = store
+        .journal
+        .lock()
+        .await
+        .security_proxy_rollback
+        .get(server)
+        .cloned()
+        .ok_or(ApiError::Internal)?;
+    verify(&docker, &old, store).await?;
+    docker
+        .remove_container(
+            &old.docker_id,
+            Some(bollard::query_parameters::RemoveContainerOptions {
+                force: false,
+                v: false,
+                ..Default::default()
+            }),
+        )
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    let mut journal = store.journal.lock().await;
+    journal.security_proxy_rollback.remove(server);
+    store.save(&journal).await
+}
+
 pub async fn execute(store: &Store, op: &Operation, spec: &ProxySpec) -> Result<(), ApiError> {
     spec.validate(op)?;
-    if let Some(settings) = &spec.settings {
+    if spec.command == "migrate" {
+        migrate(
+            store,
+            op,
+            spec,
+            spec.settings.as_ref().ok_or(ApiError::Validation)?,
+        )
+        .await?;
+    } else if let Some(settings) = &spec.settings {
         let existing = store
             .journal
             .lock()
@@ -977,7 +1121,7 @@ mod tests {
             .unwrap()
             .with_tls(&id, &hosts, &BTreeSet::from([hosts[0].clone()]))
             .unwrap()
-            .with_redirects(&id, &hosts, &BTreeMap::new(), 80, true)
+            .with_redirects(&id, &hosts, &BTreeMap::new(), &BTreeMap::new(), 80, true)
             .unwrap();
         let data = serde_json::to_value(config).unwrap();
         let name = format!("site-{id}");
@@ -1009,6 +1153,7 @@ mod tests {
                 &id,
                 &hosts,
                 &BTreeMap::from([(alias.clone(), false)]),
+                &BTreeMap::new(),
                 8080,
                 false,
             )
@@ -1034,6 +1179,7 @@ mod tests {
                         &id,
                         &hosts,
                         &BTreeMap::from([(invalid.into(), true)]),
+                        &BTreeMap::new(),
                         80,
                         false
                     )

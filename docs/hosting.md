@@ -86,12 +86,13 @@ budget; the existing overall operation deadline still bounds waiting and executi
 - The existing monitoring/Docker browser regression workflow also passes.
 - Linux-target compilation is checked separately from the macOS development build.
 
-## Remaining Phase 6 work
+## Domains and HTTPS
 
-Full domain editing and validation, public DNS integration, certificate issuance
-and renewal, HTTPS routing and HTTP-to-HTTPS policy remain for Phase 6. This
-phase's HTTP development router must not be mistaken for a production certificate
-setup. Standalone database management and backups remain in their respective later
-phases; no automatic application/data rollback, application staging, migration or disaster recovery is included.
+A deployed website can add and remove aliases, inspect public DNS, and change
+its primary hostname through the operations queue. Traefik serves HTTP and
+HTTPS on separately configured entry points. WordPress HTTPS cutover requires a
+trusted certificate and a successful application check. The former primary can
+continue serving HTTP or redirect to the new primary.
 
-The [Phase 6 proxy foundation](proxy.md) adds explicit proxy installation, inspection, lifecycle controls, persistent certificate-volume preparation and verified dynamic configuration updates. Domain editing and automatic HTTPS remain pending.
+See [reverse proxy operations](proxy.md) for ACME HTTP-01, certificate monitoring,
+cross-site redirects, and migration of existing managed proxies.

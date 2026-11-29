@@ -601,6 +601,11 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 		enabled: tab === 'domains',
 		refetchInterval: 15000,
 	});
+	const redirectWebsites = useQuery({
+		queryKey: ['websites'],
+		queryFn: async () => unwrap(await getWebsites()),
+		enabled: tab === 'domains',
+	});
 	const [alias, setAlias] = useState('');
 	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
 	const [ack, setAck] = useState(false),
@@ -985,10 +990,31 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							<DomainDns
 								key={domain.hostname}
 								siteId={id}
+								serverId={site.serverId}
 								domain={domain}
 								routeStatus={observed?.status}
 								routingPending={routing.isPending}
 								tls={observed?.tls}
+								redirectTarget={observed?.redirectTarget}
+								redirectDestinations={
+									redirectWebsites.data?.filter(
+										(website) =>
+											website.id !== id &&
+											website.serverId === site.serverId &&
+											website.observedState === 'running',
+									) ?? []
+								}
+								onCrossSiteRedirect={(target, permanent) =>
+									command.mutate({
+										command: 'domain',
+										domainChange: {
+											action: 'set_cross_site_redirect',
+											hostname: domain.hostname,
+											target_website_id: target,
+											permanent,
+										},
+									})
+								}
 								redirect={observed?.redirect}
 								onRedirectChange={
 									observed?.status === 'enabled' &&
@@ -1056,12 +1082,13 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									!domain.primary &&
 									site.observedState === 'running' &&
 									site.lastDeploymentAt
-										? () =>
+										? (permanent) =>
 												command.mutate({
 													command: 'domain',
 													domainChange: {
 														action: 'promote',
 														hostname: domain.hostname,
+														permanent,
 													},
 												})
 										: undefined
@@ -1349,6 +1376,7 @@ const routeLabels = {
 };
 function DomainDns({
 	siteId,
+	serverId,
 	domain,
 	routeStatus,
 	routingPending,
@@ -1356,6 +1384,9 @@ function DomainDns({
 	onPromote,
 	tls,
 	redirect,
+	redirectTarget,
+	redirectDestinations,
+	onCrossSiteRedirect,
 	onRedirectChange,
 	canRequestCertificate,
 	onTlsChange,
@@ -1364,13 +1395,17 @@ function DomainDns({
 	routeChangePending,
 }: {
 	siteId: string;
+	serverId: string;
 	domain: WebsiteDomain;
 	routeStatus?: keyof typeof routeLabels;
 	routingPending: boolean;
 	onRemove?: () => void;
-	onPromote?: () => void;
+	onPromote?: (permanent?: boolean) => void;
 	tls?: 'configured' | 'degraded' | null;
 	redirect?: 'permanent' | 'temporary' | null;
+	redirectTarget?: string | null;
+	redirectDestinations: { id: string; name: string; primaryDomain: string }[];
+	onCrossSiteRedirect: (target: string, permanent: boolean) => void;
 	onRedirectChange?: (permanent: boolean | null) => void;
 	canRequestCertificate?: boolean;
 	onTlsChange: (action: 'request_certificate' | 'disable_tls') => void;
@@ -1378,6 +1413,9 @@ function DomainDns({
 	onCanonicalChange?: (https: boolean) => void;
 	routeChangePending: boolean;
 }) {
+	const [destination, setDestination] = useState('');
+	const [permanent, setPermanent] = useState(false);
+	const [formerPrimary, setFormerPrimary] = useState('keep');
 	const client = useQueryClient();
 	const inspection = useMutation({
 		mutationFn: async () =>
@@ -1392,6 +1430,10 @@ function DomainDns({
 				await inspectWebsiteTls({ data: { websiteId: siteId, hostname: domain.hostname } }),
 			),
 	});
+	const latestCertificate = [certificate.data, domain.certificateInspection]
+		.filter((inspection) => inspection != null)
+		.sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))[0];
+
 	const result = inspection.data ?? domain.dnsInspection;
 	return (
 		<section className="space-y-2 border-t py-3">
@@ -1456,22 +1498,36 @@ function DomainDns({
 						{certificate.isPending ? 'Checking certificate…' : 'Inspect certificate'}
 					</Button>
 					{certificate.error && <p role="alert">{certificate.error.message}</p>}
-					{certificate.data && (
+					{!latestCertificate && (
+						<p>
+							{domain.certificateCheckClaimedAt
+								? 'Certificate status unknown.'
+								: 'Certificate check pending.'}
+						</p>
+					)}
+					{!latestCertificate?.endpoints.some(
+						({ status }) => status === 'active' || status === 'expiring',
+					) && (
+						<NavLink href={`/proxy/${serverId}`} className="underline">
+							View Traefik logs for ACME challenge details
+						</NavLink>
+					)}
+					{latestCertificate && (
 						<>
-							<p>Checked {new Date(certificate.data.checkedAt).toLocaleString()}</p>
-							{certificate.data.endpoints.length === 0 && (
+							<p>Checked {new Date(latestCertificate.checkedAt).toLocaleString()}</p>
+							{latestCertificate.endpoints.length === 0 && (
 								<p>No matching public endpoint was available to check.</p>
 							)}
-							{certificate.data.endpoints.map((endpoint) => (
+							{latestCertificate.endpoints.map((endpoint) => (
 								<p key={endpoint.address} className="break-words">
 									{endpoint.address} · {endpoint.status}
 									{endpoint.expiresAt &&
 										` · Expires ${new Date(endpoint.expiresAt).toLocaleString()}`}
 								</p>
 							))}
-							{certificate.data.omitted > 0 && (
+							{latestCertificate.omitted > 0 && (
 								<p>
-									{certificate.data.omitted} additional endpoints were not
+									{latestCertificate.omitted} additional endpoints were not
 									checked.
 								</p>
 							)}
@@ -1481,7 +1537,11 @@ function DomainDns({
 			)}
 			{onRedirectChange && (
 				<div className="flex flex-wrap items-center gap-2 py-2 text-sm">
-					{redirect && <p>HTTP {redirect} redirect to the primary domain.</p>}
+					{redirect && (
+						<p>
+							HTTP {redirect} redirect to {redirectTarget ?? 'the primary domain'}.
+						</p>
+					)}
 					{redirect !== 'temporary' && (
 						<Button
 							variant="outline"
@@ -1511,13 +1571,68 @@ function DomainDns({
 					)}
 				</div>
 			)}
+			{onRedirectChange && redirectDestinations.length > 0 && (
+				<form
+					className="space-y-2 py-2 text-sm"
+					onSubmit={(event) => {
+						event.preventDefault();
+						onCrossSiteRedirect(destination, permanent);
+					}}
+				>
+					<Field label="Redirect destination website">
+						<SearchableSelect
+							value={destination}
+							onChange={(event) => setDestination(event.target.value)}
+							required
+						>
+							<option value="">Select a website</option>
+							{redirectDestinations.map((site) => (
+								<option key={site.id} value={site.id}>
+									{site.name} · {site.primaryDomain}
+								</option>
+							))}
+						</SearchableSelect>
+					</Field>
+					<label className="flex items-center gap-2">
+						<Input
+							type="checkbox"
+							checked={permanent}
+							onChange={(event) => setPermanent(event.target.checked)}
+						/>
+						Permanent redirect
+					</label>
+					<Button
+						type="submit"
+						variant="outline"
+						disabled={routeChangePending || !destination}
+					>
+						Set cross-site HTTP redirect
+					</Button>
+				</form>
+			)}
+			{onPromote && (
+				<Field label="Former primary HTTP routing">
+					<SearchableSelect
+						value={formerPrimary}
+						onChange={(event) => setFormerPrimary(event.target.value)}
+					>
+						<option value="keep">Keep serving the old address</option>
+						<option value="temporary">Redirect temporarily</option>
+						<option value="permanent">Redirect permanently</option>
+					</SearchableSelect>
+				</Field>
+			)}
 			{onPromote && (
 				<Button
 					className="ml-2"
 					variant="outline"
 					disabled={routeChangePending}
 					aria-label={`Make ${domain.hostname} primary`}
-					onClick={onPromote}
+					onClick={() =>
+						onPromote(
+							formerPrimary === 'keep' ? undefined : formerPrimary === 'permanent',
+						)
+					}
 				>
 					Make primary
 				</Button>

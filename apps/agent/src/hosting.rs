@@ -76,15 +76,40 @@ pub struct Secrets {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DomainChange {
-    Add { hostname: String },
-    Remove { hostname: String },
-    Promote { hostname: String },
-    RequestCertificate { hostname: String },
-    DisableTls { hostname: String },
-    UseHttps { hostname: String },
-    UseHttp { hostname: String },
-    SetRedirect { hostname: String, permanent: bool },
-    ClearRedirect { hostname: String },
+    Add {
+        hostname: String,
+    },
+    Remove {
+        hostname: String,
+    },
+    Promote {
+        hostname: String,
+        permanent: Option<bool>,
+    },
+    RequestCertificate {
+        hostname: String,
+    },
+    DisableTls {
+        hostname: String,
+    },
+    UseHttps {
+        hostname: String,
+    },
+    UseHttp {
+        hostname: String,
+    },
+    SetRedirect {
+        hostname: String,
+        permanent: bool,
+    },
+    SetCrossSiteRedirect {
+        hostname: String,
+        target_website_id: String,
+        permanent: bool,
+    },
+    ClearRedirect {
+        hostname: String,
+    },
 }
 impl DomainChange {
     fn apply(&self, current: &[String]) -> Result<Vec<String>, ApiError> {
@@ -98,7 +123,7 @@ impl DomainChange {
             Self::Remove { hostname: name } if hosts.iter().skip(1).any(|host| host == name) => {
                 hosts.retain(|host| host != name);
             }
-            Self::Promote { hostname: name } => {
+            Self::Promote { hostname: name, .. } => {
                 let position = hosts
                     .iter()
                     .position(|host| host == name)
@@ -111,7 +136,9 @@ impl DomainChange {
                 if hosts.contains(name) => {}
             Self::UseHttps { hostname } | Self::UseHttp { hostname }
                 if hosts.first() == Some(hostname) => {}
-            Self::SetRedirect { hostname, .. } | Self::ClearRedirect { hostname }
+            Self::SetRedirect { hostname, .. }
+            | Self::SetCrossSiteRedirect { hostname, .. }
+            | Self::ClearRedirect { hostname }
                 if hosts.iter().skip(1).any(|host| host == hostname) => {}
             _ => return Err(ApiError::Validation),
         }
@@ -260,6 +287,12 @@ impl WebsiteSpec {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RedirectDestination {
+    pub website_id: String,
+    pub hostname: String,
+    pub https: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WebsiteRecord {
     #[serde(default)]
     pub deployment: Option<Value>,
@@ -271,6 +304,8 @@ pub struct WebsiteRecord {
     pub tls_hosts: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub redirects: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub redirect_destinations: BTreeMap<String, RedirectDestination>,
     #[serde(default)]
     pub primary_https: bool,
     pub runtime: Runtime,
@@ -286,6 +321,7 @@ impl WebsiteRecord {
         crate::proxy::WebsiteRoutePolicy {
             tls_hosts: self.tls_hosts.clone(),
             redirects: self.redirects.clone(),
+            redirect_destinations: self.redirect_destinations.clone(),
             primary_https: self.primary_https,
         }
     }
@@ -904,6 +940,25 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }) {
             return Err(ApiError::Conflict);
         }
+        if (spec.command == "delete"
+            || matches!(
+                spec.domain_change,
+                Some(
+                    DomainChange::Promote { .. }
+                        | DomainChange::UseHttps { .. }
+                        | DomainChange::UseHttp { .. }
+                )
+            ))
+            && j.websites.values().any(|site| {
+                !site.deleted
+                    && site
+                        .redirect_destinations
+                        .values()
+                        .any(|destination| destination.website_id == op.resource_id)
+            })
+        {
+            return Err(ApiError::Conflict);
+        }
         if let Some(record) = j.websites.get(&op.resource_id) {
             if record.runtime != spec.runtime && spec.command != "configure" {
                 return Err(ApiError::Conflict);
@@ -930,6 +985,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     hostnames: spec.hostnames.clone(),
                     tls_hosts: Default::default(),
                     redirects: Default::default(),
+                    redirect_destinations: Default::default(),
                     primary_https: false,
                     runtime: spec.runtime.clone(),
                     steps: vec![],
@@ -988,15 +1044,50 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             DomainChange::Remove { hostname } => {
                 policy.tls_hosts.remove(hostname);
                 policy.redirects.remove(hostname);
+                policy.redirect_destinations.remove(hostname);
             }
             DomainChange::SetRedirect {
                 hostname,
                 permanent,
             } => {
                 policy.redirects.insert(hostname.clone(), *permanent);
+                policy.redirect_destinations.remove(hostname);
             }
-            DomainChange::ClearRedirect { hostname } | DomainChange::Promote { hostname } => {
+            DomainChange::SetCrossSiteRedirect {
+                hostname,
+                target_website_id,
+                permanent,
+            } => {
+                let journal = store.journal.lock().await;
+                let target = journal
+                    .websites
+                    .get(target_website_id)
+                    .ok_or(ApiError::NotFound)?;
+                if target_website_id == &op.resource_id
+                    || target.server_id != spec.server_id
+                    || target.deleted
+                    || target.desired != "running"
+                {
+                    return Err(ApiError::Validation);
+                }
+                let primary = target
+                    .hostnames
+                    .first()
+                    .filter(|name| crate::hosting::hostname(name))
+                    .ok_or(ApiError::Conflict)?;
+                policy.redirects.insert(hostname.clone(), *permanent);
+                policy.redirect_destinations.insert(
+                    hostname.clone(),
+                    RedirectDestination {
+                        website_id: target_website_id.clone(),
+                        hostname: primary.clone(),
+                        https: target.primary_https,
+                    },
+                );
+            }
+            DomainChange::ClearRedirect { hostname } | DomainChange::Promote { hostname, .. } => {
                 policy.redirects.remove(hostname);
+                policy.redirect_destinations.remove(hostname);
             }
             DomainChange::UseHttps { .. } if !policy.primary_https => policy.primary_https = true,
             DomainChange::UseHttp { .. } if policy.primary_https => policy.primary_https = false,
@@ -1037,7 +1128,17 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .await;
             policy.primary_https = target_https;
             let origin_updated = changed.is_ok();
-            let outcome = if origin_updated && target_https {
+            let redirect_old_primary = if let DomainChange::Promote { permanent, .. } = change {
+                *permanent
+            } else {
+                None
+            };
+            if let Some(permanent) = redirect_old_primary {
+                policy
+                    .redirects
+                    .insert(spec.hostnames[0].clone(), permanent);
+            }
+            let outcome = if origin_updated && (target_https || redirect_old_primary.is_some()) {
                 crate::proxy::edit_website_routes(
                     store,
                     &spec.server_id,
@@ -1094,6 +1195,10 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         let previous = std::mem::replace(&mut site.hostnames, hosts);
         let previous_tls = std::mem::replace(&mut site.tls_hosts, policy.tls_hosts);
         let previous_redirects = std::mem::replace(&mut site.redirects, policy.redirects);
+        let previous_destinations = std::mem::replace(
+            &mut site.redirect_destinations,
+            policy.redirect_destinations,
+        );
         let previous_https = std::mem::replace(&mut site.primary_https, policy.primary_https);
         if store.save(&journal).await.is_err() {
             let site = journal
@@ -1103,6 +1208,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             site.hostnames = previous;
             site.tls_hosts = previous_tls;
             site.redirects = previous_redirects;
+            site.redirect_destinations = previous_destinations;
             site.primary_https = previous_https;
             return Err(ApiError::Internal);
         }
@@ -2001,6 +2107,7 @@ mod validation_tests {
             hostnames: s.hostnames,
             tls_hosts: Default::default(),
             redirects: Default::default(),
+            redirect_destinations: Default::default(),
             primary_https: false,
             runtime: s.runtime,
             steps: vec![],

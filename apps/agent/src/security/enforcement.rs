@@ -141,16 +141,24 @@ fn port(actual: &Value, key: &str) -> Result<u16, ApiError> {
         .and_then(|s| s.parse().ok())
         .ok_or(ApiError::Conflict)
 }
-async fn replace_proxy(
+pub(crate) async fn replace_proxy(
     store: &Store,
     op: &Operation,
     server: &str,
-    policy: &Policy,
+    policy: Option<&Policy>,
+    migration: Option<&crate::proxy::Settings>,
 ) -> Result<Owned, ApiError> {
     let docker = connect()?;
     let old = own(store, &component(server, "proxy"), "container").await?;
     let actual = verify(&docker, &old, store).await?;
-    if actual["State"]["Running"] != true {
+    if store
+        .journal
+        .lock()
+        .await
+        .security_proxy_rollback
+        .contains_key(server)
+        || actual["State"]["Running"] != true
+    {
         return Err(ApiError::Conflict);
     }
     let bindings = actual["HostConfig"]["PortBindings"]
@@ -212,12 +220,24 @@ async fn replace_proxy(
         access_logs: true,
         acme: None,
     };
+    if let Some(requested) = migration
+        && (requested.http_port != settings.http_port
+            || requested.https_port != settings.https_port)
+    {
+        return Err(ApiError::Conflict);
+    }
     let mut mounts = vec![];
     for (role, target, read_only) in [
         ("routes", DIRECTORY, false),
         ("certificates", "/var/lib/traefik", false),
         ("security-logs", "/var/log/syscraft", false),
     ] {
+        let existing = actual["Mounts"]
+            .as_array()
+            .and_then(|mounts| mounts.iter().find(|mount| mount["Destination"] == target));
+        if role == "security-logs" && policy.is_none() && existing.is_none() {
+            continue;
+        }
         let volume = resource(
             store,
             op,
@@ -228,6 +248,12 @@ async fn replace_proxy(
             },
         )
         .await?;
+        if let Some(existing) = existing {
+            let volume_actual = verify(&docker, &volume, store).await?;
+            if existing["Name"] != volume_actual["Name"] || existing["RW"] != !read_only {
+                return Err(ApiError::Conflict);
+            }
+        }
         mounts.push(Mount {
             resource_id: volume.resource_id,
             destination: target.into(),
@@ -235,13 +261,20 @@ async fn replace_proxy(
         });
     }
     let base = own(store, &component(server, "base"), "network").await?;
-    let security = own(store, &component(server, "security-network"), "network").await?;
+    let mut networks = vec![base.resource_id];
+    if policy.is_some() {
+        networks.push(
+            own(store, &component(server, "security-network"), "network")
+                .await?
+                .resource_id,
+        );
+    }
     let mut c = config(
         label_name(server, "proxy"),
         crate::proxy::IMAGE.into(),
         BTreeMap::new(),
         mounts,
-        vec![base.resource_id, security.resource_id],
+        networks,
         256,
         1.0,
     );
@@ -263,25 +296,29 @@ async fn replace_proxy(
         .iter()
         .map(|s| s.as_str().map(str::to_owned).ok_or(ApiError::Conflict))
         .collect::<Result<Vec<_>, _>>()?;
-    if !c
-        .command
-        .iter()
-        .any(|s| s == "--entrypoints.traefik.address=127.0.0.1:9000")
-    {
-        return Err(ApiError::Conflict);
-    }
-    c.command.retain(|s| {
-        !s.starts_with("--experimental.plugins.syscraftcrowdsec.")
-            && !s.starts_with("--accesslog")
-            && ![
-                "--entrypoints.web.forwardedheaders.",
-                "--entrypoints.websecure.forwardedheaders.",
-            ]
+    if let Some(requested) = migration {
+        crate::proxy::migration_arguments(&mut c.command, requested)?;
+    } else {
+        if !c
+            .command
             .iter()
-            .any(|prefix| s.starts_with(prefix))
-    });
-    c.command
-        .extend(["--accesslog=true".into(), "--accesslog.format=json".into()]);
+            .any(|s| s == "--entrypoints.traefik.address=127.0.0.1:9000")
+        {
+            return Err(ApiError::Conflict);
+        }
+        c.command.retain(|s| {
+            !s.starts_with("--experimental.plugins.syscraftcrowdsec.")
+                && !s.starts_with("--accesslog")
+                && ![
+                    "--entrypoints.web.forwardedheaders.",
+                    "--entrypoints.websecure.forwardedheaders.",
+                ]
+                .iter()
+                .any(|prefix| s.starts_with(prefix))
+        });
+        c.command
+            .extend(["--accesslog=true".into(), "--accesslog.format=json".into()]);
+    }
     for network in attachments.iter().filter(|n| n.project_id == server) {
         if !c.networks.contains(&network.resource_id) {
             c.networks.push(network.resource_id.clone());
@@ -303,21 +340,23 @@ async fn replace_proxy(
     {
         c.restart_policy = restart.to_owned();
     }
-    c.command.extend([
-        format!("--experimental.plugins.syscraftcrowdsec.modulename={PLUGIN_MODULE}"),
-        format!("--experimental.plugins.syscraftcrowdsec.version={PLUGIN_VERSION}"),
-        "--accesslog.filepath=/var/log/syscraft/access.json".into(),
-        "--accesslog.fields.headers.defaultmode=drop".into(),
-        "--accesslog.fields.headers.names.User-Agent=keep".into(),
-        "--accesslog.fields.queryparameters.defaultmode=drop".into(),
-        "--accesslog.fields.names.ClientUsername=drop".into(),
-    ]);
-    for entry in ["web", "websecure"] {
-        if !policy.trusted_proxy_networks.is_empty() {
-            c.command.push(format!(
-                "--entrypoints.{entry}.forwardedheaders.trustedips={}",
-                policy.trusted_proxy_networks.join(",")
-            ));
+    if let Some(policy) = policy {
+        c.command.extend([
+            format!("--experimental.plugins.syscraftcrowdsec.modulename={PLUGIN_MODULE}"),
+            format!("--experimental.plugins.syscraftcrowdsec.version={PLUGIN_VERSION}"),
+            "--accesslog.filepath=/var/log/syscraft/access.json".into(),
+            "--accesslog.fields.headers.defaultmode=drop".into(),
+            "--accesslog.fields.headers.names.User-Agent=keep".into(),
+            "--accesslog.fields.queryparameters.defaultmode=drop".into(),
+            "--accesslog.fields.names.ClientUsername=drop".into(),
+        ]);
+        for entry in ["web", "websecure"] {
+            if !policy.trusted_proxy_networks.is_empty() {
+                c.command.push(format!(
+                    "--entrypoints.{entry}.forwardedheaders.trustedips={}",
+                    policy.trusted_proxy_networks.join(",")
+                ));
+            }
         }
     }
     c.ports = vec![
@@ -514,7 +553,7 @@ pub async fn configure(
         crate::backup::coordinator::stage(store, op, "acquisition_configuring", 20).await?;
         acquisition(store, server, &configuration.policy).await?;
         crate::backup::coordinator::stage(store, op, "acquisition_ready", 35).await?;
-        let proxy = replace_proxy(store, op, server, &configuration.policy).await?;
+        let proxy = replace_proxy(store, op, server, Some(&configuration.policy), None).await?;
         crate::backup::coordinator::stage(store, op, "proxy_replaced", 55).await?;
         private_upload(
             &docker,

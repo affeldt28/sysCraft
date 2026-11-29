@@ -23,13 +23,13 @@ export const proxyCommandSchema = z
 	.object({
 		serverId: z.uuid(),
 		idempotencyKey: z.uuid(),
-		command: z.enum(['install', 'start', 'stop', 'restart']),
+		command: z.enum(['install', 'migrate', 'start', 'stop', 'restart']),
 		settings: proxySettingsSchema.optional(),
 	})
 	.strict()
 	.refine(
-		(v) => (v.command === 'install') === Boolean(v.settings),
-		'Installation requires settings',
+		(v) => ['install', 'migrate'].includes(v.command) === Boolean(v.settings),
+		'Installation and migration require settings',
 	);
 export const proxyObservationSchema = z.object({
 	installed: z.boolean(),
@@ -49,6 +49,7 @@ export const proxyObservationSchema = z.object({
 				service: z.string().nullable(),
 				entry_points: z.array(z.string()).nullable(),
 				redirect_permanent: z.boolean().nullable().optional(),
+				redirect_target: z.string().max(300).nullable().optional(),
 				cert_resolver: z.string().nullable().optional(),
 				errors: z.array(z.string()).nullable(),
 			}),

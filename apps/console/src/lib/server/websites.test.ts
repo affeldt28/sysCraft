@@ -21,9 +21,17 @@ vi.mock('./agent', async (original) => ({
 vi.mock('./domain-dns', () => ({ inspectDns: vi.fn() }));
 
 import { agentQuery } from './agent';
+import { checkNextCertificate } from './certificate-monitor';
 import { createDatabaseInstance } from './databases';
 import { closeDatabase, database, initializeDatabase } from './db';
-import { databaseInstances, operations, servers, user, websites } from './db/schema';
+import {
+	databaseInstances,
+	operations,
+	servers,
+	user,
+	websiteDomains,
+	websites,
+} from './db/schema';
 import { inspectDns } from './domain-dns';
 import {
 	createWebsite,
@@ -151,6 +159,42 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 			]),
 		);
 		expect((await createWebsite(input, 'admin')).id).toBe(created.id);
+		const publicHostname = 'syscraft-certificate.example.org';
+		await database().db.insert(websiteDomains).values({
+			hostname: publicHostname,
+			websiteId: created.id,
+			tlsRequested: true,
+		});
+		await database()
+			.db.update(websites)
+			.set({ lastDeploymentAt: new Date() })
+			.where(eq(websites.id, created.id));
+		vi.mocked(agentQuery).mockResolvedValueOnce({
+			status: 'running',
+			observation: 'available',
+			routers: [
+				{
+					name: `site-${created.id}-tls-${publicHostname}@file`,
+					rule: `Host(\`${publicHostname}\`)`,
+					status: 'enabled',
+					service: `site-${created.id}`,
+					entry_points: ['websecure'],
+					cert_resolver: 'syscraft',
+				},
+			],
+		});
+		vi.mocked(inspectDns).mockResolvedValueOnce(recorded);
+		const claimedAt = new Date();
+		await checkNextCertificate(claimedAt);
+		const certificate = (await websiteDetails(created.id)).domains.find(
+			(domain) => domain.hostname === publicHostname,
+		);
+		expect(certificate?.certificateInspection?.endpoints).toEqual([]);
+		expect(certificate?.certificateCheckClaimedAt).toEqual(claimedAt);
+		expect(certificate?.observedRouting?.tls).toBe('configured');
+		const queries = vi.mocked(agentQuery).mock.calls.length;
+		await checkNextCertificate(new Date(claimedAt.getTime() + 1));
+		expect(vi.mocked(agentQuery)).toHaveBeenCalledTimes(queries);
 		const jobs = await database()
 			.db.select()
 			.from(operations)

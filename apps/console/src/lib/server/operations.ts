@@ -258,6 +258,7 @@ export async function tick() {
 		await (await import('./github')).drainGithubPushes();
 		await (await import('./backups')).scheduleBackups();
 		(await import('./security-sync')).scheduleSecuritySync();
+		(await import('./certificate-monitor')).scheduleCertificateMonitoring();
 		const owner = crypto.randomUUID();
 		const claimed = await database().db.transaction(async (tx) => {
 			const [row] = await tx
@@ -751,6 +752,21 @@ async function finishDomainReservation(
 			};
 		}
 	).request.spec;
+	if (succeeded && ['request_certificate', 'disable_tls'].includes(change.action))
+		await tx
+			.update(websiteDomains)
+			.set({
+				tlsRequested: change.action === 'request_certificate',
+				certificateInspection: null,
+				certificateCheckClaimedAt: null,
+			})
+			.where(
+				and(
+					eq(websiteDomains.websiteId, websiteId),
+					eq(websiteDomains.hostname, change.hostname),
+				),
+			);
+
 	if (change.action === 'promote' && succeeded) {
 		await tx
 			.update(websiteDomains)

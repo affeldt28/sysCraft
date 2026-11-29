@@ -15,6 +15,7 @@ import {
 	uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type { inspectDns } from '../domain-dns';
+import type { inspectServedTls } from '../domain-tls';
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 export const user = pgTable('user', {
@@ -224,7 +225,15 @@ export const websiteDomains = pgTable('website_domains', {
 		.notNull()
 		.references(() => websites.id),
 	primary: boolean('primary').notNull().default(false),
+	tlsRequested: boolean('tls_requested').notNull().default(false),
+	observedRouting: jsonb('observed_routing').$type<{
+		status: string;
+		tls: 'configured' | 'degraded' | null;
+	}>(),
 	dnsInspection: jsonb('dns_inspection').$type<Awaited<ReturnType<typeof inspectDns>>>(),
+	certificateInspection:
+		jsonb('certificate_inspection').$type<Awaited<ReturnType<typeof inspectServedTls>>>(),
+	certificateCheckClaimedAt: time('certificate_check_claimed_at'),
 });
 export const websiteComponents = pgTable('website_components', {
 	id: text('id').primaryKey(),

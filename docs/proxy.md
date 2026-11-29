@@ -1,9 +1,5 @@
 # Reverse proxy implementation
 
-## Phase 6 progress
-
-Milestone 1 introduces a dedicated Rust `proxy` capability, authenticated inspection and signed lifecycle operations, and the `/proxy` console pages. Routing and certificate milestones follow this foundation; this document does not claim that Phase 6 is complete.
-
 ### Existing infrastructure
 
 Phase 5 owns one Traefik container and a persistent dynamic configuration directory per server. The foundation reuses the same deterministic resource IDs, private ownership journal, Docker mutation helpers, website networks, and operation queue. Existing containers are verified and reused without implicit replacement. External containers and port listeners are never stopped or adopted.
@@ -15,7 +11,7 @@ Traefik's management entry point binds to **127.0.0.1:9000 inside the container*
 ### Agent API
 
 - `GET /api/v1/proxy/{serverId}`: authenticated inspection of the journal-owned proxy. Returns process status, image/version when observable, sanitized routers, entry-point bindings and observation availability. A missing ownership record returns `not_installed`; matching external names or labels never establish ownership.
-- Existing signed `POST /api/v1/docker/operations` accepts the strict internal `proxy_operation` capability: install, start, stop, restart. The server ID, project ID and deterministic proxy resource ID must agree. The public generic Docker input does not expose this internal capability.
+- Existing signed `POST /api/v1/docker/operations` accepts the strict internal `proxy_operation` capability: install, start, stop, restart, migrate. The server ID, project ID and deterministic proxy resource ID must agree. The public generic Docker input does not expose this internal capability.
 
 Control-plane commands persist encrypted payloads, reserve the resource transactionally, preserve actor-bound idempotency, serialize admission with hosting operations and write audit events. They use the existing durable queue and receipt polling. There is no second operation runner and no schema migration for this foundation.
 
@@ -23,21 +19,11 @@ Control-plane commands persist encrypted payloads, reserve the resource transact
 
 Canonical ASCII hostnames and typed Rust route/service models generate JSON-compatible YAML. Filenames derive only from validated UUIDs. On new installations, updates upload a non-provider `.pending` file into the mounted directory, preserve the live file, atomically rename the replacement, and wait for Traefik's API to report matching enabled routers and backend URLs. A failed observation restores the previous file and verifies the old routing configuration. A file write is not proof of success. The website provisioner also retains its existing HTTP-through-proxy readiness probe.
 
-Older Phase 5 installations do not gain management API flags implicitly. They retain their existing static settings and HTTP readiness verification. Inspection explicitly reports routing observation unavailable until an explicit migration is implemented; it does not invent router counts or version information.
+Older proxies retain their existing settings until an administrator queues a migration. The migration preserves ports and managed volumes, then verifies routing before retiring the old container.
 
 ### Console
 
 `/proxy` lists each enrolled server's proxy state, measured version and observed router count. `/proxy/{serverId}` provides installation, lifecycle controls, observed routes, Docker logs and existing operation progress. Unknown or unavailable observations remain clearly labeled. Installation ports are validated and existing host/Docker bindings cause a conflict.
-
-### Remaining Phase 6 milestones
-
-- Domain/route entities and Docker application backends.
-- Explicit migration of existing static configuration.
-- Scheduled certificate monitoring and isolated issuance and renewal acceptance.
-- Cross-site redirects.
-- Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
-
-Phase 7 database management remains outside this work.
 
 ### Primary references
 
@@ -99,7 +85,7 @@ inside the agent-owned certificate volume.
 
 The proxy summary reports the resolver configuration observed in Docker.
 HTTP-only installations continue to work. An installed proxy retains its
-static configuration until there is an explicit migration workflow.
+static configuration until an administrator requests a migration.
 A managed HTTPS router opts a hostname into certificate requests. [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/tls/certificate-resolvers/acme/)
 
 
@@ -114,9 +100,9 @@ route** removes the router and leaves ACME storage under Traefik’s control.
 
 **Inspect certificate** performs a bounded, trusted TLS handshake on port 443
 for public IP addresses shared by the domain and the configured server endpoint.
-It reports trust and expiration per endpoint. Scheduled renewal monitoring and
-automated ACME acceptance remain open. Requesting a certificate keeps the
-current WordPress canonical URL.
+It reports trust and expiration per endpoint. The operation worker also checks
+due domains in the background and stores the latest result. The target check
+interval is one hour. Requesting a certificate keeps the current WordPress canonical URL.
 
 
 ### Redirect a WordPress alias
@@ -130,8 +116,10 @@ the alias. HTTPS requests continue to use their own routers.
 The agent verifies each redirect router and its middleware before accepting the
 configuration. It preserves the site's security middleware. Promoting a
 redirected alias removes its redirect and retargets other aliases to the new
-primary. If the WordPress canonical URL update fails, the agent restores the
-previous routing configuration.
+primary. Choose whether to keep serving the former primary over HTTP, redirect
+it temporarily, or redirect it permanently. The agent applies the selected
+redirect after verifying the WordPress canonical URL. A failed change restores
+the previous routing configuration.
 
 
 ### Switch the WordPress primary to HTTPS
@@ -147,7 +135,26 @@ primary TLS route. Promoting an alias on an HTTPS site requires that the alias
 already has a configured TLS route and a trusted certificate. Interrupted
 changes may require agent and WordPress inspection.
 
-The disposable Docker acceptance test uses a locally generated certificate. It
-checks rejection before the WordPress container trusts the certificate, then
-verifies HTTPS, the HTTP redirect and a return to HTTP. ACME challenge issuance
-and renewal require a separate acceptance fixture.
+The disposable Docker acceptance test checks WordPress HTTPS cutover, including
+rejection of an untrusted certificate, the HTTP redirect and a return to HTTP.
+It also runs the same managed Traefik configuration against a private Pebble
+ACME service to check HTTP-01 issuance, a trusted WordPress request and renewal
+from the persisted ACME store after restart. The test uses a short-lived leaf
+and verifies that Traefik serves a new certificate serial after restarting.
+
+
+### Migrate an installed managed proxy
+
+Use **Migrate Traefik** on a running proxy when routing observation is missing
+or an ACME resolver can be added on its existing ports 80 and 443. Migration
+keeps the existing port bindings, managed mounts and website networks. The
+agent stops the old proxy before starting the replacement and restores it on
+a handled failure. Reconciliation can roll back an interrupted migration
+when the previous proxy remains in the agent journal.
+
+### Redirect to another website
+
+Choose a healthy website on the same managed server as the redirect
+destination. The alias uses the destination's canonical scheme and hostname.
+The target primary cannot be deleted or changed while a cross-site redirect
+references it. Clear the source redirect before changing the destination.

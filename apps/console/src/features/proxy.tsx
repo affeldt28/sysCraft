@@ -16,6 +16,12 @@ export function Proxies({ serverId }: { serverId?: string }) {
 		refetchInterval: 10000,
 	});
 	const selected = query.data?.find((row) => row.server.id === serverId);
+	const httpPort = selected?.observation?.ports?.['8080/tcp']?.[0]?.HostPort;
+	const httpsPort = selected?.observation?.ports?.['8443/tcp']?.[0]?.HostPort;
+	const canConfigureAcme =
+		httpPort === '80' &&
+		httpsPort === '443' &&
+		selected?.observation?.acme_environment === null;
 	async function command(id: string, command: 'start' | 'stop' | 'restart') {
 		setPending(true);
 		setError('');
@@ -112,6 +118,84 @@ export function Proxies({ serverId }: { serverId?: string }) {
 									))}
 								</div>
 							</Card>
+							{httpPort &&
+								httpsPort &&
+								selected.observation.status === 'running' &&
+								(canConfigureAcme ||
+									selected.observation.observation !== 'available') && (
+									<Card title="Migrate managed Traefik">
+										<p className="mb-4 text-sm">
+											Migration briefly interrupts traffic and keeps the
+											existing ports and routing data.
+										</p>
+										<FieldsForm
+											fields={
+												canConfigureAcme
+													? [
+															{
+																name: 'acme',
+																label: 'ACME resolver',
+																options: [
+																	{
+																		value: 'staging',
+																		label: 'Let’s Encrypt staging',
+																	},
+																	{
+																		value: 'production',
+																		label: 'Let’s Encrypt production',
+																	},
+																],
+																required: true,
+															},
+															{
+																name: 'email',
+																label: 'ACME contact email',
+																type: 'email',
+																required: true,
+															},
+														]
+													: []
+											}
+											initial={{ acme: 'staging' }}
+											submit="Migrate Traefik"
+											successMessage="Traefik migration queued."
+											onSave={async (values) => {
+												const acme:
+													| {
+															email: string;
+															environment: 'staging' | 'production';
+													  }
+													| undefined =
+													canConfigureAcme &&
+													(values.acme === 'staging' ||
+														values.acme === 'production')
+														? {
+																environment: values.acme,
+																email: values.email?.trim() ?? '',
+															}
+														: undefined;
+												unwrap(
+													await mutateProxy({
+														data: {
+															serverId: selected.server.id,
+															idempotencyKey: crypto.randomUUID(),
+															command: 'migrate',
+															settings: {
+																http_port: Number(httpPort),
+																https_port: Number(httpsPort),
+																access_logs: false,
+																acme,
+															},
+														},
+													}),
+												);
+												await client.invalidateQueries({
+													queryKey: ['proxies'],
+												});
+											}}
+										/>
+									</Card>
+								)}
 							<Card title="Observed routes">
 								<DataTable
 									rows={(selected.observation.routers ?? []).map((r) => ({

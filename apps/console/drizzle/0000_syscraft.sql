@@ -428,7 +428,11 @@ CREATE TABLE "website_domains" (
 	"hostname" text PRIMARY KEY NOT NULL,
 	"website_id" text NOT NULL,
 	"primary" boolean DEFAULT false NOT NULL,
-	"dns_inspection" jsonb
+	"tls_requested" boolean DEFAULT false NOT NULL,
+	"observed_routing" jsonb,
+	"dns_inspection" jsonb,
+	"certificate_inspection" jsonb,
+	"certificate_check_claimed_at" timestamp with time zone
 );
 --> statement-breakpoint
 CREATE TABLE "websites" (

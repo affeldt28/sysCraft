@@ -7,7 +7,7 @@ test.skip(
 );
 test('provisions WordPress, manages a plugin, recreates the runtime and retains data on deletion', async ({
 	page,
-}) => {
+}, testInfo) => {
 	test.setTimeout(600000);
 	page.setDefaultTimeout(15000);
 	await page.goto('/login');
@@ -104,13 +104,33 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 	await expect(alias.getByText('Enabled in Traefik', { exact: true })).toBeVisible({
 		timeout: 30000,
 	});
+	for (const theme of ['light', 'dark'] as const) {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+		await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^$/);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+			true,
+		);
+		const focus = alias.getByRole('button', {
+			name: 'Set temporary HTTP redirect',
+			exact: true,
+		});
+		await focus.focus();
+		await expect(focus).toBeFocused();
+		await focus.scrollIntoViewIfNeeded();
+		await page.screenshot({ path: testInfo.outputPath(`domains-${theme}.png`) });
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.emulateMedia({ colorScheme: 'light' });
 	const aliasUrl = 'http://127.0.0.1:18080/redirect-check?source=alias';
 	for (const [mode, code] of [
 		['temporary', 302],
 		['permanent', 301],
 	] as const) {
 		await alias.getByRole('button', { name: `Set ${mode} HTTP redirect`, exact: true }).click();
-		await expect(alias.getByText(`HTTP ${mode} redirect to the primary domain.`)).toBeVisible({
+		await expect(
+			alias.getByText(`HTTP ${mode} redirect to http://browser-wordpress.localhost:8080.`),
+		).toBeVisible({
 			timeout: 30000,
 		});
 		const redirected = await page.request.get(aliasUrl, {
@@ -123,15 +143,27 @@ test('provisions WordPress, manages a plugin, recreates the runtime and retains 
 		);
 	}
 	await alias.getByRole('button', { name: 'Clear HTTP redirect', exact: true }).click();
-	await expect(alias.getByText('HTTP permanent redirect to the primary domain.')).toHaveCount(0, {
+	await expect(
+		alias.getByText('HTTP permanent redirect to http://browser-wordpress.localhost:8080.'),
+	).toHaveCount(0, {
 		timeout: 30000,
 	});
+	await alias.getByRole('combobox', { name: 'Former primary HTTP routing' }).click();
+	await page.getByRole('option', { name: 'Redirect temporarily' }).click();
 	await alias
 		.getByRole('button', { name: 'Make browser-alias.localhost primary', exact: true })
 		.click();
 	await expect(
 		page.getByRole('heading', { name: 'browser-alias.localhost · Primary', exact: true }),
 	).toBeVisible({ timeout: 30000 });
+	const formerPrimary = await page.request.get(aliasUrl, {
+		headers: { host: 'browser-wordpress.localhost:8080' },
+		maxRedirects: 0,
+	});
+	expect(formerPrimary.status()).toBe(302);
+	expect(formerPrimary.headers().location).toBe(
+		'http://browser-alias.localhost:8080/redirect-check?source=alias',
+	);
 	await page
 		.getByRole('button', { name: 'Make browser-wordpress.localhost primary', exact: true })
 		.click();

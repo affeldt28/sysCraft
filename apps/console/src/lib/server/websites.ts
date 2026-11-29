@@ -156,8 +156,9 @@ export async function websiteDetails(id: string) {
 export async function websiteRouting(id: string, requestId: string) {
 	const site = await website(id);
 	const host = await server(site.serverId);
-	const domains = await database()
-		.db.select({ hostname: websiteDomains.hostname })
+	const db = database().db;
+	const domains = await db
+		.select({ hostname: websiteDomains.hostname, observed: websiteDomains.observedRouting })
 		.from(websiteDomains)
 		.where(eq(websiteDomains.websiteId, id));
 	const proxy = await agentQuery(
@@ -170,7 +171,7 @@ export async function websiteRouting(id: string, requestId: string) {
 	const router = proxy.routers?.find((candidate) => candidate.name === `${routerName}@file`);
 	const hostRules = new Set(router?.rule?.split(' || ') ?? []);
 	const resolverAvailable = proxy.observation === 'available' && Boolean(proxy.acme_environment);
-	return domains.map(({ hostname }) => {
+	const routes = domains.map(({ hostname }) => {
 		const tlsRouter = proxy.routers?.find(
 			(candidate) => candidate.name === `${routerName}-tls-${hostname}@file`,
 		);
@@ -198,6 +199,7 @@ export async function websiteRouting(id: string, requestId: string) {
 			hostname,
 			tls,
 			redirect,
+			redirectTarget: redirect ? (redirectRouter?.redirect_target ?? null) : null,
 			canRequestCertificate:
 				resolverAvailable &&
 				!tlsRouter &&
@@ -215,6 +217,19 @@ export async function websiteRouting(id: string, requestId: string) {
 			return { ...domain, status: 'mismatched' as const };
 		return { ...domain, status: 'enabled' as const };
 	});
+	await Promise.all(
+		routes.map(({ hostname, status, tls }, index) => {
+			const previous = domains[index]?.observed;
+			if (previous?.status === status && previous.tls === tls) return;
+			return db
+				.update(websiteDomains)
+				.set({ observedRouting: { status, tls } })
+				.where(
+					and(eq(websiteDomains.hostname, hostname), eq(websiteDomains.websiteId, id)),
+				);
+		}),
+	);
+	return routes;
 }
 
 export async function inspectWebsiteCertificate(id: string, hostname: string, requestId: string) {
@@ -508,6 +523,19 @@ async function enqueueWebsite(
 			const [current] = await tx.select().from(websites).where(eq(websites.id, id));
 			if (!current?.lastDeploymentAt || current.desiredState === 'deleted')
 				throw new ControlError('validation_error');
+			if (domainChange.action === 'set_cross_site_redirect') {
+				const [target] = await tx
+					.select()
+					.from(websites)
+					.where(eq(websites.id, domainChange.target_website_id!));
+				if (
+					!target?.lastDeploymentAt ||
+					target.id === id ||
+					target.serverId !== row.serverId ||
+					target.desiredState !== 'running'
+				)
+					throw new ControlError('validation_error');
+			}
 			if (domainChange.action === 'add') {
 				if (domains.length >= 50) throw new ControlError('validation_error');
 				const [reservation] = await tx
