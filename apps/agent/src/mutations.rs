@@ -892,10 +892,9 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     );
                     receipt.manual_intervention = matches!(
                         &op.request,
-                        Action::DatabaseOperation { .. }
-                            | Action::BackupOperation { .. }
-                            | Action::SecurityOperation { .. }
-                    ) || receipt.docker_id.is_some()
+                        Action::DatabaseOperation { .. } | Action::SecurityOperation { .. }
+                    ) || matches!(&op.request, Action::BackupOperation { spec } if !matches!(spec.request, crate::backup::coordinator::Request::VerifyFiles { .. }))
+                        || receipt.docker_id.is_some()
                         || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
                 }
                 Err(_) => {

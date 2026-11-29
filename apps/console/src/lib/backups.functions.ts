@@ -3,6 +3,7 @@ import {
 	backupRepositoryCommandSchema,
 	backupRepositoryCreateSchema,
 	backupRequestSchema,
+	backupRestoreSchema,
 } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -57,3 +58,11 @@ export const createBackup = createServerFn({ method: 'POST' })
 export const getBackupSources = createServerFn({ method: 'GET' }).handler(() =>
 	run('backups.sources', async () => (await import('./server/backups')).backupSources()),
 );
+
+export const createBackupRestore = createServerFn({ method: 'POST' })
+	.validator(backupRestoreSchema)
+	.handler(({ data }) =>
+		run('backup.restore', async (actor) =>
+			(await import('./server/backups')).requestRestore(data, actor),
+		),
+	);

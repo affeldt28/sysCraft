@@ -21,6 +21,7 @@ const env = {
 	SYSCRAFT_DEV_MANAGED: '0',
 	SYSCRAFT_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
 	SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
+	SYSCRAFT_BACKUP_ROOT: join(directory, 'backups'),
 	SYSCRAFT_AGENTS: '',
 	DATABASE_URL: connection,
 	BETTER_AUTH_URL: 'http://127.0.0.1:3011',

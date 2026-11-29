@@ -104,6 +104,9 @@ async fn managed_instances_survive_restart_and_retain_storage() {
                 .clone()
         };
         spec.bootstrap_password = None;
+        if std::env::var_os("SYSCRAFT_RESTIC_BIN").is_some() {
+            verify_logical_restore(&store, &docker, &operation, &spec, &container.docker_id).await;
+        }
         spec.acknowledge_dependencies = true;
         for command in ["restart", "inspect", "stop", "start", "stop", "delete"] {
             spec.command = command.into();
@@ -267,4 +270,179 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
     execute(&store, &instance_op, &instance).await.unwrap();
     instance.command = "delete".into();
     assert!(execute(&store, &instance_op, &instance).await.is_err());
+}
+
+async fn verify_logical_restore(
+    store: &Store,
+    docker: &bollard::Docker,
+    operation: &Operation,
+    instance: &InstanceSpec,
+    container: &str,
+) {
+    use serde_json::{Value, json};
+    use syscraft_agent::{backup::docker_stream::command_to_file, mutations::submit};
+    use syscraft_database::{
+        client::{Client, Target},
+        validation::Identifier,
+    };
+    async fn backup_request(store: &Store, repo: &str, config: &Value, request: Value) -> Value {
+        let body = serde_json::to_vec(&json!({
+            "id":uuid::Uuid::new_v4(),"resource_id":repo,"project_id":repo,
+            "server_identity":store.identity,"docker_id":null,"request":{
+                "action":"backup_operation","spec":{
+                    "repository":config,"limits":{"timeout_seconds":120,"temporary_bytes":10485760,
+                    "download_kib":0,"upload_kib":0},"request":request
+                }
+            }
+        }))
+        .unwrap();
+        for _ in 0..1200 {
+            let receipt = submit(store.clone(), &body).await.unwrap();
+            if receipt.status != "Running" {
+                assert_eq!(
+                    receipt.status, "Succeeded",
+                    "{}: {receipt:?}",
+                    request["command"]
+                );
+                return receipt.result.unwrap();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        panic!("backup operation did not finish");
+    }
+
+    let engine = instance.configuration.engine;
+    let maria = engine == Engine::Mariadb;
+    let mut spec = instance.clone();
+    spec.command = "provision".into();
+    let source = uuid::Uuid::new_v4().to_string();
+    let owner = uuid::Uuid::new_v4().to_string();
+    let password = Password::generate().unwrap();
+    let username = "backup_fixture_writer";
+    let name = "backup_fixture_source";
+    let role_host = maria.then_some("%");
+    let policy = if maria {
+        Some(
+            json!({"engine":"mariadb","privileges":["SELECT","CREATE","INSERT","SHOW_VIEW","TRIGGER"]}),
+        )
+    } else {
+        None
+    };
+    for mutation in [
+        Some(json!({"kind":"create_user","id":owner,"username":username,"host":role_host,
+            "acknowledge_wildcard":maria,"password":password.expose()})),
+        Some(json!({"kind":"create_database","id":source,"name":name,
+            "owner_id":(!maria).then_some(&owner)})),
+        policy.map(|policy| json!({"kind":"permissions","database_id":source,"user_id":owner,"policy":policy})),
+    ].into_iter().flatten() {
+        spec.mutation = Some(serde_json::from_value(mutation).unwrap());
+        execute(store, operation, &spec).await.unwrap();
+    }
+    let instance_id = &operation.resource_id;
+    let hostname = format!(
+        "syscraft-{}-database-instance",
+        instance_id.replace('-', "")
+    );
+    let sql = "CREATE TABLE proof (id integer primary key); INSERT INTO proof VALUES (42),(73);";
+    let (argv, env) = if maria {
+        (
+            vec![
+                "mariadb".into(),
+                format!("--host={hostname}"),
+                format!("--user={username}"),
+                format!("--database={name}"),
+                "--execute".into(),
+                sql.into(),
+            ],
+            vec![format!("MYSQL_PWD={}", password.expose())],
+        )
+    } else {
+        (
+            vec![
+                "psql".into(),
+                format!("--host={hostname}"),
+                format!("--username={username}"),
+                format!("--dbname={name}"),
+                "--command".into(),
+                sql.into(),
+            ],
+            vec![format!("PGPASSWORD={}", password.expose())],
+        )
+    };
+    command_to_file(docker, container, argv, env, None, None, 65536)
+        .await
+        .unwrap();
+    let repo = uuid::Uuid::new_v4().to_string();
+    let config = json!({"id":repo,"destination":{"type":"local"},"password":"b".repeat(64),
+        "access_key":null,"secret_key":null});
+    backup_request(store, &repo, &config, json!({"command":"initialize"})).await;
+    let policy = uuid::Uuid::new_v4().to_string();
+    let captured = backup_request(store, &repo, &config, json!({
+        "command":"backup","source":{"type":"database","database":{
+            "instance_id":instance_id,"database_id":source,"admin_password":instance.admin_password,
+        }},"policy_id":policy,"run_id":uuid::Uuid::new_v4(),"consistency":"best_effort"
+    })).await;
+    spec.command = "inspect".into();
+    spec.mutation = None;
+    let target_id = uuid::Uuid::new_v4().to_string();
+    let account_id = syscraft_agent::hosting::component(&target_id, "restore-account");
+    let target_password = Password::generate().unwrap();
+    let restored = backup_request(
+        store,
+        &repo,
+        &config,
+        json!({
+            "command":"restore_database","snapshot_id":captured["snapshot"]["id"],
+            "resource_id":source,"policy_id":policy,"target":{
+                "instance_id":instance_id,"database_id":target_id,"account_id":account_id,
+                "name":"backup_fixture_restored","password":target_password.expose(),"instance":spec
+            }
+        }),
+    )
+    .await;
+    assert_eq!(restored["restored_resource_id"], target_id);
+    assert_eq!(restored["verified_tables"], 1);
+    let inspection = docker.inspect_container(container, None).await.unwrap();
+    let networks = inspection.network_settings.unwrap().networks.unwrap();
+    let address = networks
+        .values()
+        .next()
+        .unwrap()
+        .ip_address
+        .as_ref()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let endpoint = Target::private_docker(address, engine.port()).unwrap();
+    for (name, user, key) in [
+        ("backup_fixture_source", username.to_owned(), &password),
+        (
+            "backup_fixture_restored",
+            format!("restore_{}", account_id.replace('-', "")),
+            &target_password,
+        ),
+    ] {
+        let signature = Client::verify_restored_database(
+            engine,
+            &endpoint,
+            &Identifier::new(engine, &user).unwrap(),
+            key,
+            &Identifier::new(engine, name).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(signature, vec![("proof".into(), 2)]);
+    }
+    eprintln!("Verified {engine:?} logical restore and source/target credentials");
+    spec.command = "provision".into();
+    for mutation in [
+        json!({"kind":"delete_database","id":target_id,"name":"backup_fixture_restored","acknowledge_no_backup":true}),
+        json!({"kind":"delete_database","id":source,"name":name,"acknowledge_no_backup":true}),
+        json!({"kind":"delete_user","id":account_id,"username":format!("restore_{}", account_id.replace('-', "")),
+            "host":role_host,"acknowledge_wildcard":maria}),
+        json!({"kind":"delete_user","id":owner,"username":username,"host":role_host,"acknowledge_wildcard":maria}),
+    ] {
+        spec.mutation = Some(serde_json::from_value(mutation).unwrap());
+        execute(store, operation, &spec).await.unwrap();
+    }
 }

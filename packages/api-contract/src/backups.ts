@@ -139,6 +139,7 @@ export const backupRestoreSchema = z
 		snapshotId: z.uuid(),
 		mode: z.enum(['test', 'new', 'overwrite', 'files']),
 		targetName: name,
+		targetInstanceId: z.uuid().optional(),
 		confirmName: z.string().optional(),
 		acknowledgeDataLoss: z.boolean().default(false),
 		acknowledgeDowntime: z.boolean().default(false),
@@ -159,10 +160,11 @@ export const backupResultSchema = z
 		format: z.literal(2).optional(),
 		remote: z.boolean().optional(),
 		snapshot: backupSnapshotSchema.optional(),
-		verification: backupVerificationSchema.optional(),
+		verification: z.union([backupVerificationSchema, z.literal('files_verified')]).optional(),
 		full_data: z.boolean().optional(),
 		steps: z.array(z.string().max(100)).max(32).optional(),
 		restored_resource_id: z.uuid().optional(),
+		verified_tables: z.number().int().nonnegative().optional(),
 		manifest: z
 			.object({
 				format: z.literal(1),

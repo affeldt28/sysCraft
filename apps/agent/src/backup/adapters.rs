@@ -841,3 +841,284 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseRestoreTarget {
+    pub instance_id: String,
+    pub database_id: String,
+    pub account_id: String,
+    pub name: String,
+    pub password: Secret,
+    pub instance: crate::databases::InstanceSpec,
+}
+
+impl std::fmt::Debug for DatabaseRestoreTarget {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DatabaseRestoreTarget")
+            .field("instance_id", &self.instance_id)
+            .field("database_id", &self.database_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DatabaseRestoreTarget {
+    fn account(&self) -> String {
+        format!("restore_{}", self.account_id.replace('-', ""))
+    }
+
+    pub fn validate(&self, op: &Operation, source: &str) -> std::result::Result<(), ApiError> {
+        for id in [&self.instance_id, &self.database_id, &self.account_id] {
+            identifier(id)?;
+        }
+        if self.database_id == source
+            || self.account_id != component(&self.database_id, "restore-account")
+            || self.instance.command != "inspect"
+            || self.instance.bootstrap_password.is_some()
+            || self.password.0.len() != 64
+            || !self.password.0.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(ApiError::Validation);
+        }
+        Identifier::new(self.instance.configuration.engine, &self.name)?;
+        let mut instance_op = op.clone();
+        instance_op.resource_id = self.instance_id.clone();
+        instance_op.project_id = self.instance_id.clone();
+        self.instance.validate(&instance_op)
+    }
+}
+
+pub(super) async fn restore_database(
+    store: &Store,
+    op: &Operation,
+    session: &Session,
+    target_spec: &DatabaseRestoreTarget,
+    directory: &Path,
+    manifest: &Manifest,
+) -> std::result::Result<Value, ApiError> {
+    use crate::database_provisioning::{LogicalOperation, execute};
+    use syscraft_database::models::{PermissionPreset, Permissions};
+
+    let engine = target_spec.instance.configuration.engine;
+    let compatible = store
+        .journal
+        .lock()
+        .await
+        .databases
+        .get(&target_spec.instance_id)
+        .is_some_and(|current| {
+            current.initialized
+                && !current.deleted
+                && current.configuration.engine == engine
+                && current.configuration.version == target_spec.instance.configuration.version
+                && !current.databases.contains_key(&target_spec.database_id)
+                && !current.users.contains_key(&target_spec.account_id)
+        });
+    if !compatible {
+        return Err(ApiError::Conflict);
+    }
+    if serde_json::to_value(engine).map_err(|_| ApiError::Internal)? != manifest.metadata["engine"]
+        || !manifest.engine_version.as_deref().is_some_and(|source| {
+            let version = &target_spec.instance.configuration.version;
+            source.starts_with(&format!("{version}.")) || source == version
+        })
+        || (engine == Engine::Mariadb
+            && (manifest.metadata["events"] != false || manifest.metadata["routines"] != false))
+    {
+        return Err(BackupError::Integrity.into());
+    }
+    let docker = crate::docker::connect()?;
+    let (_, endpoint, actual) = target(&docker, store, &target_spec.instance_id, engine).await?;
+    let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+    let mut instance_op = op.clone();
+    instance_op.resource_id = target_spec.instance_id.clone();
+    instance_op.project_id = target_spec.instance_id.clone();
+    let account = target_spec.account();
+    let maria = engine == Engine::Mariadb;
+    let host = maria.then(|| "%".to_owned());
+    let mut admin = Client::connect(
+        engine,
+        &endpoint,
+        &service_user(&target_spec.instance_id, false),
+        &Password::new(target_spec.instance.admin_password.clone())?,
+    )
+    .await?;
+    let name = Identifier::new(engine, &target_spec.name)?;
+    let account_name = Identifier::new(engine, &account)?;
+    if admin.database_exists(&name).await?
+        || admin.user_exists(&account_name, host.as_deref()).await?
+    {
+        return Err(ApiError::Conflict);
+    }
+    drop(admin);
+    super::coordinator::stage(store, op, "provisioning_restore_target", 35).await?;
+    execute(
+        store,
+        &instance_op,
+        &target_spec.instance,
+        &endpoint,
+        &LogicalOperation::CreateUser {
+            id: target_spec.account_id.clone(),
+            username: account.clone(),
+            host: host.clone(),
+            acknowledge_wildcard: maria,
+            password: target_spec.password.0.clone(),
+        },
+    )
+    .await?;
+
+    let result = async {
+        execute(
+            store,
+            &instance_op,
+            &target_spec.instance,
+            &endpoint,
+            &LogicalOperation::CreateDatabase {
+                id: target_spec.database_id.clone(),
+                name: target_spec.name.clone(),
+                owner_id: (!maria).then(|| target_spec.account_id.clone()),
+            },
+        )
+        .await?;
+        if maria {
+            execute(
+                store,
+                &instance_op,
+                &target_spec.instance,
+                &endpoint,
+                &LogicalOperation::Permissions {
+                    database_id: target_spec.database_id.clone(),
+                    user_id: target_spec.account_id.clone(),
+                    policy: Permissions::preset(engine, PermissionPreset::ApplicationOwner),
+                },
+            )
+            .await?;
+        }
+        let image = actual["Image"].as_str().ok_or(ApiError::Internal)?;
+        let mut container = helper(
+            store,
+            op,
+            &target_spec.instance_id,
+            image,
+            vec![component(&target_spec.instance_id, "database-network")],
+            vec![],
+        )
+        .await?;
+        let hostname = crate::hosting::label_name(&target_spec.instance_id, "database-instance");
+        let outcome = async {
+            let (argv, environment, filename) = if maria {
+                let config = format!(
+                    "[client]\nuser={account}\npassword={}\nhost={hostname}\nprotocol=tcp\n",
+                    target_spec.password.0
+                );
+                upload_secret(&docker, &container.owned.docker_id, config.as_bytes()).await?;
+                (
+                    vec![
+                        "mariadb".into(),
+                        "--defaults-extra-file=/run/syscraft-backup.cnf".into(),
+                        "--batch".into(),
+                        "--sandbox".into(),
+                        "--local-infile=0".into(),
+                        "--skip-reconnect".into(),
+                        format!("--database={}", target_spec.name),
+                    ],
+                    vec![],
+                    "database.sql",
+                )
+            } else {
+                (
+                    vec![
+                        "pg_restore".into(),
+                        "--no-owner".into(),
+                        "--no-privileges".into(),
+                        "--single-transaction".into(),
+                        format!("--host={hostname}"),
+                        format!("--username={account}"),
+                        format!("--dbname={}", target_spec.name),
+                    ],
+                    vec![
+                        format!("PGPASSWORD={}", target_spec.password.0),
+                        "PGCONNECT_TIMEOUT=10".into(),
+                    ],
+                    "database.dump",
+                )
+            };
+            super::coordinator::stage(store, op, "importing_logical_backup", 60).await?;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(session.limits.timeout_seconds),
+                docker_stream::command_to_file(
+                    &docker,
+                    &container.owned.docker_id,
+                    argv,
+                    environment,
+                    None,
+                    Some(&directory.join(filename)),
+                    session.limits.temporary_bytes,
+                ),
+            )
+            .await
+            .map_err(|_| BackupError::Timeout)??;
+            Ok::<_, ApiError>(())
+        }
+        .await;
+        container.finish().await?;
+        outcome?;
+        let signature = Client::verify_restored_database(
+            engine,
+            &endpoint,
+            &account_name,
+            &Password::new(target_spec.password.0.clone())?,
+            &name,
+        )
+        .await?;
+        Ok::<_, ApiError>(json!({
+            "verification":"restore_tested",
+            "restored_resource_id":target_spec.database_id,
+            "verified_tables":signature.len(),
+        }))
+    }
+    .await;
+
+    if result.is_err() {
+        let database_owned = store
+            .journal
+            .lock()
+            .await
+            .databases
+            .get(&target_spec.instance_id)
+            .is_some_and(|entry| {
+                entry.databases.get(&target_spec.database_id) == Some(&target_spec.name)
+            });
+        if database_owned {
+            execute(
+                store,
+                &instance_op,
+                &target_spec.instance,
+                &endpoint,
+                &LogicalOperation::DeleteDatabase {
+                    id: target_spec.database_id.clone(),
+                    name: target_spec.name.clone(),
+                    acknowledge_no_backup: true,
+                },
+            )
+            .await
+            .map_err(|_| ApiError::Internal)?;
+        }
+        execute(
+            store,
+            &instance_op,
+            &target_spec.instance,
+            &endpoint,
+            &LogicalOperation::DeleteUser {
+                id: target_spec.account_id.clone(),
+                username: account,
+                host,
+                acknowledge_wildcard: maria,
+            },
+        )
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    }
+    result
+}

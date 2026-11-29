@@ -6,7 +6,10 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::{
+    fd::AsRawFd,
+    unix::fs::{OpenOptionsExt, PermissionsExt},
+};
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
@@ -448,6 +451,26 @@ impl Session {
         {
             return Err(BackupError::Integrity);
         }
+        let estimate: Value = serde_json::from_slice(
+            &self
+                .command(&[
+                    "stats".into(),
+                    "--mode=restore-size".into(),
+                    snapshot.into(),
+                ])
+                .await?,
+        )
+        .map_err(|_| BackupError::Integrity)?;
+        let bytes = estimate["total_size"]
+            .as_u64()
+            .ok_or(BackupError::Integrity)?;
+        let quota = self
+            .limits
+            .temporary_bytes
+            .saturating_sub(workspace_bytes(&self.workspace)?);
+        if bytes > quota || u128::from(bytes) > available_bytes(&self.workspace)? {
+            return Err(BackupError::Limit);
+        }
         let target = self.workspace.join("restored");
         private_directory(&target)?;
         self.command(&[
@@ -458,6 +481,9 @@ impl Session {
             "--verify".into(),
         ])
         .await?;
+        if workspace_bytes(&self.workspace)? > self.limits.temporary_bytes {
+            return Err(BackupError::Limit);
+        }
         Ok(target)
     }
     pub async fn retention_preview(
@@ -487,6 +513,17 @@ impl Session {
         }
         serde_json::from_slice(&self.command(&args).await?).map_err(|_| BackupError::Integrity)
     }
+}
+
+fn available_bytes(directory: &Path) -> Result<u128> {
+    let directory = File::open(directory).map_err(|_| BackupError::Storage)?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // The live directory descriptor remains open and the OS initializes stats on success.
+    if unsafe { libc::fstatvfs(directory.as_raw_fd(), stats.as_mut_ptr()) } != 0 {
+        return Err(BackupError::Storage);
+    }
+    let stats = unsafe { stats.assume_init() };
+    Ok(u128::from(stats.f_bavail) * u128::from(stats.f_frsize))
 }
 
 fn workspace_bytes(root: &Path) -> Result<u64> {

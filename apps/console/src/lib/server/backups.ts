@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import {
 	backupRepositoryCommandSchema,
 	backupRepositoryCreateSchema,
+	backupRestoreSchema,
 	backupResultSchema,
+	databaseIdentifierSchema,
+	databasePermissionPreset,
 } from '@syscraft/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -12,6 +15,11 @@ import {
 	encryptBackupSecret,
 	generateRepositoryPassword,
 } from './backup-secrets';
+import {
+	decryptDatabaseCredential,
+	encryptDatabaseCredential,
+	generateDatabasePassword,
+} from './database-credentials';
 import { database } from './db';
 import {
 	auditEvents,
@@ -23,7 +31,12 @@ import {
 	backupRuns,
 	backupSecrets,
 	backupSnapshots,
+	databaseCredentials,
+	databaseGrants,
+	databaseInstances,
+	databaseUsers,
 	dockerResources,
+	managedDatabases,
 	operations,
 	servers,
 	user,
@@ -32,7 +45,7 @@ import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal } from './operation-security';
-import { ensureWorker, publicOperation } from './operations';
+import { componentId, ensureWorker, publicOperation } from './operations';
 export type Transaction = Parameters<
 	Parameters<ReturnType<typeof database>['db']['transaction']>[0]
 >[0];
@@ -316,6 +329,178 @@ export async function commandRepository(
 	ensureWorker();
 	return publicOperation(row);
 }
+export async function requestRestore(value: z.infer<typeof backupRestoreSchema>, actor: string) {
+	await administrator(actor);
+	const input = backupRestoreSchema.parse(value);
+	if (
+		!['files', 'new'].includes(input.mode) ||
+		(input.mode === 'new') !== Boolean(input.targetInstanceId) ||
+		input.acknowledgeDataLoss ||
+		input.acknowledgeDowntime ||
+		input.confirmName
+	)
+		throw new ControlError('validation_error');
+	const hash = fingerprint(input);
+	const row = await database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
+		const [existing] = await tx
+			.select()
+			.from(operations)
+			.where(eq(operations.idempotencyKey, input.idempotencyKey));
+		if (existing) {
+			if (existing.fingerprint !== hash || existing.requestedBy !== actor)
+				throw new ControlError('validation_error');
+			return existing;
+		}
+		const [snapshot] = await tx
+			.select()
+			.from(backupSnapshots)
+			.where(
+				and(eq(backupSnapshots.id, input.snapshotId), isNull(backupSnapshots.forgottenAt)),
+			);
+		if (!snapshot) throw new ControlError('not_found');
+		const source = {
+			snapshot_id: snapshot.resticId,
+			resource_id: snapshot.resourceId,
+			policy_id: snapshot.policyId,
+		};
+		const target = input.targetInstanceId
+			? await reserveDatabaseRestore(tx, snapshot, input.targetInstanceId, input.targetName)
+			: null;
+		const operation = await queueRepositoryOperation(
+			tx,
+			snapshot.repositoryId,
+			target
+				? { command: 'restore_database', ...source, target }
+				: { command: 'verify_files', ...source, resource_type: snapshot.resourceType },
+			input.idempotencyKey,
+			actor,
+			hash,
+			target ? 'backup_restore_database' : 'backup_restore_files',
+		);
+		await tx.insert(backupRestores).values({
+			id: crypto.randomUUID(),
+			snapshotId: snapshot.id,
+			operationId: operation.id,
+			targetResourceId: target?.database_id,
+			mode: input.mode,
+		});
+		return operation;
+	});
+	ensureWorker();
+	return publicOperation(row);
+}
+
+async function reserveDatabaseRestore(
+	tx: Transaction,
+	snapshot: typeof backupSnapshots.$inferSelect,
+	instanceId: string,
+	targetName: string,
+) {
+	if (snapshot.resourceType !== 'database') throw new ControlError('validation_error');
+	const { repository: repo } = await repository(snapshot.repositoryId, tx);
+	const [instance] = await tx
+		.select()
+		.from(databaseInstances)
+		.where(
+			and(
+				eq(databaseInstances.id, instanceId),
+				eq(databaseInstances.serverId, repo.serverId),
+				eq(databaseInstances.purpose, 'hosting'),
+				isNull(databaseInstances.deletedAt),
+			),
+		);
+	if (!instance) throw new ControlError('not_found');
+	if (instance.observedState !== 'ready' || snapshot.metadata.engine !== instance.engine)
+		throw new ControlError('conflict');
+	const name = databaseIdentifierSchema(instance.engine).parse(targetName);
+	const [existing] = await tx
+		.select({ id: managedDatabases.id })
+		.from(managedDatabases)
+		.where(
+			and(
+				eq(managedDatabases.instanceId, instanceId),
+				eq(managedDatabases.name, name),
+				isNull(managedDatabases.deletedAt),
+			),
+		);
+	if (existing) throw new ControlError('conflict');
+	const [busy] = await tx
+		.select({ id: operations.id })
+		.from(operations)
+		.where(
+			and(
+				eq(operations.serverId, repo.serverId),
+				sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention})`,
+			),
+		);
+	if (busy) throw new ControlError('conflict');
+	const [admin] = await tx
+		.select()
+		.from(databaseCredentials)
+		.where(eq(databaseCredentials.id, instance.adminCredentialId));
+	const [monitor] = await tx
+		.select()
+		.from(databaseCredentials)
+		.where(eq(databaseCredentials.id, instance.monitorCredentialId));
+	if (!admin || !monitor) throw new ControlError('internal_error');
+	const id = crypto.randomUUID();
+	const accountId = componentId(id, 'restore-account');
+	const password = generateDatabasePassword();
+	const credentialId = crypto.randomUUID();
+	const maria = instance.engine === 'mariadb';
+	await tx.insert(databaseCredentials).values({
+		id: credentialId,
+		subjectId: accountId,
+		purpose: 'application_user',
+		envelope: encryptDatabaseCredential(accountId, 'application_user', password),
+	});
+	await tx.insert(databaseUsers).values({
+		id: accountId,
+		instanceId,
+		engine: instance.engine,
+		username: `restore_${accountId.replaceAll('-', '')}`,
+		accountHost: maria ? '%' : null,
+		acknowledgeWildcard: maria,
+		credentialId,
+	});
+	await tx.insert(managedDatabases).values({
+		id,
+		instanceId,
+		engine: instance.engine,
+		name,
+		ownerId: maria ? null : accountId,
+		encoding: maria ? 'utf8mb4' : 'UTF8',
+		collation: maria ? 'utf8mb4_unicode_ci' : null,
+		observedState: 'provisioning',
+	});
+	return {
+		instance_id: instanceId,
+		database_id: id,
+		account_id: accountId,
+		name,
+		password,
+		instance: {
+			command: 'inspect',
+			bootstrap_password: null,
+			acknowledge_dependencies: false,
+			admin_password: decryptDatabaseCredential(admin.envelope, instanceId, 'instance_admin'),
+			monitor_password: decryptDatabaseCredential(
+				monitor.envelope,
+				instanceId,
+				'instance_monitor',
+			),
+			configuration: {
+				engine: instance.engine,
+				version: instance.version,
+				cpu_cores: instance.cpuCores,
+				memory_mib: instance.memoryMib,
+				max_connections: instance.maxConnections,
+			},
+		},
+	};
+}
+
 export async function backupOverview() {
 	ensureWorker();
 	const rows = await database()
@@ -355,14 +540,39 @@ export async function backupOverview() {
 				.where(isNull(backupSnapshots.forgottenAt))
 				.orderBy(desc(backupSnapshots.createdAt))
 				.limit(100)
-		).map(({ metadata: _metadata, ...row }) => row),
+		).map(({ metadata, ...row }) => ({
+			...row,
+			engine:
+				metadata.engine === 'mariadb' || metadata.engine === 'postgres'
+					? metadata.engine
+					: null,
+		})),
 		restores: (
 			await database()
 				.db.select()
 				.from(backupRestores)
 				.orderBy(desc(backupRestores.createdAt))
 				.limit(100)
-		).map(({ verification: _verification, ...row }) => row),
+		).map(({ verification, ...restore }) => ({
+			...restore,
+			filesVerified: verification?.level === 'files_verified',
+			databaseVerified: verification?.level === 'restore_tested',
+		})),
+		databaseRestoreTargets: await database()
+			.db.select({
+				id: databaseInstances.id,
+				name: databaseInstances.name,
+				engine: databaseInstances.engine,
+				serverId: databaseInstances.serverId,
+			})
+			.from(databaseInstances)
+			.where(
+				and(
+					eq(databaseInstances.purpose, 'hosting'),
+					eq(databaseInstances.observedState, 'ready'),
+					isNull(databaseInstances.deletedAt),
+				),
+			),
 		reviews: await database()
 			.db.select()
 			.from(backupRetentionReviews)
@@ -378,6 +588,84 @@ export async function applyBackupResult(
 	const result = backupResultSchema.safeParse(receipt.result);
 	if (receipt.status === 'Succeeded' && !result.success)
 		throw new ControlError('agent_unavailable');
+	if (row.type === 'backup_restore_files' || row.type === 'backup_restore_database') {
+		const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(
+			receipt.status,
+		);
+		const details = result.success ? result.data : null;
+		const [restore] = await tx
+			.select()
+			.from(backupRestores)
+			.where(eq(backupRestores.operationId, row.id));
+		if (!restore) throw new ControlError('internal_error');
+		const verified =
+			row.type === 'backup_restore_database' ? 'restore_tested' : 'files_verified';
+		if (
+			receipt.status === 'Succeeded' &&
+			(details?.verification !== verified ||
+				(verified === 'restore_tested' &&
+					details.restored_resource_id !== restore.targetResourceId))
+		)
+			throw new ControlError('agent_unavailable');
+		if (receipt.status === 'Succeeded' && restore.targetResourceId) {
+			const [database] = await tx
+				.update(managedDatabases)
+				.set({ observedState: 'ready', updatedAt: new Date() })
+				.where(eq(managedDatabases.id, restore.targetResourceId))
+				.returning();
+			if (!database) throw new ControlError('internal_error');
+			const account = componentId(database.id, 'restore-account');
+			await tx
+				.update(databaseUsers)
+				.set({ status: 'active', updatedAt: new Date() })
+				.where(eq(databaseUsers.id, account));
+			await tx
+				.insert(databaseGrants)
+				.values({
+					databaseId: database.id,
+					userId: account,
+					instanceId: database.instanceId,
+					engine: database.engine,
+					policy: databasePermissionPreset(database.engine, 'application_owner'),
+				})
+				.onConflictDoNothing();
+			await tx
+				.update(backupSnapshots)
+				.set({ verification: 'restore_tested', verifiedAt: new Date() })
+				.where(eq(backupSnapshots.id, restore.snapshotId));
+		} else if (terminal && restore.targetResourceId) {
+			await tx
+				.update(managedDatabases)
+				.set({ observedState: 'failed', updatedAt: new Date() })
+				.where(eq(managedDatabases.id, restore.targetResourceId));
+			await tx
+				.update(databaseUsers)
+				.set({ status: 'failed', updatedAt: new Date() })
+				.where(
+					eq(databaseUsers.id, componentId(restore.targetResourceId, 'restore-account')),
+				);
+		}
+		await tx
+			.update(backupRestores)
+			.set({
+				status: receipt.status,
+				startedAt: row.startedAt ?? new Date(),
+				...(terminal ? { completedAt: new Date() } : {}),
+				...(details?.verification === verified
+					? {
+							verification: {
+								level: verified,
+								bytes: details.bytes,
+								tables: details.verified_tables,
+							},
+						}
+					: {}),
+			})
+			.where(eq(backupRestores.operationId, row.id));
+		if (details)
+			await tx.update(operations).set({ result: details }).where(eq(operations.id, row.id));
+		return;
+	}
 	await tx
 		.update(backupRepositories)
 		.set({
@@ -848,6 +1136,21 @@ export async function scheduleBackups(now = new Date()) {
 }
 
 export async function cancelBackupReservation(tx: Transaction, id: string) {
+	const [restore] = await tx
+		.update(backupRestores)
+		.set({ status: 'Cancelled', completedAt: new Date() })
+		.where(eq(backupRestores.operationId, id))
+		.returning();
+	if (restore?.targetResourceId) {
+		await tx
+			.update(managedDatabases)
+			.set({ desiredState: 'deleted', observedState: 'deleted', deletedAt: new Date() })
+			.where(eq(managedDatabases.id, restore.targetResourceId));
+		await tx
+			.update(databaseUsers)
+			.set({ status: 'deleted', deletedAt: new Date() })
+			.where(eq(databaseUsers.id, componentId(restore.targetResourceId, 'restore-account')));
+	}
 	await tx
 		.update(backupRuns)
 		.set({ status: 'Cancelled', completedAt: new Date() })

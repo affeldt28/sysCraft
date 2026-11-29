@@ -18,7 +18,7 @@ Keep recovery materials outside SysCraft: the repository password, destination/p
 
 ## Ownership and verification
 
-Every SysCraft snapshot carries repository, resource, policy and run tags. Retention previews select all three ownership tags using AND semantics. Short IDs and `latest` are rejected for restoration. A file restore verifies Restic checksums and targets a generated private workspace. Later application verification must also import database dumps, inspect expected files and check actual application health.
+Every SysCraft snapshot carries repository, resource, policy and run tags. Retention previews select all three ownership tags using AND semantics. Short IDs and `latest` are rejected for restoration. On a snapshot details page, **Verify snapshot files** queues an administrator-only job. It restores the selected snapshot to a private temporary workspace, checks Restic checksums, validates the source and agent identity from the manifest, and verifies the expected payload files. The attempt records file verification separately from snapshot and application verification.
 
 Verification levels are `not_verified`, `metadata_verified`, `repository_checked`, `restore_tested` and `verification_failed`. A repository check is distinct from an application test restore. No PITR, recovery-chain protection or application-consistent physical database backup is implied by a filesystem snapshot.
 
@@ -26,7 +26,7 @@ Verification levels are `not_verified`, `metadata_verified`, `repository_checked
 
 The Rust `backup_repository` integration test initializes a fresh encrypted local repository, captures files, checks integrity, restores and verifies their contents, rejects foreign policy selection and incorrect credentials, and checks workspace cleanup. It requires `SYSCRAFT_RESTIC_BIN` and runs with `cargo test -p syscraft-agent --test backup_repository -- --ignored`. Never point tests at existing repositories.
 
-The additive metadata migration creates storage destinations, private secret records, repositories, policies, runs, snapshots, restores and retention reviews. Existing server, database and website records are preserved. PostgreSQL/PGlite tests enforce cross-server repository constraints.
+The fresh-install baseline defines storage destinations, private secret records, repositories, policies, runs, snapshots, restores and retention reviews. File verification and database restoration use the existing snapshot and restore records. PostgreSQL/PGlite tests enforce cross-server repository constraints.
 
 References: [Restic repository setup](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html), [scripting and JSON output](https://restic.readthedocs.io/en/stable/075_scripting.html), [forget versus prune](https://restic.readthedocs.io/en/stable/060_forget.html).
 
@@ -46,4 +46,19 @@ Database capture uses engine-matched helper images and temporary readers. Postgr
 
 Archives reject escaping paths and links, hard links, device entries and privileged modes. Temporary data and child output are bounded. Cleanup intents persist in the agent journal, including temporary readers, helpers and stopped writers; unresolved crash cleanup still needs operator reconciliation. Failed captures are not automatically replayed.
 
-These additions are a capture milestone, not completion of Phase 8. Application/database restore workflows and their isolated tests, retention application/pruning, crash-cleanup reconciliation and a tested full control-plane recovery procedure remain unfinished. Configuration captures currently contain bounded definitions and encrypted secret records, not a complete control-plane database backup. Snapshot metadata verification must not be presented as a tested recovery point.
+### Restore a logical database into a new database
+
+From a database snapshot, select a ready managed instance of the same engine on
+the repository's server and enter an unused database name. SysCraft reserves
+the new database and account, validates the snapshot manifest and available
+workspace capacity, then imports the dump under the new database account.
+System and provisioning credentials are limited to creating the target
+and never used to run the dump. The agent authenticates with the new account
+and reads the restored tables before the console marks the database ready.
+
+MariaDB dumps that include routines or events are rejected. The logical
+restore supports matching engine versions. Existing database overwrite,
+WordPress and Docker volume restoration, applied retention and pruning,
+crash reconciliation, and full control-plane recovery remain open.
+Configuration snapshots contain bounded definitions and encrypted secret
+records. They do not contain a complete control-plane database backup.

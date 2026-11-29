@@ -60,7 +60,9 @@ vi.mock('./agent', () => ({
 				? captured
 				: body.request.spec.request.command === 'initialize'
 					? { repository_id: 'a'.repeat(64), format: 2, remote: false }
-					: { verification: 'repository_checked', full_data: false },
+					: request.command === 'verify_files'
+						? { verification: 'files_verified', bytes: 123 }
+						: { verification: 'repository_checked', full_data: false },
 		};
 	},
 }));
@@ -71,6 +73,7 @@ import {
 	createRepository,
 	exportRepositoryRecovery,
 	requestBackup,
+	requestRestore,
 	saveBackupPolicy,
 } from './backups';
 import { closeDatabase, database, initializeDatabase } from './db';
@@ -202,6 +205,22 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		const [snapshot] = await db.select().from(backupSnapshots);
 		expect(snapshot?.verification).toBe('metadata_verified');
 		expect(snapshot?.resticId).toBe('c'.repeat(64));
+		const verify = {
+			idempotencyKey: crypto.randomUUID(),
+			snapshotId: snapshot!.id,
+			mode: 'files' as const,
+			targetName: 'Verify recovery files',
+			acknowledgeDataLoss: false,
+			acknowledgeDowntime: false,
+		};
+		await expect(requestRestore(verify, 'viewer')).rejects.toThrow('forbidden');
+		const restore = await requestRestore(verify, 'administrator');
+		expect((await requestRestore(verify, 'administrator')).id).toBe(restore.id);
+		await tick();
+		const overview = await backupOverview();
+		expect(overview.restores[0]).toMatchObject({ status: 'Succeeded', filesVerified: true });
+		expect(overview.snapshots[0]?.verification).toBe('metadata_verified');
+
 		expect(JSON.stringify(await backupOverview())).not.toContain(recovery.password);
 		const audit = await db.select().from(auditEvents);
 		expect(audit.some((e) => e.action === 'backup_repository.recovery_export')).toBe(true);

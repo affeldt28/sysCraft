@@ -25,6 +25,18 @@ pub enum Request {
         full_data: bool,
     },
     Stats,
+    VerifyFiles {
+        snapshot_id: String,
+        resource_id: String,
+        policy_id: String,
+        resource_type: String,
+    },
+    RestoreDatabase {
+        snapshot_id: String,
+        resource_id: String,
+        policy_id: String,
+        target: Box<super::adapters::DatabaseRestoreTarget>,
+    },
     RetentionPreview {
         resource_id: String,
         policy_id: String,
@@ -43,6 +55,33 @@ impl Spec {
         identifier(&self.repository.id)?;
         if self.repository.id != op.resource_id || op.project_id != op.resource_id {
             return Err(ApiError::Forbidden);
+        }
+        if let Request::VerifyFiles {
+            snapshot_id,
+            resource_id,
+            policy_id,
+            resource_type,
+        } = &self.request
+        {
+            full_snapshot(snapshot_id)?;
+            identifier(resource_id)?;
+            identifier(policy_id)?;
+            if !["website", "database", "volume", "configuration"].contains(&resource_type.as_str())
+            {
+                return Err(ApiError::Validation);
+            }
+        }
+        if let Request::RestoreDatabase {
+            snapshot_id,
+            resource_id,
+            policy_id,
+            target,
+        } = &self.request
+        {
+            full_snapshot(snapshot_id)?;
+            identifier(resource_id)?;
+            identifier(policy_id)?;
+            target.validate(op, resource_id)?;
         }
         if let Request::RetentionPreview {
             resource_id,
@@ -107,6 +146,42 @@ pub async fn execute(
             .await?;
         stage(store, operation, "snapshot_recorded", 95).await?;
         json!({"snapshot":snapshot,"bytes":bytes,"verification":"metadata_verified","manifest":{"format":manifest.format,"resource_type":manifest.resource_type,"resource_id":manifest.resource_id,"engine_version":manifest.engine_version,"engine":manifest.metadata.get("engine"),"consistency":manifest.consistency,"files":manifest.files,"agent_version":manifest.agent_version}})
+    } else if let Request::VerifyFiles {
+        snapshot_id,
+        resource_id,
+        policy_id,
+        resource_type,
+    } = &spec.request
+    {
+        stage(store, operation, "restoring_snapshot_files", 15).await?;
+        super::restore::verify_files(
+            &session,
+            &store.identity,
+            snapshot_id,
+            resource_id,
+            policy_id,
+            resource_type,
+        )
+        .await?
+    } else if let Request::RestoreDatabase {
+        snapshot_id,
+        resource_id,
+        policy_id,
+        target,
+    } = &spec.request
+    {
+        stage(store, operation, "restoring_snapshot_files", 15).await?;
+        let (directory, manifest, _) = super::restore::read_snapshot(
+            &session,
+            &store.identity,
+            snapshot_id,
+            resource_id,
+            policy_id,
+            "database",
+        )
+        .await?;
+        super::adapters::restore_database(store, operation, &session, target, &directory, &manifest)
+            .await?
     } else {
         repository_command(&session, &spec.request).await?
     };
@@ -120,7 +195,9 @@ pub async fn execute(
 }
 async fn repository_command(session: &Session, request: &Request) -> Result<Value> {
     match request {
-        Request::Backup { .. } => Err(BackupError::Validation),
+        Request::Backup { .. } | Request::VerifyFiles { .. } | Request::RestoreDatabase { .. } => {
+            Err(BackupError::Validation)
+        }
         Request::Initialize => session.initialize().await,
         Request::Inspect => session.inspect().await,
         Request::Check { full_data } => session.check(*full_data).await,

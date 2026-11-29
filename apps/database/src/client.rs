@@ -232,6 +232,23 @@ impl Client {
         }
         Self::connect_internal(engine, target, username, password, Some(database.as_str())).await
     }
+    pub async fn verify_restored_database(
+        engine: Engine,
+        target: &Target,
+        username: &crate::validation::Identifier,
+        password: &Password,
+        database: &crate::validation::Identifier,
+    ) -> Result<Vec<(String, i64)>, DatabaseError> {
+        let mut client = Self::connect_internal(
+            engine,
+            target,
+            username.as_str(),
+            password,
+            Some(database.as_str()),
+        )
+        .await?;
+        client.restore_signature().await
+    }
     pub async fn health(&mut self) -> Result<Health, DatabaseError> {
         let query = async {
             let (engine, version) = match self {

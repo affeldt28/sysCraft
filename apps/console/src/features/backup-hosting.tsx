@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import {
 	addBackupRepository,
 	createBackup,
+	createBackupRestore,
 	exportBackupRecovery,
 	getBackupSources,
 	getBackups,
@@ -69,6 +70,11 @@ export function BackupHosting({
 		),
 		runs = (data?.runs ?? []).filter((r) => !resourceId || r.resourceId === resourceId);
 	const detailed = snapshots.find((s) => s.id === backupId);
+	const detailedRepository = repositories.find((repo) => repo.id === detailed?.repositoryId);
+	const restoreTargets = (data?.databaseRestoreTargets ?? []).filter(
+		(target) =>
+			target.serverId === detailedRepository?.serverId && target.engine === detailed?.engine,
+	);
 	async function action(work: () => Promise<unknown>) {
 		setError('');
 		try {
@@ -592,6 +598,93 @@ export function BackupHosting({
 							<dd>{verificationNames[detailed.verification]}</dd>
 						</div>
 					</dl>
+					<FieldsForm
+						fields={[]}
+						initial={{}}
+						submit="Verify snapshot files"
+						successMessage="Snapshot verification queued."
+						onSave={async () => {
+							unwrap(
+								await createBackupRestore({
+									data: {
+										idempotencyKey: crypto.randomUUID(),
+										snapshotId: detailed.id,
+										mode: 'files',
+										targetName: 'Snapshot file verification',
+										acknowledgeDataLoss: false,
+										acknowledgeDowntime: false,
+									},
+								}),
+							);
+							refresh();
+						}}
+					/>
+					<p className="my-2 text-sm">
+						Restores the snapshot into temporary agent storage and checks its files
+						against the backup manifest.
+					</p>
+					{detailed.resourceType === 'database' && restoreTargets.length > 0 && (
+						<FieldsForm
+							key={detailed.id}
+							title="Restore as a new database"
+							description="Creates a separate database and credentials on a managed instance of the same engine."
+							fields={[
+								{
+									name: 'instance',
+									label: 'Target database instance',
+									options: restoreTargets.map((target) => ({
+										value: target.id,
+										label: target.name,
+									})),
+									required: true,
+								},
+								{ name: 'name', label: 'New database name', required: true },
+							]}
+							initial={{ instance: '', name: '' }}
+							submit="Queue database restore"
+							successMessage="Database restore queued."
+							onSave={async (values) => {
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'new',
+											targetName: values.name ?? '',
+											targetInstanceId: values.instance,
+											acknowledgeDataLoss: false,
+											acknowledgeDowntime: false,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
+					<DataTable
+						rows={(data?.restores ?? []).filter(
+							(restore) => restore.snapshotId === detailed.id,
+						)}
+						columns={[
+							{ key: 'status', label: 'Status', value: (restore) => restore.status },
+							{
+								key: 'result',
+								label: 'Verification',
+								value: (restore) =>
+									restore.databaseVerified
+										? 'Database restored and verified'
+										: restore.filesVerified
+											? 'Files restored and verified'
+											: '—',
+							},
+						]}
+					/>
+					{detailedRepository && (
+						<OperationPanel
+							serverId={detailedRepository.serverId}
+							resourceId={detailed.repositoryId}
+						/>
+					)}
 				</Card>
 			)}
 			{confirm && (
