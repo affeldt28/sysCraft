@@ -517,12 +517,15 @@ async function enqueueWebsite(
 					.returning();
 				if (!reservation) throw new ControlError('conflict');
 			} else if (
-				!domains.some(
-					(domain) =>
-						domain.hostname === domainChange.hostname &&
-						(!domain.primary ||
-							['request_certificate', 'disable_tls'].includes(domainChange.action)),
-				)
+				!domains.some((domain) => {
+					if (domain.hostname !== domainChange.hostname) return false;
+					if (['use_https', 'use_http'].includes(domainChange.action))
+						return domain.primary;
+					return (
+						!domain.primary ||
+						['request_certificate', 'disable_tls'].includes(domainChange.action)
+					);
+				})
 			) {
 				throw new ControlError('validation_error');
 			}

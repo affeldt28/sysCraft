@@ -642,6 +642,9 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				)}
 			</>
 		);
+	const websiteOrigin = observation?.primary_https
+		? `https://${site.primaryDomain}`
+		: `http://${site.primaryDomain}:${observation?.http_port ?? 8080}`;
 	const busy = command.isPending || ['Pending', 'Running'].includes(site.provisioningStatus);
 	if (site.runtime.github) {
 		const github = site.runtime.github;
@@ -906,7 +909,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						) : null}
 						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
-								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}`}
+								href={websiteOrigin}
 								target="_blank"
 								rel="noreferrer"
 								className="underline"
@@ -1014,6 +1017,21 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									Boolean(site.lastDeploymentAt) &&
 									site.desiredState !== 'deleted'
 								}
+								primaryHttps={domain.primary && observation?.primary_https === true}
+								onCanonicalChange={
+									domain.primary &&
+									site.observedState === 'running' &&
+									(observation?.primary_https || observed?.tls === 'configured')
+										? (https) =>
+												command.mutate({
+													command: 'domain',
+													domainChange: {
+														action: https ? 'use_https' : 'use_http',
+														hostname: domain.hostname,
+													},
+												})
+										: undefined
+								}
 								onTlsChange={(action) =>
 									command.mutate({
 										command: 'domain',
@@ -1075,7 +1093,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
 								className="underline"
-								href={`http://${site.primaryDomain}:${observation?.http_port ?? 8080}/wp-admin/`}
+								href={`${websiteOrigin}/wp-admin/`}
 								target="_blank"
 								rel="noreferrer"
 							>
@@ -1341,6 +1359,8 @@ function DomainDns({
 	onRedirectChange,
 	canRequestCertificate,
 	onTlsChange,
+	primaryHttps,
+	onCanonicalChange,
 	routeChangePending,
 }: {
 	siteId: string;
@@ -1354,6 +1374,8 @@ function DomainDns({
 	onRedirectChange?: (permanent: boolean | null) => void;
 	canRequestCertificate?: boolean;
 	onTlsChange: (action: 'request_certificate' | 'disable_tls') => void;
+	primaryHttps: boolean;
+	onCanonicalChange?: (https: boolean) => void;
 	routeChangePending: boolean;
 }) {
 	const client = useQueryClient();
@@ -1404,7 +1426,7 @@ function DomainDns({
 					Request certificate
 				</Button>
 			)}
-			{tls && (
+			{tls && !primaryHttps && (
 				<Button
 					className="ml-2"
 					variant="outline"
@@ -1412,6 +1434,16 @@ function DomainDns({
 					onClick={() => onTlsChange('disable_tls')}
 				>
 					Disable TLS route
+				</Button>
+			)}
+			{onCanonicalChange && (
+				<Button
+					className="ml-2"
+					variant="outline"
+					disabled={routeChangePending}
+					onClick={() => onCanonicalChange(!primaryHttps)}
+				>
+					{primaryHttps ? 'Use HTTP for WordPress' : 'Use HTTPS for WordPress'}
 				</Button>
 			)}
 			{tls === 'configured' && (

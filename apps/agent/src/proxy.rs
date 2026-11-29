@@ -287,8 +287,9 @@ impl Dynamic {
         hosts: &[String],
         redirects: &BTreeMap<String, bool>,
         port: u16,
+        primary_https: bool,
     ) -> Result<Self, ApiError> {
-        if redirects.is_empty() {
+        if redirects.is_empty() && !primary_https {
             return Ok(self);
         }
         let base = format!("site-{id}");
@@ -303,11 +304,32 @@ impl Dynamic {
             .map(|hostname| format!("Host(`{hostname}`)"))
             .collect::<Vec<_>>()
             .join(" || ");
-        let origin = if port == 80 {
+        let origin = if primary_https {
+            format!("https://{primary}")
+        } else if port == 80 {
             format!("http://{primary}")
         } else {
             format!("http://{primary}:{port}")
         };
+        if primary_https {
+            let redirect = format!("{base}-https");
+            self.http.middlewares.insert(
+                redirect.clone(),
+                RedirectMiddleware {
+                    redirect_regex: RedirectRegex {
+                        regex: "^http://[^/?#]+(/.*)$",
+                        replacement: format!("{origin}${{1}}"),
+                        permanent: false,
+                    },
+                },
+            );
+            self.http
+                .routers
+                .get_mut(&base)
+                .ok_or(ApiError::Internal)?
+                .middlewares
+                .push(format!("{redirect}@file"));
+        }
         for (hostname, permanent) in redirects {
             if !hosts.iter().skip(1).any(|host| host == hostname) {
                 return Err(ApiError::Validation);
@@ -551,6 +573,13 @@ async fn wait_effective(
     }
     Err(ApiError::Conflict)
 }
+#[derive(Clone, Default)]
+pub(crate) struct WebsiteRoutePolicy {
+    pub tls_hosts: BTreeSet<String>,
+    pub redirects: BTreeMap<String, bool>,
+    pub primary_https: bool,
+}
+
 /// The old live file survives until an atomic rename. Failure restores and verifies its contents.
 pub async fn apply_website(
     store: &Store,
@@ -558,26 +587,25 @@ pub async fn apply_website(
     id: &str,
     hosts: &[String],
 ) -> Result<(), ApiError> {
-    let (tls_hosts, redirects) = store
+    let policy = store
         .journal
         .lock()
         .await
         .websites
         .get(id)
-        .map(|site| (site.tls_hosts.clone(), site.redirects.clone()))
+        .map(crate::hosting::WebsiteRecord::route_policy)
         .unwrap_or_default();
-    write_website_routes(store, server, id, hosts, &tls_hosts, &redirects, false).await
+    write_website_routes(store, server, id, hosts, &policy, false).await
 }
 
-pub async fn edit_website_routes(
+pub(crate) async fn edit_website_routes(
     store: &Store,
     server: &str,
     id: &str,
     hosts: &[String],
-    tls_hosts: &BTreeSet<String>,
-    redirects: &BTreeMap<String, bool>,
+    policy: &WebsiteRoutePolicy,
 ) -> Result<(), ApiError> {
-    write_website_routes(store, server, id, hosts, tls_hosts, redirects, true).await
+    write_website_routes(store, server, id, hosts, policy, true).await
 }
 
 async fn write_website_routes(
@@ -585,16 +613,28 @@ async fn write_website_routes(
     server: &str,
     id: &str,
     hosts: &[String],
-    tls_hosts: &BTreeSet<String>,
-    redirects: &BTreeMap<String, bool>,
+    policy: &WebsiteRoutePolicy,
     require_existing_route: bool,
 ) -> Result<(), ApiError> {
     let docker = connect()?;
     let proxy = own(store, &component(server, "proxy"), "container").await?;
     let observed = verify(&docker, &proxy, store).await?;
-    let mut dynamic = Dynamic::website(id, hosts)?.with_tls(id, hosts, tls_hosts)?;
-    if !redirects.is_empty() {
-        dynamic = dynamic.with_redirects(id, hosts, redirects, bound_http_port(&observed)?)?;
+    if policy.primary_https
+        && hosts
+            .first()
+            .is_none_or(|host| !policy.tls_hosts.contains(host))
+    {
+        return Err(ApiError::Validation);
+    }
+    let mut dynamic = Dynamic::website(id, hosts)?.with_tls(id, hosts, &policy.tls_hosts)?;
+    if !policy.redirects.is_empty() || policy.primary_https {
+        dynamic = dynamic.with_redirects(
+            id,
+            hosts,
+            &policy.redirects,
+            bound_http_port(&observed)?,
+            policy.primary_https,
+        )?;
     }
     if let Some(security) = store
         .journal
@@ -623,7 +663,7 @@ async fn write_website_routes(
         }
     }
     let expected = serde_json::to_value(dynamic).map_err(|_| ApiError::Internal)?;
-    if !tls_hosts.is_empty() && observed_acme_environment(&observed).is_none() {
+    if !policy.tls_hosts.is_empty() && observed_acme_environment(&observed).is_none() {
         return Err(ApiError::Conflict);
     }
     let managed_api = observed["Args"].as_array().is_some_and(|args| {
@@ -930,6 +970,32 @@ mod tests {
         );
     }
     #[test]
+    fn primary_https_redirect_targets_the_canonical_hostname_and_preserves_paths() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let hosts = ["site.example.org".to_owned()];
+        let config = Dynamic::website(&id, &hosts)
+            .unwrap()
+            .with_tls(&id, &hosts, &BTreeSet::from([hosts[0].clone()]))
+            .unwrap()
+            .with_redirects(&id, &hosts, &BTreeMap::new(), 80, true)
+            .unwrap();
+        let data = serde_json::to_value(config).unwrap();
+        let name = format!("site-{id}");
+        let middleware = format!("{name}-https");
+        assert_eq!(
+            data["http"]["middlewares"][&middleware]["redirectRegex"]["replacement"],
+            "https://site.example.org${1}"
+        );
+        assert_eq!(
+            data["http"]["routers"][&name]["middlewares"],
+            json!([format!("{middleware}@file")])
+        );
+        assert_eq!(
+            data["http"]["routers"][format!("{name}-tls-site.example.org")]["entryPoints"],
+            json!(["websecure"])
+        );
+    }
+    #[test]
     fn redirects_only_route_assigned_aliases_to_the_primary() {
         let id = uuid::Uuid::new_v4().to_string();
         let hosts = [
@@ -939,7 +1005,13 @@ mod tests {
         let alias = hosts[1].clone();
         let config = Dynamic::website(&id, &hosts)
             .unwrap()
-            .with_redirects(&id, &hosts, &BTreeMap::from([(alias.clone(), false)]), 8080)
+            .with_redirects(
+                &id,
+                &hosts,
+                &BTreeMap::from([(alias.clone(), false)]),
+                8080,
+                false,
+            )
             .unwrap();
         let config = serde_json::to_value(config).unwrap();
         let base = format!("site-{id}");
@@ -958,7 +1030,13 @@ mod tests {
             assert!(
                 Dynamic::website(&id, &hosts)
                     .unwrap()
-                    .with_redirects(&id, &hosts, &BTreeMap::from([(invalid.into(), true)]), 80)
+                    .with_redirects(
+                        &id,
+                        &hosts,
+                        &BTreeMap::from([(invalid.into(), true)]),
+                        80,
+                        false
+                    )
                     .is_err()
             );
         }

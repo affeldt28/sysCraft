@@ -81,6 +81,8 @@ pub enum DomainChange {
     Promote { hostname: String },
     RequestCertificate { hostname: String },
     DisableTls { hostname: String },
+    UseHttps { hostname: String },
+    UseHttp { hostname: String },
     SetRedirect { hostname: String, permanent: bool },
     ClearRedirect { hostname: String },
 }
@@ -107,6 +109,8 @@ impl DomainChange {
             }
             Self::RequestCertificate { hostname: name } | Self::DisableTls { hostname: name }
                 if hosts.contains(name) => {}
+            Self::UseHttps { hostname } | Self::UseHttp { hostname }
+                if hosts.first() == Some(hostname) => {}
             Self::SetRedirect { hostname, .. } | Self::ClearRedirect { hostname }
                 if hosts.iter().skip(1).any(|host| host == hostname) => {}
             _ => return Err(ApiError::Validation),
@@ -267,6 +271,8 @@ pub struct WebsiteRecord {
     pub tls_hosts: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub redirects: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub primary_https: bool,
     pub runtime: Runtime,
     pub steps: Vec<String>,
     pub desired: String,
@@ -274,6 +280,15 @@ pub struct WebsiteRecord {
     pub deleted: bool,
     pub retained_data: bool,
     pub retained_database: bool,
+}
+impl WebsiteRecord {
+    pub(crate) fn route_policy(&self) -> crate::proxy::WebsiteRoutePolicy {
+        crate::proxy::WebsiteRoutePolicy {
+            tls_hosts: self.tls_hosts.clone(),
+            redirects: self.redirects.clone(),
+            primary_https: self.primary_https,
+        }
+    }
 }
 pub fn component(site: &str, role: &str) -> String {
     let hash = Sha256::digest(format!("syscraft-hosting-v1/{site}/{role}"));
@@ -624,22 +639,59 @@ async fn wp(
     argv.extend(args);
     exec(docker, &helper.docker_id, argv, vec![], stdin).await
 }
+fn origin(host: &str, port: u16, https: bool) -> String {
+    if https {
+        format!("https://{host}")
+    } else {
+        format!("http://{host}:{port}")
+    }
+}
+
+fn readiness_probe(server: &str, host: &str, port: u16, https: bool, preflight: bool) -> String {
+    let proxy = label_name(server, "proxy");
+    if https {
+        let status = if preflight { "[23][0-9]{2}" } else { "200" };
+        // Verify the public hostname and trust chain while connecting directly to the managed proxy.
+        return format!(
+            r#"$c=stream_context_create(['ssl'=>['peer_name'=>'{host}','verify_peer'=>true,'verify_peer_name'=>true]]);$s=@stream_socket_client('tls://{proxy}:8443',$errno,$errstr,3,STREAM_CLIENT_CONNECT,$c);if(!$s)exit(1);stream_set_timeout($s,3);fwrite($s,"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");exit(preg_match('/^HTTP\/\S+ {status} /',fgets($s)?:'')?0:1);"#
+        );
+    }
+    format!(
+        r#"$c=stream_context_create(['http'=>['header'=>['Host: {host}:{port}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{proxy}:8080/',false,$c);exit(isset($http_response_header[0])&&str_contains($http_response_header[0],' 200 ')?0:1);"#
+    )
+}
+
 async fn change_wordpress_origin(
     docker: &Docker,
     store: &Store,
     op: &Operation,
     spec: &WebsiteSpec,
+    old_origin: &str,
     new_host: &str,
-    port: u16,
+    target: (u16, bool),
 ) -> Result<(), ApiError> {
     let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
     let actual = verify(docker, &app, store).await?;
     if actual["State"]["Running"] != true {
         return Err(ApiError::Conflict);
     }
-    let old = url::Url::parse(&format!("http://{}:{port}", spec.hostnames[0]))
-        .map_err(|_| ApiError::Validation)?;
-    let new = format!("http://{new_host}:{port}");
+    let (port, https) = target;
+    let old = url::Url::parse(old_origin).map_err(|_| ApiError::Validation)?;
+    let new = origin(new_host, port, https);
+    if https {
+        exec(
+            docker,
+            &app.docker_id,
+            vec![
+                "php".into(),
+                "-r".into(),
+                readiness_probe(&spec.server_id, new_host, port, true, true),
+            ],
+            vec![],
+            None,
+        )
+        .await?;
+    }
     let keys = ["home", "siteurl"];
     let mut originals = Vec::new();
     for key in keys {
@@ -672,18 +724,31 @@ async fn change_wordpress_origin(
             set_option(key, &new).await?;
         }
         for key in keys {
-            let value = wp(docker, store, op, spec, vec!["option".into(), "get".into(), key.into()], None).await?;
+            let value = wp(
+                docker,
+                store,
+                op,
+                spec,
+                vec!["option".into(), "get".into(), key.into()],
+                None,
+            )
+            .await?;
             if value.trim() != new {
                 return Err(ApiError::Conflict);
             }
         }
-        let proxy = label_name(&spec.server_id, "proxy");
-        let probe = format!(
-            "$c=stream_context_create(['http'=>['header'=>['Host: {new_host}:{port}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{proxy}:8080/',false,$c);exit(isset($http_response_header[0])&&str_contains($http_response_header[0],' 200 ')?0:1);"
-        );
-        exec(docker, &app.docker_id, vec!["php".into(), "-r".into(), probe], vec![], None).await?;
+        let probe = readiness_probe(&spec.server_id, new_host, port, https, false);
+        exec(
+            docker,
+            &app.docker_id,
+            vec!["php".into(), "-r".into(), probe],
+            vec![],
+            None,
+        )
+        .await?;
         Ok(())
-    }.await;
+    }
+    .await;
     if result.is_err() {
         let mut restored = true;
         for (key, original) in keys.into_iter().zip(&originals) {
@@ -865,6 +930,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     hostnames: spec.hostnames.clone(),
                     tls_hosts: Default::default(),
                     redirects: Default::default(),
+                    primary_https: false,
                     runtime: spec.runtime.clone(),
                     steps: vec![],
                     desired: "running".into(),
@@ -886,7 +952,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         store.save(&j).await?;
     }
     if let Some(change) = &spec.domain_change {
-        let (hosts, mut tls_hosts, original_redirects) = {
+        let (hosts, old_policy) = {
             let journal = store.journal.lock().await;
             let site = journal
                 .websites
@@ -903,62 +969,122 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }) {
                 return Err(ApiError::Conflict);
             }
-            (hosts, site.tls_hosts.clone(), site.redirects.clone())
+            (hosts, site.route_policy())
         };
-        let mut redirects = original_redirects.clone();
+        let mut policy = old_policy.clone();
         match change {
             DomainChange::RequestCertificate { hostname } => {
                 if !crate::proxy::eligible_acme_hostname(hostname)
-                    || !tls_hosts.insert(hostname.clone())
+                    || !policy.tls_hosts.insert(hostname.clone())
                 {
                     return Err(ApiError::Validation);
                 }
             }
             DomainChange::DisableTls { hostname } => {
-                if !tls_hosts.remove(hostname) {
+                if !policy.tls_hosts.remove(hostname) {
                     return Err(ApiError::Validation);
                 }
             }
             DomainChange::Remove { hostname } => {
-                tls_hosts.remove(hostname);
-                redirects.remove(hostname);
+                policy.tls_hosts.remove(hostname);
+                policy.redirects.remove(hostname);
             }
             DomainChange::SetRedirect {
                 hostname,
                 permanent,
             } => {
-                redirects.insert(hostname.clone(), *permanent);
+                policy.redirects.insert(hostname.clone(), *permanent);
             }
             DomainChange::ClearRedirect { hostname } | DomainChange::Promote { hostname } => {
-                redirects.remove(hostname);
+                policy.redirects.remove(hostname);
+            }
+            DomainChange::UseHttps { .. } if !policy.primary_https => policy.primary_https = true,
+            DomainChange::UseHttp { .. } if policy.primary_https => policy.primary_https = false,
+            DomainChange::UseHttp { .. } | DomainChange::UseHttps { .. } => {
+                return Err(ApiError::Validation);
             }
             _ => {}
         }
-        crate::proxy::edit_website_routes(
-            store,
-            &spec.server_id,
-            &op.resource_id,
-            &hosts,
-            &tls_hosts,
-            &redirects,
-        )
-        .await?;
-        if matches!(change, DomainChange::Promote { .. })
-            && let Err(error) =
-                change_wordpress_origin(&docker, store, op, spec, &hosts[0], routing_http_port)
-                    .await
-        {
-            crate::proxy::edit_website_routes(
+
+        if policy.primary_https && !policy.tls_hosts.contains(&hosts[0]) {
+            return Err(ApiError::Validation);
+        }
+        let scheme_changed = old_policy.primary_https != policy.primary_https;
+        let origin_changed = scheme_changed || matches!(change, DomainChange::Promote { .. });
+        let old_origin = origin(
+            &spec.hostnames[0],
+            routing_http_port,
+            old_policy.primary_https,
+        );
+        let new_origin = origin(&hosts[0], routing_http_port, policy.primary_https);
+        let target_https = policy.primary_https;
+        if origin_changed {
+            // Let both entry points reach WordPress during the canonical origin change.
+            policy.primary_https = false;
+        }
+        crate::proxy::edit_website_routes(store, &spec.server_id, &op.resource_id, &hosts, &policy)
+            .await?;
+        if origin_changed {
+            let changed = change_wordpress_origin(
+                &docker,
                 store,
-                &spec.server_id,
-                &op.resource_id,
-                &spec.hostnames,
-                &tls_hosts,
-                &original_redirects,
+                op,
+                spec,
+                &old_origin,
+                &hosts[0],
+                (routing_http_port, target_https),
             )
-            .await
-            .map_err(|_| ApiError::Internal)?;
-            return Err(error);
+            .await;
+            policy.primary_https = target_https;
+            let origin_updated = changed.is_ok();
+            let outcome = if origin_updated && target_https {
+                crate::proxy::edit_website_routes(
+                    store,
+                    &spec.server_id,
+                    &op.resource_id,
+                    &hosts,
+                    &policy,
+                )
+                .await
+            } else {
+                changed
+            };
+            if let Err(error) = outcome {
+                if origin_updated {
+                    let mut rollback = old_policy.clone();
+                    rollback.primary_https = false;
+                    crate::proxy::edit_website_routes(
+                        store,
+                        &spec.server_id,
+                        &op.resource_id,
+                        &spec.hostnames,
+                        &rollback,
+                    )
+                    .await
+                    .map_err(|_| ApiError::Internal)?;
+                    change_wordpress_origin(
+                        &docker,
+                        store,
+                        op,
+                        spec,
+                        &new_origin,
+                        &spec.hostnames[0],
+                        (routing_http_port, old_policy.primary_https),
+                    )
+                    .await
+                    .map_err(|_| ApiError::Internal)?;
+                }
+                crate::proxy::edit_website_routes(
+                    store,
+                    &spec.server_id,
+                    &op.resource_id,
+                    &spec.hostnames,
+                    &old_policy,
+                )
+                .await
+                .map_err(|_| ApiError::Internal)?;
+                return Err(error);
+            }
         }
         let mut journal = store.journal.lock().await;
         let site = journal
@@ -966,8 +1092,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .get_mut(&op.resource_id)
             .ok_or(ApiError::Internal)?;
         let previous = std::mem::replace(&mut site.hostnames, hosts);
-        let previous_tls = std::mem::replace(&mut site.tls_hosts, tls_hosts);
-        let previous_redirects = std::mem::replace(&mut site.redirects, redirects);
+        let previous_tls = std::mem::replace(&mut site.tls_hosts, policy.tls_hosts);
+        let previous_redirects = std::mem::replace(&mut site.redirects, policy.redirects);
+        let previous_https = std::mem::replace(&mut site.primary_https, policy.primary_https);
         if store.save(&journal).await.is_err() {
             let site = journal
                 .websites
@@ -976,6 +1103,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             site.hostnames = previous;
             site.tls_hosts = previous_tls;
             site.redirects = previous_redirects;
+            site.primary_https = previous_https;
             return Err(ApiError::Internal);
         }
         return Ok(());
@@ -1547,21 +1675,23 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }
         }
     }
-    let should_run = store
+    let (should_run, primary_https) = store
         .journal
         .lock()
         .await
         .websites
         .get(&op.resource_id)
-        .is_some_and(|site| site.desired != "stopped");
+        .map(|site| (site.desired != "stopped", site.primary_https))
+        .unwrap_or_default();
     if should_run && ["deploy", "configure", "start", "restart"].contains(&spec.command.as_str()) {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
         verify(&docker, &app, store).await?;
-        let code = format!(
-            "$c=stream_context_create(['http'=>['header'=>['Host: {}:{}'],'timeout'=>3,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://{}:8080/',false,$c);exit(isset($http_response_header[0])&&preg_match('/^HTTP\\/\\S+ 200/',$http_response_header[0])?0:1);",
-            spec.hostnames[0],
+        let code = readiness_probe(
+            &spec.server_id,
+            &spec.hostnames[0],
             routing_http_port,
-            label_name(&spec.server_id, "proxy")
+            primary_https,
+            false,
         );
         let mut ready = false;
         for _ in 0..30 {
@@ -1710,7 +1840,7 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     }
     let (database, user) = database_names(id);
     Ok(
-        json!({"status":status,"healthy":healthy,"container_id":app.filter(|_|!site.deleted).map(|a|a.docker_id.clone()),"volume_id":resources.get(&component(id,"files")).filter(|_|site.retained_data).map(|a|a.docker_id.clone()),"network_id":resources.get(&component(id,"network")).map(|a|a.docker_id.clone()),"database_name":database,"database_user":user,"http_port":crate::proxy::http_port(store, &site.server_id, http_port()?).await?,"runtime":site.runtime,"steps":site.steps,"wordpress":site.wordpress,"drift":drift,"retained_data":site.retained_data,"retained_database":site.retained_database}),
+        json!({"status":status,"healthy":healthy,"container_id":app.filter(|_|!site.deleted).map(|a|a.docker_id.clone()),"volume_id":resources.get(&component(id,"files")).filter(|_|site.retained_data).map(|a|a.docker_id.clone()),"network_id":resources.get(&component(id,"network")).map(|a|a.docker_id.clone()),"database_name":database,"database_user":user,"http_port":crate::proxy::http_port(store, &site.server_id, http_port()?).await?,"runtime":site.runtime,"primary_https":site.primary_https,"steps":site.steps,"wordpress":site.wordpress,"drift":drift,"retained_data":site.retained_data,"retained_database":site.retained_database}),
     )
 }
 #[cfg(test)]
@@ -1871,6 +2001,7 @@ mod validation_tests {
             hostnames: s.hostnames,
             tls_hosts: Default::default(),
             redirects: Default::default(),
+            primary_https: false,
             runtime: s.runtime,
             steps: vec![],
             desired: "running".into(),

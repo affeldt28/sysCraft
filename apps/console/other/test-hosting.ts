@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -409,6 +409,107 @@ try {
 	});
 	assert.equal(restartedAcme.value.acme_environment, 'staging');
 	assert.equal(restartedAcme.value.docker_id, acmeObservation.docker_id);
+	const tlsSite = crypto.randomUUID();
+	const tlsHostname = 'syscraft-cutover.example.org';
+	const tlsSpec = { ...spec, server_id: acmeServer, hostnames: [tlsHostname] };
+	const tlsOperation = (command: string, action?: string) =>
+		run({
+			...operation(
+				{
+					action: 'website_operation',
+					spec: {
+						...tlsSpec,
+						command,
+						...(action ? { domain_change: { action, hostname: tlsHostname } } : {}),
+					},
+				},
+				tlsSite,
+			),
+			project_id: tlsSite,
+		});
+	const provisioned = await tlsOperation('deploy');
+	assert.equal(provisioned.status, 'Succeeded', JSON.stringify(provisioned));
+	const { container_id: wordpressId } = (
+		await import('@syscraft/api-contract')
+	).websiteObservationSchema.parse(provisioned.result);
+	assert(wordpressId);
+
+	const certificate = join(directory, 'cutover.crt');
+	const key = join(directory, 'cutover.key');
+	const certificateConfig = join(directory, 'test-certificate.yaml');
+	const createdCertificate = spawnSync('openssl', [
+		'req',
+		'-x509',
+		'-newkey',
+		'rsa:2048',
+		'-nodes',
+		'-days',
+		'2',
+		'-subj',
+		`/CN=${tlsHostname}`,
+		'-addext',
+		`subjectAltName=DNS:${tlsHostname}`,
+		'-keyout',
+		key,
+		'-out',
+		certificate,
+	]);
+	assert.equal(createdCertificate.status, 0, 'Generate the disposable TLS certificate');
+	const fixtureProxy = acmeObservation.docker_id;
+	const certPath = '/var/lib/traefik/syscraft-test-cutover.crt';
+	const keyPath = '/var/lib/traefik/syscraft-test-cutover.key';
+	await writeFile(
+		certificateConfig,
+		JSON.stringify({ tls: { certificates: [{ certFile: certPath, keyFile: keyPath }] } }),
+	);
+	async function fixtureDocker(args: string[]) {
+		const result = await dockerCommand(args);
+		assert.equal(result.code, 0, result.output);
+		return result.output;
+	}
+	await fixtureDocker(['cp', certificate, `${fixtureProxy}:${certPath}`]);
+	await fixtureDocker(['cp', key, `${fixtureProxy}:${keyPath}`]);
+	await fixtureDocker([
+		'cp',
+		certificateConfig,
+		`${fixtureProxy}:/etc/traefik/dynamic/test-certificate.yaml`,
+	]);
+	await new Promise((resolve) => setTimeout(resolve, 3000));
+	const routed = await tlsOperation('domain', 'request_certificate');
+	assert.equal(routed.status, 'Succeeded', JSON.stringify(routed));
+	const observeCutover = async () => {
+		const result = await http(agentSocket, `/api/v1/websites/${tlsSite}`, undefined, {
+			authorization: `Bearer ${token}`,
+		});
+		assert.equal(result.status, 200);
+		return result.value.primary_https;
+	};
+	const untrusted = await tlsOperation('domain', 'use_https');
+	assert.equal(untrusted.status, 'Failed', JSON.stringify(untrusted));
+	assert.equal(await observeCutover(), false);
+	await fixtureDocker([
+		'cp',
+		certificate,
+		`${wordpressId}:/usr/local/share/ca-certificates/syscraft-test-cutover.crt`,
+	]);
+	await fixtureDocker(['exec', wordpressId, 'update-ca-certificates']);
+	const secured = await tlsOperation('domain', 'use_https');
+	assert.equal(secured.status, 'Succeeded', JSON.stringify(secured));
+	assert.equal(await observeCutover(), true);
+	const proxyName = `syscraft-${acmeServer.replaceAll('-', '')}-proxy`;
+	const redirect = await fixtureDocker([
+		'exec',
+		wordpressId,
+		'php',
+		'-r',
+		`$ctx=stream_context_create(['http'=>['header'=>'Host: ${tlsHostname}','follow_location'=>0,'ignore_errors'=>true]]);file_get_contents('http://${proxyName}:8080/?tls=cutover',false,$ctx);echo implode("\n",$http_response_header);`,
+	]);
+	assert.match(redirect, /^HTTP\/\S+ 302 /);
+	assert.match(redirect, /location: https:\/\/syscraft-cutover\.example\.org\/\?tls=cutover/im);
+	const reverted = await tlsOperation('domain', 'use_http');
+	assert.equal(reverted.status, 'Succeeded', JSON.stringify(reverted));
+	assert.equal(await observeCutover(), false);
+	process.stdout.write('Trusted WordPress HTTPS cutover and HTTP rollback passed.\n');
 	process.stdout.write('Isolated WordPress hosting integration passed.\n');
 } catch (error) {
 	async function capture(args: string[]) {

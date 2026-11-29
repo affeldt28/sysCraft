@@ -32,9 +32,9 @@ Older Phase 5 installations do not gain management API flags implicitly. They re
 ### Remaining Phase 6 milestones
 
 - Domain/route entities and Docker application backends.
-- Explicit migration of existing static configuration and verified HTTPS activation for WordPress.
-- Production eligibility checks, certificate issuance/expiration/renewal observations and HTTP-to-HTTPS redirects.
-- HTTP-to-HTTPS and cross-site redirects.
+- Explicit migration of existing static configuration.
+- Scheduled certificate monitoring and isolated issuance and renewal acceptance.
+- Cross-site redirects.
 - Broader reconciliation, failure/rollback integration coverage, ACME test environment and browser acceptance scenarios.
 
 Phase 7 database management remains outside this work.
@@ -115,16 +115,15 @@ route** removes the router and leaves ACME storage under Traefik’s control.
 **Inspect certificate** performs a bounded, trusted TLS handshake on port 443
 for public IP addresses shared by the domain and the configured server endpoint.
 It reports trust and expiration per endpoint. Scheduled renewal monitoring and
-automated ACME acceptance remain open. HTTP remains
-available while Traefik handles the request, and WordPress continues using
-its configured HTTP canonical URL.
+automated ACME acceptance remain open. Requesting a certificate keeps the
+current WordPress canonical URL.
 
 
 ### Redirect a WordPress alias
 
 Choose **Set temporary HTTP redirect** or **Set permanent HTTP redirect** on an
-assigned alias. Traefik redirects the HTTP request to the site's current HTTP
-primary hostname and preserves the path and query string. The alias must belong
+assigned alias. Traefik redirects the HTTP request to the site's current
+canonical hostname and scheme and preserves the path and query string. The alias must belong
 to the same website. **Clear HTTP redirect** restores direct HTTP routing for
 the alias. HTTPS requests continue to use their own routers.
 
@@ -133,3 +132,22 @@ configuration. It preserves the site's security middleware. Promoting a
 redirected alias removes its redirect and retargets other aliases to the new
 primary. If the WordPress canonical URL update fails, the agent restores the
 previous routing configuration.
+
+
+### Switch the WordPress primary to HTTPS
+
+Once Traefik serves a trusted certificate for the primary hostname, select
+**Use HTTPS for WordPress**. The agent verifies the certificate against the
+managed proxy from the WordPress container, updates the home and site URL, and
+checks the HTTPS response before enabling temporary HTTP-to-HTTPS redirects.
+The agent restores the old settings and routes on a handled failure.
+
+Use **Use HTTP for WordPress** to reverse the transition before removing the
+primary TLS route. Promoting an alias on an HTTPS site requires that the alias
+already has a configured TLS route and a trusted certificate. Interrupted
+changes may require agent and WordPress inspection.
+
+The disposable Docker acceptance test uses a locally generated certificate. It
+checks rejection before the WordPress container trusts the certificate, then
+verifies HTTPS, the HTTP redirect and a return to HTTP. ACME challenge issuance
+and renewal require a separate acceptance fixture.
