@@ -4,6 +4,61 @@ use crate::{
 };
 use sqlx::{Connection, Row};
 impl Client {
+    /// Transfer a verified staging database and its objects to the live role.
+    /// The caller connects to the staging database via the managed provisioner.
+    pub async fn prepare_postgres_cutover_owner(
+        &mut self,
+        staging_oid: i64,
+        staging_owner: &Identifier,
+        live_owner: &Identifier,
+    ) -> Result<(), DatabaseError> {
+        let Self::Postgres(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        if staging_oid <= 0
+            || !staging_owner.as_str().starts_with("restore_")
+            || staging_owner.as_str() == live_owner.as_str()
+        {
+            return Err(DatabaseError::Validation);
+        }
+        let mut transaction = connection.begin().await.map_err(DatabaseError::from)?;
+        sqlx::query("SET LOCAL search_path = pg_catalog, pg_temp")
+            .execute(&mut *transaction)
+            .await
+            .map_err(DatabaseError::from)?;
+        let scoped: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM pg_database AS db
+                JOIN pg_roles AS owner ON owner.oid = db.datdba
+                WHERE db.datname = current_database() AND db.oid::bigint = $1
+                  AND NOT db.datistemplate AND db.datallowconn AND owner.rolname = $2
+                  AND NOT EXISTS (
+                    SELECT 1 FROM pg_shdepend AS dependency
+                    WHERE dependency.refclassid = 'pg_authid'::regclass
+                      AND dependency.refobjid = owner.oid AND dependency.deptype = 'o'
+                      AND dependency.dbid = 0
+                      AND (dependency.classid <> 'pg_database'::regclass OR dependency.objid <> db.oid)
+                  )
+            )",
+        )
+        .bind(staging_oid)
+        .bind(staging_owner.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(DatabaseError::from)?;
+        if !scoped {
+            return Err(DatabaseError::Protected);
+        }
+        let source = staging_owner.quoted(Engine::Postgres);
+        let destination = live_owner.quoted(Engine::Postgres);
+        let statement = format!("REASSIGN OWNED BY {source} TO {destination}");
+        sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+            .execute(&mut *transaction)
+            .await
+            .map_err(DatabaseError::from)?;
+        transaction.commit().await.map_err(DatabaseError::from)
+    }
+
     /// Atomically replace an idle database with a verified staging database.
     /// The original stays in the cluster under the supplied rollback name.
     pub async fn exchange_postgres_databases(

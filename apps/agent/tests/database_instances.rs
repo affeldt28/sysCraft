@@ -685,6 +685,32 @@ async fn verify_logical_restore(
                 None
             );
             drop(attached);
+            let staged_owner =
+                Identifier::new(engine, &format!("restore_{}", account_id.replace('-', "")))
+                    .unwrap();
+            let live_owner = Identifier::new(engine, username).unwrap();
+            let mut staging = Box::pin(Client::connect_database(
+                engine, &endpoint, &service, &secret, &staged,
+            ))
+            .await
+            .unwrap();
+            assert!(
+                Box::pin(staging.prepare_postgres_cutover_owner(
+                    live_oid,
+                    &staged_owner,
+                    &live_owner,
+                ))
+                .await
+                .is_err()
+            );
+            Box::pin(staging.prepare_postgres_cutover_owner(
+                staged_oid,
+                &staged_owner,
+                &live_owner,
+            ))
+            .await
+            .unwrap();
+            drop(staging);
             provisioner
                 .exchange_postgres_databases((&live, live_oid), (&staged, staged_oid), &rollback)
                 .await
@@ -697,10 +723,45 @@ async fn verify_logical_restore(
                 provisioner.postgres_database_oid(&rollback).await.unwrap(),
                 Some(live_oid)
             );
+            assert_eq!(
+                Box::pin(Client::verify_restored_database(
+                    engine,
+                    &endpoint,
+                    &live_owner,
+                    &password,
+                    &live,
+                ))
+                .await
+                .unwrap(),
+                vec![("proof".into(), 2)]
+            );
             provisioner
                 .exchange_postgres_databases((&live, staged_oid), (&rollback, live_oid), &staged)
                 .await
                 .unwrap();
+            // Return the staging fixture to the as-new ownership layout before
+            // exercising the separate interrupted-import cleanup path below.
+            let staged_role = staged_owner.quoted(engine);
+            let staged_database = staged.quoted(engine);
+            Box::pin(command_to_file(
+                docker,
+                container,
+                vec![
+                    "psql".into(),
+                    format!("--host={hostname}"),
+                    format!("--username={service}"),
+                    format!("--dbname={}", staged.as_str()),
+                    "--set=ON_ERROR_STOP=1".into(),
+                    "--command".into(),
+                    format!("ALTER TABLE public.proof OWNER TO {staged_role}; ALTER DATABASE {staged_database} OWNER TO {staged_role}"),
+                ],
+                vec![format!("PGPASSWORD={}", secret.expose())],
+                None,
+                None,
+                65536,
+            ))
+            .await
+            .unwrap();
             eprintln!("Verified atomic PostgreSQL database cutover and rollback");
         })
         .await;
