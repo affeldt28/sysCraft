@@ -105,7 +105,14 @@ async fn managed_instances_survive_restart_and_retain_storage() {
         };
         spec.bootstrap_password = None;
         if std::env::var_os("SYSCRAFT_RESTIC_BIN").is_some() {
-            verify_logical_restore(&store, &docker, &operation, &spec, &container.docker_id).await;
+            Box::pin(verify_logical_restore(
+                &store,
+                &docker,
+                &operation,
+                &spec,
+                &container.docker_id,
+            ))
+            .await;
         }
         spec.acknowledge_dependencies = true;
         for command in ["restart", "inspect", "stop", "start", "stop", "delete"] {
@@ -285,7 +292,12 @@ async fn verify_logical_restore(
         client::{Client, Target},
         validation::Identifier,
     };
-    async fn backup_request(store: &Store, repo: &str, config: &Value, request: Value) -> Value {
+    async fn backup_request(
+        store: &Store,
+        repo: &str,
+        config: &Value,
+        request: Value,
+    ) -> (syscraft_agent::operations::Receipt, Vec<u8>) {
         let body = serde_json::to_vec(&json!({
             "id":uuid::Uuid::new_v4(),"resource_id":repo,"project_id":repo,
             "server_identity":store.identity,"docker_id":null,"request":{
@@ -297,14 +309,14 @@ async fn verify_logical_restore(
         }))
         .unwrap();
         for _ in 0..1200 {
-            let receipt = submit(store.clone(), &body).await.unwrap();
+            let receipt = Box::pin(submit(store.clone(), &body)).await.unwrap();
             if receipt.status != "Running" {
                 assert_eq!(
                     receipt.status, "Succeeded",
                     "{}: {receipt:?}",
                     request["command"]
                 );
-                return receipt.result.unwrap();
+                return (receipt, body);
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
@@ -377,7 +389,7 @@ async fn verify_logical_restore(
         "access_key":null,"secret_key":null});
     backup_request(store, &repo, &config, json!({"command":"initialize"})).await;
     let policy = uuid::Uuid::new_v4().to_string();
-    let captured = backup_request(store, &repo, &config, json!({
+    let (captured, _) = backup_request(store, &repo, &config, json!({
         "command":"backup","source":{"type":"database","database":{
             "instance_id":instance_id,"database_id":source,"admin_password":instance.admin_password,
         }},"policy_id":policy,"run_id":uuid::Uuid::new_v4(),"consistency":"best_effort"
@@ -387,7 +399,8 @@ async fn verify_logical_restore(
     let target_id = uuid::Uuid::new_v4().to_string();
     let account_id = syscraft_agent::hosting::component(&target_id, "restore-account");
     let target_password = Password::generate().unwrap();
-    let restored = backup_request(
+    let captured = captured.result.unwrap();
+    let (receipt, restore_body) = backup_request(
         store,
         &repo,
         &config,
@@ -400,6 +413,7 @@ async fn verify_logical_restore(
         }),
     )
     .await;
+    let restored = receipt.result.unwrap();
     assert_eq!(restored["restored_resource_id"], target_id);
     assert_eq!(restored["verified_tables"], 1);
     let inspection = docker.inspect_container(container, None).await.unwrap();
@@ -434,12 +448,69 @@ async fn verify_logical_restore(
         assert_eq!(signature, vec![("proof".into(), 2)]);
     }
     eprintln!("Verified {engine:?} logical restore and source/target credentials");
+    {
+        let mut journal = store.journal.lock().await;
+        let interrupted = journal.operations.get_mut(&receipt.id).unwrap();
+        interrupted.status = "Interrupted".into();
+        interrupted.manual_intervention = true;
+        interrupted.result = Some(json!({"steps":["importing_logical_backup"]}));
+        store.save(&journal).await.unwrap();
+    }
+    let recovered = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        loop {
+            let state = Box::pin(submit(store.clone(), &restore_body))
+                .await
+                .unwrap();
+            if state.status != "Running" {
+                return state;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        recovered.code.as_deref(),
+        Some("backup_interrupted_cleaned")
+    );
+    assert!(!recovered.manual_intervention);
+    let mut admin = Client::connect(
+        engine,
+        &endpoint,
+        &syscraft_agent::databases::service_user(instance_id, false),
+        &Password::new(instance.admin_password.clone()).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !admin
+            .database_exists(&Identifier::new(engine, "backup_fixture_restored").unwrap())
+            .await
+            .unwrap()
+    );
+    assert!(
+        !admin
+            .user_exists(
+                &Identifier::new(engine, &format!("restore_{}", account_id.replace('-', "")))
+                    .unwrap(),
+                role_host
+            )
+            .await
+            .unwrap()
+    );
+    let original = Client::verify_restored_database(
+        engine,
+        &endpoint,
+        &Identifier::new(engine, username).unwrap(),
+        &password,
+        &Identifier::new(engine, name).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(original, vec![("proof".into(), 2)]);
     spec.command = "provision".into();
     for mutation in [
-        json!({"kind":"delete_database","id":target_id,"name":"backup_fixture_restored","acknowledge_no_backup":true}),
         json!({"kind":"delete_database","id":source,"name":name,"acknowledge_no_backup":true}),
-        json!({"kind":"delete_user","id":account_id,"username":format!("restore_{}", account_id.replace('-', "")),
-            "host":role_host,"acknowledge_wildcard":maria}),
         json!({"kind":"delete_user","id":owner,"username":username,"host":role_host,"acknowledge_wildcard":maria}),
     ] {
         spec.mutation = Some(serde_json::from_value(mutation).unwrap());

@@ -63,8 +63,10 @@ and reads the restored tables before the console marks the database ready.
 MariaDB dumps that include routines or events are rejected. The logical
 restore supports matching engine versions. Existing database overwrite,
 WordPress restoration, and overwrite of existing Docker volumes remain open.
-Interrupted backup recovery checks
-recorded temporary resources and requires manual review for uncertain outcomes.
+Interrupted backup recovery checks recorded temporary resources. After the
+logical import checkpoint, recovery can remove the unused staging database and
+its scoped account after verifying ownership, credentials, and active
+connections. Uncertain outcomes remain available for manual review.
 Configuration snapshots contain bounded definitions and encrypted secret
 records. They do not contain a complete control-plane database backup.
 

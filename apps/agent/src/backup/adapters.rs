@@ -1184,6 +1184,131 @@ pub(super) async fn restore_database(
     result
 }
 
+async fn discard_interrupted_database(
+    store: &Store,
+    op: &Operation,
+    restored: &DatabaseRestoreTarget,
+) -> std::result::Result<bool, ApiError> {
+    use crate::database_provisioning::{LogicalOperation, execute};
+
+    let mut instance_op = op.clone();
+    instance_op.resource_id = restored.instance_id.clone();
+    instance_op.project_id = restored.instance_id.clone();
+    let engine = restored.instance.configuration.engine;
+    let account = restored.account();
+    let host = (engine == Engine::Mariadb).then(|| "%".to_owned());
+    let (database_owned, account_owned) = {
+        let journal = store.journal.lock().await;
+        let checkpoint = journal
+            .operations
+            .get(&op.id)
+            .and_then(|r| r.result.as_ref());
+        let importing = checkpoint
+            .and_then(|result| result["steps"].as_array())
+            .is_some_and(|steps| steps.iter().any(|step| step == "importing_logical_backup"));
+        if !importing {
+            return Ok(false);
+        }
+        let entry = journal
+            .databases
+            .get(&restored.instance_id)
+            .ok_or(ApiError::Forbidden)?;
+        if entry.deleted
+            || !entry.initialized
+            || entry.configuration.engine != engine
+            || entry.configuration.version != restored.instance.configuration.version
+        {
+            return Err(ApiError::Conflict);
+        }
+        let database = entry.databases.get(&restored.database_id);
+        let user = entry.users.get(&restored.account_id);
+        let identity = format!("{account}@{}", host.as_deref().unwrap_or_default());
+        if database.is_some_and(|name| name != &restored.name)
+            || user.is_some_and(|name| name != &identity)
+            || (database.is_some() && user.is_none())
+            || entry
+                .associations
+                .values()
+                .any(|id| id == &restored.database_id)
+            || entry.grants.keys().any(|grant| {
+                grant.starts_with(&format!("{}:", restored.database_id))
+                    && grant != &format!("{}:{}", restored.database_id, restored.account_id)
+            })
+        {
+            return Err(ApiError::Forbidden);
+        }
+        (database.is_some(), user.is_some())
+    };
+    let docker = crate::docker::connect()?;
+    let (_, endpoint, _) = target(&docker, store, &restored.instance_id, engine).await?;
+    let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+    let mut admin = Client::connect(
+        engine,
+        &endpoint,
+        &service_user(&restored.instance_id, false),
+        &Password::new(restored.instance.admin_password.clone())?,
+    )
+    .await?;
+    let name = Identifier::new(engine, &restored.name)?;
+    let account_name = Identifier::new(engine, &account)?;
+    let database_exists = admin.database_exists(&name).await?;
+    let account_exists = admin.user_exists(&account_name, host.as_deref()).await?;
+    if database_exists != database_owned || account_exists != account_owned {
+        return Ok(false);
+    }
+    if account_owned {
+        Client::verify_password(
+            engine,
+            &endpoint,
+            &account_name,
+            &Password::new(restored.password.0.clone())?,
+            database_owned.then_some(&name),
+        )
+        .await?;
+    }
+    drop(admin);
+    if database_owned {
+        let mut monitor = Client::connect(
+            engine,
+            &endpoint,
+            &service_user(&restored.instance_id, true),
+            &Password::new(restored.instance.monitor_password.clone())?,
+        )
+        .await?;
+        if monitor.database_information(&name).await?.connections != 0 {
+            return Ok(false);
+        }
+        execute(
+            store,
+            &instance_op,
+            &restored.instance,
+            &endpoint,
+            &LogicalOperation::DeleteDatabase {
+                id: restored.database_id.clone(),
+                name: restored.name.clone(),
+                acknowledge_no_backup: true,
+            },
+        )
+        .await?;
+    }
+    if account_owned {
+        execute(
+            store,
+            &instance_op,
+            &restored.instance,
+            &endpoint,
+            &LogicalOperation::DeleteUser {
+                id: restored.account_id.clone(),
+                username: account,
+                host,
+                acknowledge_wildcard: engine == Engine::Mariadb,
+            },
+        )
+        .await?;
+    }
+    Ok(true)
+}
+
 pub(super) async fn restore_volume(
     store: &Store,
     op: &Operation,
@@ -1538,6 +1663,9 @@ pub async fn recover_interrupted(
                 .await?
                 .iter()
                 .any(|snapshot| tags.iter().all(|tag| snapshot.tags.contains(tag)))
+        }
+        Request::RestoreDatabase { target, .. } => {
+            Box::pin(discard_interrupted_database(store, op, target)).await?
         }
         Request::VerifyFiles { .. }
         | Request::TestVolume { .. }

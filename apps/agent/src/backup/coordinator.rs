@@ -246,8 +246,10 @@ pub async fn execute(
             "database",
         )
         .await?;
-        super::adapters::restore_database(store, operation, &session, target, &directory, &manifest)
-            .await?
+        Box::pin(super::adapters::restore_database(
+            store, operation, &session, target, &directory, &manifest,
+        ))
+        .await?
     } else if let Request::TestVolume {
         snapshot_id,
         resource_id,
