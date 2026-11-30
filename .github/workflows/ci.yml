@@ -76,6 +76,30 @@ jobs:
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
+  volume-overwrite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start an empty, isolated Docker engine
+        run: sh ops/testing/ci-worker.sh start-empty
+      - name: Verify bind-backed overwrite and rollback data
+        run: |
+          sh ops/testing/ci-worker.sh run sh -ec '
+            python3 ops/brand/check_identity.py
+            export SYSCRAFT_TEST_BACKUP_TOOLS=/tmp/syscraft-backup-tools
+            export SYSCRAFT_RESTIC_BIN="$SYSCRAFT_TEST_BACKUP_TOOLS/restic"
+            export SYSCRAFT_TEST_DOCKER_SOCKET=/var/run/docker.sock
+            export SYSCRAFT_TEST_BIND_VOLUME_ROOT="$(mktemp -d /tmp/syscraft-docker-test.XXXXXX)/volumes"
+            bun ops/testing/install-backup-tools.ts
+            cargo build --locked -p syscraft-agent
+            cd apps/console
+            bun other/test-real-docker.ts
+          '
+      - name: Remove isolated worker
+        if: always()
+        run: sh ops/testing/ci-worker.sh stop
+
   hosting-browser:
     name: Real browser acceptance (${{ matrix.workflow }})
     runs-on: ubuntu-latest

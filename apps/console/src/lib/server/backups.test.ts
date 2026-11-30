@@ -54,6 +54,16 @@ vi.mock('./agent', () => ({
 				snapshot_id: 'd'.repeat(64),
 			});
 		}
+		const overwrite =
+			request.command === 'restore_volume' && request.overwrite_resource_id
+				? {
+						verification: 'restore_tested',
+						restored_resource_id: request.overwrite_resource_id,
+						restored_docker_id: request.name,
+						rollback_volume: `syscraft-rollback-${body.id}`,
+						verified_files: 1,
+					}
+				: null;
 		return {
 			id: body.id,
 			resource_id: body.resource_id,
@@ -65,7 +75,8 @@ vi.mock('./agent', () => ({
 			manual_intervention: false,
 			fingerprint: 'fixture',
 			result:
-				request.command === 'test_volume'
+				overwrite ??
+				(request.command === 'test_volume'
 					? { verification: 'restore_tested', verified_files: 1 }
 					: captured
 						? captured
@@ -90,7 +101,7 @@ vi.mock('./agent', () => ({
 											: {
 													verification: 'repository_checked',
 													full_data: false,
-												},
+												}),
 		};
 	},
 }));
@@ -359,6 +370,40 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 		expect(
 			await db.select().from(dockerResources).where(eq(dockerResources.kind, 'volume')),
 		).toHaveLength(1);
+		const overwrite = {
+			...testVolume,
+			idempotencyKey: crypto.randomUUID(),
+			mode: 'overwrite' as const,
+			targetName: 'fixture-volume',
+			confirmName: 'fixture-volume',
+			acknowledgeDataLoss: true,
+			acknowledgeDowntime: true,
+		};
+		await expect(requestRestore(overwrite, 'viewer')).rejects.toThrow('forbidden');
+		await expect(
+			requestRestore({ ...overwrite, confirmName: 'wrong' }, 'administrator'),
+		).rejects.toMatchObject({ code: 'validation_error' });
+		await expect(
+			requestRestore({ ...overwrite, acknowledgeDowntime: false }, 'administrator'),
+		).rejects.toMatchObject({ code: 'validation_error' });
+		const queued = await requestRestore(overwrite, 'administrator');
+		expect((await requestRestore(overwrite, 'administrator')).id).toBe(queued.id);
+		await tick();
+		const completed = await backupOverview();
+		const rollbackVolume = `syscraft-rollback-${queued.id}`;
+		expect(
+			completed.restores.find((restore) => restore.operationId === queued.id),
+		).toMatchObject({
+			status: 'Succeeded',
+			resourceVerified: true,
+			targetResourceId: volumeId,
+			rollbackVolume,
+		});
+		const [registered] = await db
+			.select()
+			.from(dockerResources)
+			.where(eq(dockerResources.name, rollbackVolume));
+		expect(registered?.dockerId).toBe(rollbackVolume);
 
 		expect(JSON.stringify(await backupOverview())).not.toContain(recovery.password);
 		const audit = await db.select().from(auditEvents);

@@ -2,7 +2,7 @@
 # Host orchestration only; project commands use a disposable Docker daemon.
 set -eu
 case "${1:-}" in
-  start)
+  start|start-empty)
     docker build --target development -t syscraft-ci:local .
     docker run -d --name syscraft-ci-engine --hostname syscraft-ci-engine \
       --privileged --volume /var/run --volume /tmp --volume /workspace \
@@ -23,10 +23,12 @@ case "${1:-}" in
     [ "$ready" = true ] || { docker logs syscraft-ci-engine; exit 1; }
     docker exec syscraft-ci-worker sh -c 'umask 077; printf "SYSCRAFT_AGENT_TOKEN=%s\n" "$(openssl rand -hex 32)" > /tmp/syscraft-ci.env'
     docker exec syscraft-ci-worker bun install --frozen-lockfile
-    docker exec syscraft-ci-worker docker run -d --name syscraft-ci-postgres --network host \
-      --env POSTGRES_USER=syscraft_e2e \
-      --env "POSTGRES_PASSWORD=${SYSCRAFT_CI_DATABASE_PASSWORD:-isolated-ci-postgres-password}" \
-      --env "POSTGRES_DB=${SYSCRAFT_CI_DATABASE:-syscraft_e2e}" postgres:18
+    if [ "$1" = start ]; then
+      docker exec syscraft-ci-worker docker run -d --name syscraft-ci-postgres --network host \
+        --env POSTGRES_USER=syscraft_e2e \
+        --env "POSTGRES_PASSWORD=${SYSCRAFT_CI_DATABASE_PASSWORD:-isolated-ci-postgres-password}" \
+        --env "POSTGRES_DB=${SYSCRAFT_CI_DATABASE:-syscraft_e2e}" postgres:18
+    fi
     ;;
   run)
     shift
@@ -42,5 +44,5 @@ case "${1:-}" in
     docker rm -fv syscraft-ci-worker >/dev/null 2>&1 || true
     docker rm -fv syscraft-ci-engine >/dev/null 2>&1 || true
     ;;
-  *) echo 'Usage: ci-worker.sh {start|run COMMAND...|stop}' >&2; exit 2 ;;
+  *) echo 'Usage: ci-worker.sh {start|start-empty|run COMMAND...|stop}' >&2; exit 2 ;;
 esac

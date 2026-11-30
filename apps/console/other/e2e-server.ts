@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,6 +30,8 @@ if (realBackup) {
 		throw Error('Volume backup browser tests require a dedicated Docker test engine');
 }
 const directory = await mkdtemp(join(tmpdir(), 'syscraft-e2e-'));
+const volumeRoot = realBackup ? join(directory, 'volumes') : undefined;
+if (volumeRoot) await mkdir(volumeRoot);
 const root = resolve('../..');
 const env = {
 	...process.env,
@@ -38,6 +40,7 @@ const env = {
 	SYSCRAFT_E2E_CACHE_DIR: resolve('node_modules/.vite-e2e'),
 	SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
 	SYSCRAFT_BACKUP_ROOT: join(directory, 'backups'),
+	SYSCRAFT_VOLUME_ROOT: volumeRoot,
 	SYSCRAFT_AGENTS: '',
 	DATABASE_URL: connection,
 	BETTER_AUTH_URL: 'http://127.0.0.1:3011',

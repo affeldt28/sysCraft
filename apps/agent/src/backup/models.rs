@@ -103,6 +103,8 @@ pub struct Manifest {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct RecoveryState {
     #[serde(default)]
+    pub volume_exchange: Option<VolumeExchange>,
+    #[serde(default)]
     pub workspace: Option<String>,
     #[serde(default)]
     pub stopping: Option<String>,
@@ -111,4 +113,11 @@ pub struct RecoveryState {
     pub stopped: Vec<crate::operations::Owned>,
     pub helpers: Vec<crate::operations::Owned>,
     pub readers: std::collections::BTreeMap<String, (String, String)>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct VolumeExchange {
+    pub original: (u64, u64),
+    pub restored: (u64, u64),
+    pub verified_files: usize,
 }

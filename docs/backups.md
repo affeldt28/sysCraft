@@ -61,8 +61,8 @@ and never used to run the dump. The agent authenticates with the new account
 and reads the restored tables before the console marks the database ready.
 
 MariaDB dumps that include routines or events are rejected. The logical
-restore supports matching engine versions. Existing database and volume
-overwrite remain open.
+restore supports matching engine versions. Existing database overwrite remains
+open.
 Interrupted backup recovery checks recorded temporary resources. After the
 logical import checkpoint, recovery can remove the unused staging database and
 its scoped account after verifying ownership, credentials, and active
@@ -145,6 +145,18 @@ rejected. After an interruption, the agent can discard an unattached staging
 volume when its journal and Docker labels identify it as the restore target
 and Docker manages its storage. Bind-backed staging data requires operator
 inspection.
+
+On Linux with `SYSCRAFT_VOLUME_ROOT` configured, choose **Overwrite an
+existing volume** to restore into a detached managed bind-backed volume on
+the repository's server. Retype its exact name and acknowledge replacement
+and downtime. The agent verifies a staging restore, exchanges the two
+directories atomically, and registers the previous contents as the rollback
+volume shown in restore history. If the agent restarts after the exchange,
+it checks both Docker volumes and their recorded directory identities before
+publishing the recovered receipt. An exchange whose outcome remains uncertain
+requires inspection. Detach the target from stopped containers
+as well as running containers before starting. Docker-native storage without
+a managed bind directory is available through **Restore as a new volume**.
 
 ### Restore WordPress as a new site
 

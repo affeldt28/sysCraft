@@ -723,6 +723,10 @@ export async function backupOverview() {
 			...restore,
 			filesVerified: verification?.level === 'files_verified',
 			resourceVerified: verification?.level === 'restore_tested',
+			rollbackVolume:
+				typeof verification?.rollbackVolume === 'string'
+					? verification.rollbackVolume
+					: null,
 		})),
 		databaseRestoreTargets: await database()
 			.db.select({
@@ -878,6 +882,10 @@ export async function applyBackupResult(
 								level: verified,
 								bytes: details.bytes,
 								tables: details.verified_tables,
+								rollbackVolume:
+									restore.mode === 'overwrite'
+										? details.rollback_volume
+										: undefined,
 							},
 						}
 					: {}),

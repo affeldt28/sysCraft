@@ -1015,28 +1015,50 @@ async fn reconcile(
         tokio::spawn(async move {
             let recovered = tokio::time::timeout(std::time::Duration::from_secs(120), async {
                 if let Some(spec) = backup {
+                    if let Some(result) =
+                        crate::backup::adapters::recover_volume_exchange(&store, &op, &spec).await?
+                    {
+                        return Ok((false, Some(result)));
+                    }
                     Box::pin(crate::backup::adapters::recover_interrupted(
                         &store, &op, &spec,
                     ))
                     .await
+                    .map(|cleaned| (cleaned, None))
                 } else {
-                    crate::backup::adapters::cleanup_wordpress_restore(&store, &op).await
+                    crate::backup::adapters::cleanup_wordpress_restore(&store, &op)
+                        .await
+                        .map(|cleaned| (cleaned, None))
                 }
             })
             .await;
             match recovered {
-                Ok(Ok(true)) => {
+                Ok(Ok((_, Some(result)))) => {
+                    receipt.status = "Succeeded".into();
+                    receipt.progress = 100;
+                    receipt.manual_intervention = false;
+                    receipt.code = None;
+                    receipt.result = Some(result);
+                }
+                Ok(Ok((true, None))) => {
+                    if receipt.status != "Failed" || receipt.code.is_none() {
+                        receipt.code = Some("backup_interrupted_cleaned".into());
+                    }
                     receipt.status = "Failed".into();
                     receipt.manual_intervention = false;
-                    receipt.code = Some("backup_interrupted_cleaned".into());
                 }
-                Ok(Ok(false)) => {}
+                Ok(Ok((false, None))) => {}
                 Ok(Err(error)) => {
                     tracing::warn!(operation_id=%op.id, %error, "backup recovery could not confirm cleanup");
                 }
                 Err(_) => tracing::warn!(operation_id=%op.id, "backup recovery timed out"),
             }
             let mut journal = store.journal.lock().await;
+            let completed_exchange = if receipt.status == "Succeeded" {
+                journal.backup_recovery.remove(&op.id)
+            } else {
+                None
+            };
             if receipt.manual_intervention {
                 journal
                     .backup_recovery
@@ -1046,6 +1068,9 @@ async fn reconcile(
             }
             journal.operations.insert(op.id.clone(), receipt);
             if let Err(error) = store.save(&journal).await {
+                if let Some(checkpoint) = completed_exchange {
+                    journal.backup_recovery.insert(op.id.clone(), checkpoint);
+                }
                 if let Some(receipt) = journal.operations.get_mut(&op.id) {
                     receipt.status = "Interrupted".into();
                     receipt.manual_intervention = true;

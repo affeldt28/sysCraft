@@ -102,6 +102,66 @@ test('tests an isolated volume restore and creates a verified new volume', async
 	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
 	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
 	await expect(verified).toHaveCount(2, { timeout: 60000 });
+	await page.getByRole('textbox', { name: 'Existing volume name', exact: true }).fill(target);
+	await page
+		.getByRole('textbox', { name: 'Retype the existing volume name', exact: true })
+		.fill('different-volume');
+	await page
+		.getByRole('combobox', { name: 'Overwrite and service downtime', exact: true })
+		.click();
+	await page
+		.getByRole('option', { name: /I accept that the target contents will be replaced/ })
+		.click();
+	await page.getByRole('button', { name: 'Queue volume overwrite', exact: true }).click();
+	await expect(
+		page.getByText('Retype the target name and acknowledge overwrite and downtime.'),
+	).toBeVisible();
+	await expect(verified).toHaveCount(2);
+	for (const theme of ['light', 'dark'] as const) {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+		const confirm = page.getByRole('textbox', {
+			name: 'Retype the existing volume name',
+			exact: true,
+		});
+		await confirm.scrollIntoViewIfNeeded();
+		await confirm.press('Tab');
+		await page.screenshot({ path: info.outputPath(`volume-overwrite-${theme}.png`) });
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+	docker([
+		'run',
+		'--rm',
+		'--network',
+		'none',
+		'--mount',
+		`type=volume,src=${target},dst=/fixture`,
+		'busybox:1.37.0',
+		'sh',
+		'-ec',
+		'printf previous-data >/fixture/previous.txt',
+	]);
+	await page
+		.getByRole('textbox', { name: 'Retype the existing volume name', exact: true })
+		.fill(target);
+	await page.getByRole('button', { name: 'Queue volume overwrite', exact: true }).click();
+	await expect(verified).toHaveCount(3, { timeout: 60000 });
+	const rollback = page.getByRole('cell', { name: /^syscraft-rollback-[a-f0-9-]{36}$/ });
+	await expect(rollback).toBeVisible();
+	assert.equal(
+		docker([
+			'run',
+			'--rm',
+			'--network',
+			'none',
+			'--mount',
+			`type=volume,src=${await rollback.innerText()},dst=/fixture,readonly`,
+			'busybox:1.37.0',
+			'cat',
+			'/fixture/previous.txt',
+		]),
+		'previous-data',
+	);
 	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
 	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
 	await expect(page.getByRole('cell', { name: 'Failed', exact: true })).toBeVisible({

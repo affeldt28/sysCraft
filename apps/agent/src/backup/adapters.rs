@@ -1414,7 +1414,21 @@ pub(super) async fn restore_volume(
         super::coordinator::stage(store, op, "exchanging_verified_volume", 85).await?;
         verify_detached_bind_volume(&docker, store, &target, &root, name).await?;
         verify_detached_bind_volume(&docker, store, &volume, &root, &rollback_name).await?;
-        exchange_volume_directories(&root, name, &rollback_name)?;
+        let checkpoint = super::models::VolumeExchange {
+            original: volume_directory_identity(&root, name)?,
+            restored: volume_directory_identity(&root, &rollback_name)?,
+            verified_files: expected.len(),
+        };
+        {
+            let mut journal = store.journal.lock().await;
+            journal
+                .backup_recovery
+                .entry(op.id.clone())
+                .or_default()
+                .volume_exchange = Some(checkpoint.clone());
+            store.save(&journal).await?;
+        }
+        exchange_volume_directories(&root, name, &rollback_name, &checkpoint)?;
         return Ok(json!({
             "verification":"restore_tested",
             "restored_resource_id":target.resource_id,
@@ -1468,33 +1482,44 @@ async fn verify_detached_bind_volume(
     Ok(())
 }
 
+fn volume_directory_identity(root: &Path, name: &str) -> super::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::symlink_metadata(root.join(name)).map_err(|_| BackupError::Storage)?;
+    if !metadata.is_dir() {
+        return Err(BackupError::Ownership);
+    }
+    Ok((metadata.dev(), metadata.ino()))
+}
+
 #[cfg(target_os = "linux")]
-fn exchange_volume_directories(root: &Path, target: &str, staging: &str) -> super::Result<()> {
-    use std::os::{
-        fd::AsRawFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
-    };
+fn exchange_volume_directories(
+    root: &Path,
+    target: &str,
+    staging: &str,
+    checkpoint: &super::models::VolumeExchange,
+) -> super::Result<()> {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     let directory = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(root)
         .map_err(|_| BackupError::Storage)?;
-    let identity = |name| {
-        let metadata =
-            std::fs::symlink_metadata(root.join(name)).map_err(|_| BackupError::Storage)?;
-        if !metadata.is_dir() {
-            return Err(BackupError::Ownership);
-        }
-        Ok((metadata.dev(), metadata.ino()))
-    };
-    let original = identity(target)?;
-    let restored = identity(staging)?;
-    if original.0 != restored.0 || original == restored {
+    let original = volume_directory_identity(root, target)?;
+    let restored = volume_directory_identity(root, staging)?;
+    if original != checkpoint.original
+        || restored != checkpoint.restored
+        || original.0 != restored.0
+        || original == restored
+    {
         return Err(BackupError::Ownership);
     }
     let target_name = std::ffi::CString::new(target).map_err(|_| BackupError::Validation)?;
     let staging_name = std::ffi::CString::new(staging).map_err(|_| BackupError::Validation)?;
     let fd = directory.as_raw_fd();
+    // Flush the verified staging data before exposing it under the target name.
+    if unsafe { libc::syncfs(fd) } != 0 {
+        return Err(BackupError::Storage);
+    }
     // Both names are validated volume components relative to the opened storage root.
     let status = unsafe {
         libc::renameat2(
@@ -1509,14 +1534,21 @@ fn exchange_volume_directories(root: &Path, target: &str, staging: &str) -> supe
         return Err(BackupError::Storage);
     }
     directory.sync_all().map_err(|_| BackupError::Storage)?;
-    if identity(target)? != restored || identity(staging)? != original {
+    if volume_directory_identity(root, target)? != restored
+        || volume_directory_identity(root, staging)? != original
+    {
         return Err(BackupError::Integrity);
     }
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
-fn exchange_volume_directories(_: &Path, _: &str, _: &str) -> super::Result<()> {
+fn exchange_volume_directories(
+    _: &Path,
+    _: &str,
+    _: &str,
+    _: &super::models::VolumeExchange,
+) -> super::Result<()> {
     Err(BackupError::Validation)
 }
 
@@ -1578,6 +1610,72 @@ async fn discard_interrupted_volume(
         Err(error) => return Err(error),
     }
     Ok(true)
+}
+
+pub(crate) async fn recover_volume_exchange(
+    store: &Store,
+    op: &Operation,
+    spec: &super::coordinator::Spec,
+) -> std::result::Result<Option<Value>, ApiError> {
+    let super::coordinator::Request::RestoreVolume {
+        name,
+        overwrite_resource_id: Some(target_id),
+        ..
+    } = &spec.request
+    else {
+        return Ok(None);
+    };
+    spec.validate(op)?;
+    let Some(recovery) = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&op.id)
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let Some(checkpoint) = recovery.volume_exchange else {
+        return Ok(None);
+    };
+    if !recovery.helpers.is_empty() || !recovery.stopped.is_empty() || !recovery.readers.is_empty()
+    {
+        return Err(ApiError::Conflict);
+    }
+    let root = std::env::var_os("SYSCRAFT_VOLUME_ROOT")
+        .map(std::path::PathBuf::from)
+        .ok_or(ApiError::Validation)?;
+    if !root.is_absolute() || root.canonicalize().ok().as_ref() != Some(&root) {
+        return Err(ApiError::Forbidden);
+    }
+    let rollback_name = format!("syscraft-rollback-{}", op.id);
+    let target = own(store, target_id, "volume").await?;
+    let rollback = own(store, &component(&op.id, "restore-volume"), "volume").await?;
+    if rollback.project_id != op.id {
+        return Err(ApiError::Forbidden);
+    }
+    let docker = crate::docker::connect()?;
+    verify_detached_bind_volume(&docker, store, &target, &root, name).await?;
+    verify_detached_bind_volume(&docker, store, &rollback, &root, &rollback_name).await?;
+    if volume_directory_identity(&root, name)? != checkpoint.restored
+        || volume_directory_identity(&root, &rollback_name)? != checkpoint.original
+    {
+        return Ok(None);
+    }
+    std::fs::File::open(&root)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|_| BackupError::Storage)?;
+    if let Some(workspace) = recovery.workspace {
+        super::repository::remove_recorded_workspace(&super::coordinator::root(), &workspace)?;
+    }
+    Ok(Some(json!({
+        "verification":"restore_tested",
+        "restored_resource_id":target.resource_id,
+        "restored_docker_id":target.docker_id,
+        "rollback_volume":rollback_name,
+        "verified_files":checkpoint.verified_files,
+    })))
 }
 
 pub(super) async fn test_volume(
@@ -2085,6 +2183,21 @@ pub async fn recover_interrupted(
             overwrite_resource_id: None,
             ..
         } => Box::pin(discard_interrupted_volume(store, op, name)).await?,
+        Request::RestoreVolume {
+            overwrite_resource_id: Some(_),
+            ..
+        } => {
+            let journal = store.journal.lock().await;
+            !journal
+                .resources
+                .contains_key(&component(&op.id, "restore-volume"))
+                && !journal
+                    .operations
+                    .get(&op.id)
+                    .and_then(|receipt| receipt.result.as_ref())
+                    .and_then(|result| result["steps"].as_array())
+                    .is_some_and(|steps| steps.iter().any(|step| step == "creating_restore_volume"))
+        }
         Request::VerifyFiles { .. }
         | Request::TestVolume { .. }
         | Request::Stats
@@ -2094,7 +2207,9 @@ pub async fn recover_interrupted(
         _ => false,
     };
     let mut journal = store.journal.lock().await;
-    journal.backup_recovery.remove(&op.id);
+    if recovery.volume_exchange.is_none() {
+        journal.backup_recovery.remove(&op.id);
+    }
     store.save(&journal).await?;
     Ok(safe)
 }
@@ -2111,7 +2226,12 @@ mod recovery_tests {
         std::fs::create_dir(root.join("staged")).unwrap();
         std::fs::write(root.join("target/original"), b"keep").unwrap();
         std::fs::write(root.join("staged/restored"), b"restore").unwrap();
-        exchange_volume_directories(&root, "target", "staged").unwrap();
+        let checkpoint = super::super::models::VolumeExchange {
+            original: volume_directory_identity(&root, "target").unwrap(),
+            restored: volume_directory_identity(&root, "staged").unwrap(),
+            verified_files: 1,
+        };
+        exchange_volume_directories(&root, "target", "staged", &checkpoint).unwrap();
         assert_eq!(
             std::fs::read(root.join("target/restored")).unwrap(),
             b"restore"
@@ -2121,7 +2241,7 @@ mod recovery_tests {
             b"keep"
         );
         std::os::unix::fs::symlink(root.join("staged"), root.join("alias")).unwrap();
-        assert!(exchange_volume_directories(&root, "target", "alias").is_err());
+        assert!(exchange_volume_directories(&root, "target", "alias", &checkpoint).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

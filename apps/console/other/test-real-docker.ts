@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -51,7 +51,7 @@ const directory = await mkdtemp(join(tmpdir(), 'syscraft-real-engine-')),
 	token = randomBytes(32).toString('hex'),
 	identity = 'isolated-real-engine',
 	project = crypto.randomUUID();
-const start = () =>
+const start = (volumeRoot?: string) =>
 	spawn(resolve('../../target/debug/syscraft-agent'), [], {
 		env: {
 			...process.env,
@@ -61,6 +61,7 @@ const start = () =>
 			SYSCRAFT_AGENT_STATE: join(directory, 'state/operations.json'),
 			SYSCRAFT_BACKUP_ROOT: join(directory, 'backups'),
 			SYSCRAFT_DOCKER_SOCKET: socket,
+			SYSCRAFT_VOLUME_ROOT: volumeRoot,
 		},
 		stdio: 'ignore',
 	});
@@ -218,6 +219,7 @@ while true; do sleep 1 & wait; done`,
 				verified_files: number;
 				restored_docker_id: string;
 				restored_resource_id: string;
+				rollback_volume?: string;
 			};
 		}
 		await backup({ command: 'initialize' });
@@ -362,6 +364,121 @@ while true; do sleep 1 & wait; done`,
 		const volumes = (await fixture(['volume', 'ls', '--format', '{{.Name}}'])).split('\n');
 		assert(!volumes.includes(result.restored_docker_id));
 		assert(volumes.includes('syscraft-isolated-data'));
+		const volumeRoot = process.env.SYSCRAFT_TEST_BIND_VOLUME_ROOT;
+		if (volumeRoot) {
+			assert(volumeRoot.startsWith('/tmp/syscraft-docker-test.'));
+			await mkdir(volumeRoot);
+			const exited = new Promise((resolve) => agent.once('exit', resolve));
+			agent.kill('SIGTERM');
+			await exited;
+			agent = start(volumeRoot);
+			await ready();
+			const target = operation({
+				action: 'volume_create',
+				name: 'syscraft-isolated-overwrite',
+			});
+			const readyTarget = await run(target);
+			assert.equal(readyTarget.status, 'Succeeded', JSON.stringify(readyTarget));
+			await writeFile(
+				join(volumeRoot, 'syscraft-isolated-overwrite', 'original.txt'),
+				'original data',
+			);
+			const overwrite = {
+				command: 'restore_volume',
+				snapshot_id: saved.snapshot.id,
+				resource_id: volume.resource_id,
+				policy_id: policy,
+				name: 'syscraft-isolated-overwrite',
+				overwrite_resource_id: target.resource_id,
+			};
+			const attachment = (
+				await fixture([
+					'create',
+					'--network',
+					'none',
+					'--mount',
+					'type=volume,src=syscraft-isolated-overwrite,dst=/data,readonly',
+					'busybox:1.37',
+					'true',
+				])
+			).trim();
+			const denied = await run(backupOperation(overwrite));
+			assert.equal(denied.status, 'Failed', JSON.stringify(denied));
+			assert.equal(denied.code, 'resource_conflict');
+			assert.equal(denied.manual_intervention, false);
+			assert.equal(
+				await readFile(
+					join(volumeRoot, 'syscraft-isolated-overwrite', 'original.txt'),
+					'utf8',
+				),
+				'original data',
+			);
+			await fixture(['rm', attachment]);
+			const cutover = backupOperation(overwrite);
+			const completed = await run(cutover);
+			assert.equal(completed.status, 'Succeeded', JSON.stringify(completed));
+			const overwritten = completed.result as {
+				restored_resource_id: string;
+				rollback_volume: string;
+				verified_files: number;
+			};
+			assert.equal(overwritten.restored_resource_id, target.resource_id);
+			assert(overwritten.rollback_volume?.startsWith('syscraft-rollback-'));
+			assert.equal(
+				await readFile(
+					join(volumeRoot, overwritten.rollback_volume!, 'original.txt'),
+					'utf8',
+				),
+				'original data',
+			);
+			const output = await fixture([
+				'run',
+				'--rm',
+				'--network',
+				'none',
+				'--mount',
+				'type=volume,src=syscraft-isolated-overwrite,dst=/data,readonly',
+				'busybox:1.37',
+				'sh',
+				'-ec',
+				'cat /data/proof.txt; stat -c " %a %u %g" /data/proof.txt',
+			]);
+			assert.equal(output.trim(), 'proof 640 123 456');
+			const stoppedAfterCutover = new Promise((resolve) => agent.once('exit', resolve));
+			agent.kill('SIGTERM');
+			await stoppedAfterCutover;
+			const afterCutover = JSON.parse(await readFile(journalPath, 'utf8'));
+			const oldDirectory = await stat(join(volumeRoot, overwritten.rollback_volume));
+			const newDirectory = await stat(join(volumeRoot, 'syscraft-isolated-overwrite'));
+			Object.assign(afterCutover.operations[cutover.id], {
+				status: 'Running',
+				progress: 85,
+				result: { steps: ['creating_restore_volume', 'exchanging_verified_volume'] },
+			});
+			afterCutover.backup_recovery[cutover.id] = {
+				volume_exchange: {
+					original: [oldDirectory.dev, oldDirectory.ino],
+					restored: [newDirectory.dev, newDirectory.ino],
+					verified_files: overwritten.verified_files,
+				},
+				helpers: [],
+				stopped: [],
+				readers: {},
+			};
+			await writeFile(journalPath, JSON.stringify(afterCutover));
+			agent = start(volumeRoot);
+			await ready();
+			const reconciled = await run(cutover);
+			assert.equal(reconciled.status, 'Succeeded', JSON.stringify(reconciled));
+			assert.deepEqual(reconciled.result, overwritten);
+			assert.equal(
+				(await stat(join(volumeRoot, 'syscraft-isolated-overwrite'))).ino,
+				newDirectory.ino,
+			);
+			process.stdout.write(
+				'Verified live bind-volume overwrite and retained rollback data.\n',
+			);
+		}
 		await fixture(['image', 'rm', 'busybox:1.37.0']);
 		process.stdout.write('Verified restored volume contents, mode, UID and GID.\n');
 	}

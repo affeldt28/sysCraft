@@ -817,6 +817,60 @@ export function BackupHosting({
 							}}
 						/>
 					)}
+					{detailed.resourceType === 'volume' && (
+						<FieldsForm
+							key={detailed.id}
+							title="Overwrite an existing volume"
+							description="Detach the managed bind-backed volume from all containers before restoring. SysCraft keeps its previous contents in a separate rollback volume."
+							fields={[
+								{ name: 'target', label: 'Existing volume name', required: true },
+								{
+									name: 'confirmation',
+									label: 'Retype the existing volume name',
+									required: true,
+								},
+								{
+									name: 'acknowledge',
+									label: 'Overwrite and service downtime',
+									options: [
+										{
+											value: 'confirmed',
+											label: 'I accept that the target contents will be replaced and the volume must remain detached during restoration',
+										},
+									],
+									required: true,
+								},
+							]}
+							initial={{ target: '', confirmation: '', acknowledge: '' }}
+							submit="Queue volume overwrite"
+							successMessage="Volume overwrite queued."
+							onSave={async ({ target, confirmation, acknowledge }) => {
+								if (
+									!target ||
+									confirmation !== target ||
+									acknowledge !== 'confirmed'
+								) {
+									throw new Error(
+										'Retype the target name and acknowledge overwrite and downtime.',
+									);
+								}
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'overwrite',
+											targetName: target,
+											confirmName: confirmation,
+											acknowledgeDataLoss: true,
+											acknowledgeDowntime: true,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
 					{detailed.resourceType === 'database' && restoreTargets.length > 0 && (
 						<FieldsForm
 							key={detailed.id}
@@ -871,6 +925,28 @@ export function BackupHosting({
 											? 'Files restored and verified'
 											: '—',
 							},
+							...(detailed.resourceType === 'volume'
+								? [
+										{
+											key: 'rollback',
+											label: 'Rollback volume',
+											value: (
+												restore: NonNullable<
+													typeof data
+												>['restores'][number],
+											) => restore.rollbackVolume ?? '—',
+											render: (
+												restore: NonNullable<
+													typeof data
+												>['restores'][number],
+											) => (
+												<span className="break-all">
+													{restore.rollbackVolume ?? '—'}
+												</span>
+											),
+										},
+									]
+								: []),
 						]}
 					/>
 					{detailedRepository && (
