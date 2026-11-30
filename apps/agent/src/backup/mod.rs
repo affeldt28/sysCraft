@@ -5,7 +5,7 @@ pub mod docker_stream;
 pub mod models;
 pub mod process;
 pub mod repository;
-mod restore;
+pub(crate) mod restore;
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum BackupError {

@@ -1498,6 +1498,155 @@ async fn verify_volume_archive(
 
 type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
 
+pub(crate) async fn populate_wordpress(
+    store: &Store,
+    op: &Operation,
+    spec: &crate::hosting::WebsiteSpec,
+    session: &Session,
+    directory: &Path,
+    app: &Owned,
+) -> std::result::Result<(), ApiError> {
+    let binding = spec.managed_database.as_ref().ok_or(ApiError::Validation)?;
+    let docker = crate::docker::connect()?;
+    let (_, endpoint, actual) =
+        target(&docker, store, &binding.instance_id, Engine::Mariadb).await?;
+    let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+    let (database, account) = crate::hosting::database_names(&op.resource_id);
+    let mut container = helper(
+        store,
+        op,
+        &binding.instance_id,
+        actual["Image"].as_str().ok_or(ApiError::Internal)?,
+        vec![component(&binding.instance_id, "database-network")],
+        vec![],
+    )
+    .await?;
+    let imported = async {
+        let hostname = crate::database_websites::hostname(binding);
+        let config = format!(
+            "[client]\nuser={account}\npassword={}\nhost={hostname}\nprotocol=tcp\n",
+            spec.secrets.database_password,
+        );
+        upload_secret(&docker, &container.owned.docker_id, config.as_bytes()).await?;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(session.limits.timeout_seconds),
+            docker_stream::command_to_file(
+                &docker,
+                &container.owned.docker_id,
+                vec![
+                    "mariadb".into(),
+                    "--defaults-extra-file=/run/syscraft-backup.cnf".into(),
+                    "--batch".into(),
+                    "--sandbox".into(),
+                    "--local-infile=0".into(),
+                    "--skip-reconnect".into(),
+                    format!("--database={database}"),
+                ],
+                vec![],
+                None,
+                Some(&directory.join("database.sql")),
+                session.limits.temporary_bytes,
+            ),
+        )
+        .await
+        .map_err(|_| BackupError::Timeout)??;
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    container.finish().await?;
+    imported?;
+    let tables = Client::verify_restored_database(
+        Engine::Mariadb,
+        &endpoint,
+        &Identifier::new(Engine::Mariadb, &account)?,
+        &Password::new(spec.secrets.database_password.clone())?,
+        &Identifier::new(Engine::Mariadb, &database)?,
+    )
+    .await?;
+    if !["wp_options", "wp_posts", "wp_users"]
+        .iter()
+        .all(|table| tables.iter().any(|(name, _)| name == table))
+    {
+        return Err(BackupError::Integrity.into());
+    }
+    let archive = directory.join("files.tar");
+    let transfer = session.workspace.join("wordpress-transfer.tar");
+    let source = archive.clone();
+    let destination = transfer.clone();
+    let expected = tokio::task::spawn_blocking(move || wordpress_archive(&source, &destination))
+        .await
+        .map_err(|_| BackupError::Storage)??;
+    verify(&docker, app, store).await?;
+    docker_stream::upload_archive(&docker, &app.docker_id, "/var/www/html", &transfer).await?;
+    let inspected = session.workspace.join("wordpress-readback.tar");
+    docker_stream::archive(
+        &docker,
+        &app.docker_id,
+        "/var/www/html",
+        &inspected,
+        session.limits.temporary_bytes.saturating_sub(
+            [archive, transfer, directory.join("database.sql")]
+                .iter()
+                .try_fold(0_u64, |sum, path| {
+                    Ok::<_, BackupError>(
+                        sum.saturating_add(
+                            std::fs::metadata(path)
+                                .map_err(|_| BackupError::Storage)?
+                                .len(),
+                        ),
+                    )
+                })?,
+        ),
+    )
+    .await?;
+    let actual = tokio::task::spawn_blocking(move || volume_signature(&inspected, true))
+        .await
+        .map_err(|_| BackupError::Storage)??;
+    if expected
+        .iter()
+        .any(|(path, entry)| actual.get(path) != Some(entry))
+    {
+        return Err(BackupError::Integrity.into());
+    }
+    Ok(())
+}
+
+fn wordpress_archive(
+    source: &Path,
+    destination: &Path,
+) -> super::Result<BTreeMap<std::path::PathBuf, VolumeEntry>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let input = std::fs::File::open(source).map_err(|_| BackupError::Storage)?;
+    let mut input = tar::Archive::new(input);
+    let output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(destination)
+        .map_err(|_| BackupError::Storage)?;
+    let mut output = tar::Builder::new(output);
+    for entry in input.entries().map_err(|_| BackupError::Integrity)? {
+        let entry = entry.map_err(|_| BackupError::Integrity)?;
+        let path = entry
+            .path()
+            .map_err(|_| BackupError::Integrity)?
+            .into_owned();
+        if path.starts_with("wp-config.php") || path.starts_with(".maintenance") {
+            continue;
+        }
+        let mut header = entry.header().clone();
+        output
+            .append_data(&mut header, path, entry)
+            .map_err(|_| BackupError::Storage)?;
+    }
+    output
+        .into_inner()
+        .map_err(|_| BackupError::Storage)?
+        .sync_all()
+        .map_err(|_| BackupError::Storage)?;
+    volume_signature(destination, false)
+}
+
 pub(super) fn verify_file_archive(path: &Path, wordpress: bool) -> super::Result<()> {
     let entries = volume_signature(path, false)?;
     if wordpress

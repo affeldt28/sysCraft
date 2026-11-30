@@ -148,6 +148,8 @@ impl DomainChange {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebsiteSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<Box<crate::backup::restore::WebsiteRestoreSource>>,
     #[serde(default)]
     pub github_token: Option<String>,
     #[serde(default)]
@@ -188,6 +190,9 @@ pub(crate) fn hostname(value: &str) -> bool {
 }
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
+        if let Some(source) = &self.restore {
+            source.validate(op, self)?;
+        }
         self.runtime.validate()?;
         if (self.command == "domain") != self.domain_change.is_some() {
             return Err(ApiError::Validation);
@@ -294,6 +299,8 @@ pub struct RedirectDestination {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WebsiteRecord {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restore_pending: bool,
     #[serde(default)]
     pub deployment: Option<Value>,
     #[serde(default)]
@@ -923,6 +930,20 @@ async fn inventory(
 
 pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
     spec.validate(op)?;
+    let restored = if let Some(source) = &spec.restore {
+        if store
+            .journal
+            .lock()
+            .await
+            .websites
+            .contains_key(&op.resource_id)
+        {
+            return Err(ApiError::Conflict);
+        }
+        Some(Box::pin(source.prepare(store, spec)).await?)
+    } else {
+        None
+    };
     let routing_http_port = crate::proxy::http_port(store, &spec.server_id, http_port()?).await?;
     let socket =
         std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
@@ -960,6 +981,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             return Err(ApiError::Conflict);
         }
         if let Some(record) = j.websites.get(&op.resource_id) {
+            if record.restore_pending && spec.command != "delete" {
+                return Err(ApiError::Conflict);
+            }
             if record.runtime != spec.runtime && spec.command != "configure" {
                 return Err(ApiError::Conflict);
             }
@@ -979,6 +1003,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             j.websites.insert(
                 op.resource_id.clone(),
                 WebsiteRecord {
+                    restore_pending: restored.is_some(),
                     deployment: None,
                     managed_database: spec.managed_database.as_ref().map(|b| b.reference()),
                     server_id: spec.server_id.clone(),
@@ -1434,7 +1459,48 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         if !ready {
             return Err(ApiError::Conflict);
         }
-        if wp(
+        if let Some((session, directory)) = &restored {
+            Box::pin(crate::backup::adapters::populate_wordpress(
+                store, op, spec, session, directory, &app,
+            ))
+            .await?;
+            wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec!["core".into(), "is-installed".into()],
+                None,
+            )
+            .await?;
+            let url = origin(&spec.hostnames[0], routing_http_port, false);
+            for option in ["home", "siteurl"] {
+                wp(
+                    &docker,
+                    store,
+                    op,
+                    spec,
+                    vec!["option".into(), "update".into(), option.into(), url.clone()],
+                    None,
+                )
+                .await?;
+                let observed = wp(
+                    &docker,
+                    store,
+                    op,
+                    spec,
+                    vec!["option".into(), "get".into(), option.into()],
+                    None,
+                )
+                .await?;
+                if observed.trim() != url {
+                    return Err(ApiError::Conflict);
+                }
+            }
+            exec(&docker, &app.docker_id, vec!["php".into(), "-r".into(),
+                format!("$c=stream_context_create(['http'=>['header'=>'Host: {}:{}','timeout'=>5,'follow_location'=>0,'ignore_errors'=>true]]);@file_get_contents('http://127.0.0.1/',false,$c);exit(preg_match('/^HTTP\\/\\S+ 200 /',$http_response_header[0]??'')?0:1);", spec.hostnames[0], routing_http_port)], vec![], None).await?;
+            step(store, op, "wordpress_restore_verified").await?;
+        } else if wp(
             &docker,
             store,
             op,
@@ -1464,7 +1530,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             )
             .await?;
         }
-        if spec.secrets.language != "en_US" {
+        if restored.is_none() && spec.secrets.language != "en_US" {
             wp(
                 &docker,
                 store,
@@ -1839,6 +1905,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             }
             site.wordpress = Some(wp);
         }
+        if restored.is_some() {
+            site.restore_pending = false;
+        }
         if spec.command == "stop" {
             site.desired = "stopped".into();
         }
@@ -2101,6 +2170,7 @@ mod validation_tests {
         assert!(old.websites.is_empty());
         let s = spec();
         let record = WebsiteRecord {
+            restore_pending: false,
             deployment: None,
             managed_database: None,
             server_id: s.server_id,

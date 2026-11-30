@@ -294,124 +294,139 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 				throw new ControlError('validation_error');
 			return duplicate;
 		}
-		const hosts = [
-			input.hostname,
-			...(input.developmentHostname ? [input.developmentHostname] : []),
-		];
-		for (const hostname of hosts) {
-			if (
-				(
-					await tx
-						.select()
-						.from(websiteDomains)
-						.where(eq(websiteDomains.hostname, hostname))
-				)[0]
-			)
-				throw new ControlError('conflict');
-		}
-		const id = crypto.randomUUID();
-		await tx.insert(dockerResources).values({
-			id,
-			serverId: host.id,
-			serverIdentity: identity,
-			projectId: id,
-			kind: 'website',
-			name: input.name,
-		});
-		await tx
-			.insert(hostingInfrastructure)
-			.values({
-				serverId: host.id,
-				encryptedSecrets: seal({ database_password: randomBytes(32).toString('hex') }),
-			})
-			.onConflictDoNothing();
-		const salts = Object.fromEntries(
-			[
-				'AUTH_KEY',
-				'SECURE_AUTH_KEY',
-				'LOGGED_IN_KEY',
-				'NONCE_KEY',
-				'AUTH_SALT',
-				'SECURE_AUTH_SALT',
-				'LOGGED_IN_SALT',
-				'NONCE_SALT',
-			].map((key) => [key, randomBytes(32).toString('hex')]),
-		);
-		const [row] = await tx
-			.insert(websites)
-			.values({
-				id,
-				name: input.name,
-				type: input.runtime.type,
-				title: input.title,
-				description: input.description,
-				primaryDomain: input.hostname,
-				serverId: host.id,
-				runtime: input.runtime,
-				createdBy: actor,
-				creationKey: input.idempotencyKey,
-				creationFingerprint: hash,
-				encryptedSecrets: seal({
-					database_password: randomBytes(32).toString('hex'),
-					admin_password: input.adminPassword ?? '',
-					admin_username: input.adminUsername ?? '',
-					admin_email: input.adminEmail ?? '',
-					language: input.language,
-					salts,
-				}),
-			})
-			.returning();
-		await tx.insert(websiteDomains).values(
-			hosts.map((hostname) => ({
-				hostname,
-				websiteId: id,
-				primary: hostname === input.hostname,
-			})),
-		);
-		const [infra] = await tx
-			.select()
-			.from(hostingInfrastructure)
-			.where(eq(hostingInfrastructure.serverId, host.id));
-		if (!infra) throw new ControlError('internal_error');
-		const operationId = crypto.randomUUID();
-		await tx.insert(operations).values({
-			id: operationId,
-			type: 'website_deploy',
-			resourceType: 'website',
-			resourceId: id,
-			serverId: host.id,
-			requestedBy: actor,
-			idempotencyKey: input.idempotencyKey,
-			fingerprint: fingerprint({ id, command: 'deploy' }),
-			payload: seal({
-				...websiteBody(row!, identity, hosts, infra, operationId, 'deploy'),
-				request: {
-					action: 'website_operation',
-					spec: {
-						...websiteBody(row!, identity, hosts, infra, operationId, 'deploy').request
-							.spec,
-						github_token: githubToken,
-						managed_database:
-							input.runtime.type === 'wordpress'
-								? await managedWebsiteDatabase(tx, row!, true)
-								: null,
-					},
-				},
-			}),
-		});
-		await tx.insert(auditEvents).values({
-			id: crypto.randomUUID(),
-			actor,
-			action: 'website.reserve',
-			resourceType: 'website',
-			resourceId: id,
-			result: 'Pending',
-			metadata: { serverId: host.id },
-		});
-		return row!;
+		return (await reserveWebsite(tx, input, actor, { identity, githubToken, hash })).row;
 	});
 	ensureWorker();
 	return publicWebsite(created);
+}
+
+export async function reserveWebsite(
+	tx: import('./backups').Transaction,
+	input: WebsiteCreate,
+	actor: string,
+	{
+		identity,
+		githubToken,
+		hash,
+		restore,
+	}: {
+		identity: string;
+		githubToken: string | null;
+		hash: string;
+		restore?: { siteId: string; source: Record<string, unknown> };
+	},
+) {
+	const hosts = [
+		input.hostname,
+		...(input.developmentHostname ? [input.developmentHostname] : []),
+	];
+	for (const hostname of hosts) {
+		if (
+			(await tx.select().from(websiteDomains).where(eq(websiteDomains.hostname, hostname)))[0]
+		)
+			throw new ControlError('conflict');
+	}
+	const id = restore?.siteId ?? crypto.randomUUID();
+	await tx.insert(dockerResources).values({
+		id,
+		serverId: input.serverId,
+		serverIdentity: identity,
+		projectId: id,
+		kind: 'website',
+		name: input.name,
+	});
+	await tx
+		.insert(hostingInfrastructure)
+		.values({
+			serverId: input.serverId,
+			encryptedSecrets: seal({ database_password: randomBytes(32).toString('hex') }),
+		})
+		.onConflictDoNothing();
+	const salts = Object.fromEntries(
+		[
+			'AUTH_KEY',
+			'SECURE_AUTH_KEY',
+			'LOGGED_IN_KEY',
+			'NONCE_KEY',
+			'AUTH_SALT',
+			'SECURE_AUTH_SALT',
+			'LOGGED_IN_SALT',
+			'NONCE_SALT',
+		].map((key) => [key, randomBytes(32).toString('hex')]),
+	);
+	const [row] = await tx
+		.insert(websites)
+		.values({
+			id,
+			name: input.name,
+			type: input.runtime.type,
+			title: input.title,
+			description: input.description,
+			primaryDomain: input.hostname,
+			serverId: input.serverId,
+			runtime: input.runtime,
+			createdBy: actor,
+			creationKey: input.idempotencyKey,
+			creationFingerprint: hash,
+			encryptedSecrets: seal({
+				database_password: randomBytes(32).toString('hex'),
+				admin_password: input.adminPassword ?? '',
+				admin_username: input.adminUsername ?? '',
+				admin_email: input.adminEmail ?? '',
+				language: input.language,
+				salts,
+			}),
+		})
+		.returning();
+	await tx.insert(websiteDomains).values(
+		hosts.map((hostname) => ({
+			hostname,
+			websiteId: id,
+			primary: hostname === input.hostname,
+		})),
+	);
+	const [infra] = await tx
+		.select()
+		.from(hostingInfrastructure)
+		.where(eq(hostingInfrastructure.serverId, input.serverId));
+	if (!infra) throw new ControlError('internal_error');
+	const operationId = crypto.randomUUID();
+	await tx.insert(operations).values({
+		id: operationId,
+		type: 'website_deploy',
+		resourceType: 'website',
+		resourceId: id,
+		serverId: input.serverId,
+		requestedBy: actor,
+		idempotencyKey: input.idempotencyKey,
+		fingerprint: restore ? hash : fingerprint({ id, command: 'deploy' }),
+		payload: seal({
+			...websiteBody(row!, identity, hosts, infra, operationId, 'deploy'),
+			request: {
+				action: 'website_operation',
+				spec: {
+					...websiteBody(row!, identity, hosts, infra, operationId, 'deploy').request
+						.spec,
+					github_token: githubToken,
+					restore: restore?.source,
+					managed_database:
+						input.runtime.type === 'wordpress'
+							? await managedWebsiteDatabase(tx, row!, true)
+							: null,
+				},
+			},
+		}),
+	});
+	await tx.insert(auditEvents).values({
+		id: crypto.randomUUID(),
+		actor,
+		action: restore ? 'website.restore' : 'website.reserve',
+		resourceType: 'website',
+		resourceId: id,
+		result: 'Pending',
+		metadata: { serverId: input.serverId },
+	});
+	return { row: row!, operationId };
 }
 
 export function websiteBody(

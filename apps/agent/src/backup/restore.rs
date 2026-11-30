@@ -1,6 +1,88 @@
 use super::{BackupError, Result, models::Manifest, repository::Session};
+use crate::{
+    error::ApiError,
+    hosting::WebsiteSpec,
+    operations::{Operation, Store},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebsiteRestoreSource {
+    repository: super::models::Repository,
+    limits: super::models::Limits,
+    snapshot_id: String,
+    resource_id: String,
+    policy_id: String,
+}
+
+impl WebsiteRestoreSource {
+    pub(crate) fn validate(
+        &self,
+        op: &Operation,
+        spec: &WebsiteSpec,
+    ) -> std::result::Result<(), ApiError> {
+        super::repository::full_snapshot(&self.snapshot_id)?;
+        for id in [&self.repository.id, &self.resource_id, &self.policy_id] {
+            super::repository::identifier(id)?;
+        }
+        if self.resource_id == op.resource_id
+            || spec.command != "deploy"
+            || spec.runtime.r#type != "wordpress"
+            || spec.managed_database.is_none()
+            || spec.hostnames.len() != 1
+            || spec.hostnames[0] != format!("restore-{}.localhost", op.resource_id)
+        {
+            return Err(ApiError::Validation);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn prepare(
+        &self,
+        store: &Store,
+        spec: &WebsiteSpec,
+    ) -> std::result::Result<(Session, PathBuf), ApiError> {
+        let session = Session::open(
+            &super::coordinator::root(),
+            &store.identity,
+            self.repository.clone(),
+            self.limits.clone(),
+            false,
+        )?;
+        let (directory, manifest, bytes) = read_snapshot(
+            &session,
+            &store.identity,
+            &self.snapshot_id,
+            &self.resource_id,
+            &self.policy_id,
+            "website",
+        )
+        .await?;
+        if bytes > session.limits.temporary_bytes / 3 {
+            return Err(BackupError::Limit.into());
+        }
+        let binding = spec.managed_database.as_ref().ok_or(ApiError::Validation)?;
+        let version = &binding.instance.configuration.version;
+        if manifest.metadata["website"]["runtime"]
+            != serde_json::to_value(&spec.runtime).map_err(|_| ApiError::Internal)?
+            || !manifest.engine_version.as_deref().is_some_and(|source| {
+                source == version || source.starts_with(&format!("{version}."))
+            })
+            || manifest.metadata["events"] != false
+            || manifest.metadata["routines"] != false
+        {
+            return Err(BackupError::Integrity.into());
+        }
+        let archive = directory.join("files.tar");
+        tokio::task::spawn_blocking(move || super::adapters::verify_file_archive(&archive, true))
+            .await
+            .map_err(|_| BackupError::Storage)??;
+        Ok((session, directory))
+    }
+}
 
 pub async fn verify_files(
     session: &Session,

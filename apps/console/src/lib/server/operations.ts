@@ -486,6 +486,16 @@ export async function tick() {
 							.delete(websiteDomains)
 							.where(eq(websiteDomains.websiteId, row.resourceId));
 					const observation = websiteObservationSchema.safeParse(receipt.result);
+					if (row.type === 'website_deploy') {
+						await (await import('./backups')).recordWebsiteRestore(
+							tx,
+							row.id,
+							receipt.status,
+							receipt.status === 'Succeeded' &&
+								observation.success &&
+								observation.data.steps.includes('wordpress_restore_verified'),
+						);
+					}
 					if (observation.success) {
 						for (const [role, kind, dockerId] of [
 							['runtime', 'container', observation.data.container_id],
@@ -818,7 +828,7 @@ export async function cancelOperation(id: string, actor: string) {
 				.set({ desired: false, updatedAt: new Date() })
 				.where(eq(securityInstallations.serverId, row.serverId));
 		}
-		if (row.resourceType === 'backup_repository')
+		if (row.resourceType === 'backup_repository' || row.type === 'website_deploy')
 			await (await import('./backups')).cancelBackupReservation(tx, id);
 		if (row.resourceType === 'database_instance') {
 			if (row.type === 'database_instance_deploy') {

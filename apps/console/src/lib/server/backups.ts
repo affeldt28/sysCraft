@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
 	backupRepositoryCommandSchema,
 	backupRepositoryCreateSchema,
@@ -7,6 +7,7 @@ import {
 	backupResultSchema,
 	databaseIdentifierSchema,
 	databasePermissionPreset,
+	websiteRuntimeSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -400,6 +401,62 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			resource_id: snapshot.resourceId,
 			policy_id: snapshot.policyId,
 		};
+		if (input.mode === 'new' && snapshot.resourceType === 'website') {
+			if (input.targetInstanceId) throw new ControlError('validation_error');
+			const runtime = websiteRuntimeSchema.safeParse(snapshot.metadata.wordpress_runtime);
+			if (!runtime.success || runtime.data.type !== 'wordpress')
+				throw new ControlError('validation_error');
+			const { repository: repo } = await repository(snapshot.repositoryId, tx);
+			const [host] = await tx.select().from(servers).where(eq(servers.id, repo.serverId));
+			const identity = host && enrollments(process.env)[host.endpointRef]?.identity;
+			if (!host || !identity) throw new ControlError('agent_unavailable');
+			await assertRepositoryIdle(tx, repo.id);
+			const siteId = crypto.randomUUID();
+			const { reserveWebsite } = await import('./websites');
+			const { operationId } = await reserveWebsite(
+				tx,
+				{
+					idempotencyKey: input.idempotencyKey,
+					name: input.targetName,
+					title: input.targetName,
+					description: '',
+					serverId: host.id,
+					hostname: `restore-${siteId}.localhost`,
+					runtime: runtime.data,
+					adminUsername: `restore_${siteId.replaceAll('-', '')}`,
+					adminEmail: `restore-${siteId}@example.invalid`,
+					adminPassword: randomBytes(32).toString('hex'),
+					language: 'en_US',
+				},
+				actor,
+				{
+					identity,
+					githubToken: null,
+					hash,
+					restore: {
+						siteId,
+						source: {
+							...source,
+							repository: await repositorySpec(repo.id, tx),
+							limits,
+						},
+					},
+				},
+			);
+			await tx.insert(backupRestores).values({
+				id: crypto.randomUUID(),
+				snapshotId: snapshot.id,
+				operationId,
+				targetResourceId: siteId,
+				mode: input.mode,
+			});
+			const [operation] = await tx
+				.select()
+				.from(operations)
+				.where(eq(operations.id, operationId));
+			if (!operation) throw new ControlError('internal_error');
+			return operation;
+		}
 		const test = input.mode === 'test';
 		if (test && snapshot.resourceType !== 'volume') throw new ControlError('validation_error');
 		const volume = input.mode === 'new' && snapshot.resourceType === 'volume';
@@ -606,6 +663,8 @@ export async function backupOverview() {
 				.limit(100)
 		).map(({ metadata, ...row }) => ({
 			...row,
+			websiteRestoreAvailable:
+				row.resourceType === 'website' && Boolean(metadata.wordpress_runtime),
 			engine:
 				metadata.engine === 'mariadb' || metadata.engine === 'postgres'
 					? metadata.engine
@@ -1309,6 +1368,33 @@ export async function scheduleBackups(now = new Date()) {
 			);
 		}
 	});
+}
+
+export async function recordWebsiteRestore(
+	tx: Transaction,
+	id: string,
+	status: string,
+	verified: boolean,
+) {
+	const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(status);
+	const [restore] = await tx
+		.update(backupRestores)
+		.set({
+			status,
+			startedAt: sql`coalesce(${backupRestores.startedAt}, now())`,
+			...(terminal ? { completedAt: new Date() } : {}),
+			...(verified ? { verification: { level: 'restore_tested' } } : {}),
+		})
+		.where(eq(backupRestores.operationId, id))
+		.returning();
+	if (!restore) return;
+	if (status === 'Succeeded' && !verified) throw new ControlError('agent_unavailable');
+	if (verified) {
+		await tx
+			.update(backupSnapshots)
+			.set({ verification: 'restore_tested', verifiedAt: new Date() })
+			.where(eq(backupSnapshots.id, restore.snapshotId));
+	}
 }
 
 export async function cancelBackupReservation(tx: Transaction, id: string) {

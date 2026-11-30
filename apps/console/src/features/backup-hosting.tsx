@@ -743,6 +743,31 @@ export function BackupHosting({
 						Restores the snapshot into temporary agent storage and checks its files
 						against the backup manifest.
 					</p>
+					{detailed.websiteRestoreAvailable && (
+						<FieldsForm
+							title="Restore as a new WordPress site"
+							description="Creates a separate site on this server with a development hostname and new database credentials."
+							fields={[{ name: 'name', label: 'New website name', required: true }]}
+							initial={{ name: '' }}
+							submit="Queue WordPress restore"
+							successMessage="WordPress restore queued."
+							onSave={async ({ name }) => {
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'new',
+											targetName: name ?? '',
+											acknowledgeDataLoss: false,
+											acknowledgeDowntime: false,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
 							title="Test volume restore"

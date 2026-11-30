@@ -217,7 +217,9 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
                 spec: Box::new(spec.clone()),
             },
         };
-        hosting::execute(&store, &op, &spec).await.unwrap();
+        Box::pin(hosting::execute(&store, &op, &spec))
+            .await
+            .unwrap();
         assert_eq!(
             hosting::observe(&store, &site_id).await.unwrap()["status"],
             "running"
@@ -235,7 +237,9 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
     for (op, spec) in &sites {
         let mut restarted = spec.clone();
         restarted.command = "restart".into();
-        hosting::execute(&store, op, &restarted).await.unwrap();
+        Box::pin(hosting::execute(&store, op, &restarted))
+            .await
+            .unwrap();
     }
 
     // Rotate one site's account and runtime together, then verify real HTTP readiness.
@@ -267,7 +271,9 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
     }
     let (op, mut deleted) = sites.remove(0);
     deleted.command = "delete".into();
-    hosting::execute(&store, &op, &deleted).await.unwrap();
+    Box::pin(hosting::execute(&store, &op, &deleted))
+        .await
+        .unwrap();
     let (remaining, _) = &sites[0];
     assert_eq!(
         hosting::observe(&store, &remaining.resource_id)
@@ -279,7 +285,11 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
         store.journal.lock().await.databases[&instance_id]
             .databases
             .len(),
-        2
+        if std::env::var_os("SYSCRAFT_RESTIC_BIN").is_some() {
+            3
+        } else {
+            2
+        }
     );
     instance.command = "stop".into();
     execute(&store, &instance_op, &instance).await.unwrap();
@@ -329,6 +339,43 @@ async fn verify_wordpress_snapshot(
     )
     .await;
     assert_eq!(verified.result.unwrap()["verification"], "files_verified");
+    eprintln!("Verified the WordPress archive with live Restic");
+    let target_id = uuid::Uuid::new_v4().to_string();
+    let mut target = serde_json::to_value(spec).unwrap();
+    target["command"] = json!("deploy");
+    target["hostnames"] = json!([format!("restore-{target_id}.localhost")]);
+    target["secrets"]["database_password"] = json!(Password::generate().unwrap().expose());
+    target["managed_database"]["database_id"] =
+        json!(syscraft_agent::hosting::component(&target_id, "database"));
+    target["managed_database"]["user_id"] = json!(syscraft_agent::hosting::component(
+        &target_id,
+        "database-user"
+    ));
+    target["restore"] = json!({
+        "repository": config,
+        "limits": {"timeout_seconds":120,"temporary_bytes":536870912,"download_kib":0,"upload_kib":0},
+        "snapshot_id": captured["snapshot"]["id"],"resource_id":site.resource_id,"policy_id":policy,
+    });
+    let target: syscraft_agent::hosting::WebsiteSpec = serde_json::from_value(target).unwrap();
+    let op = Operation {
+        id: uuid::Uuid::new_v4().to_string(),
+        resource_id: target_id.clone(),
+        project_id: target_id.clone(),
+        server_identity: store.identity.clone(),
+        docker_id: None,
+        request: Action::WebsiteOperation {
+            spec: Box::new(target.clone()),
+        },
+    };
+    Box::pin(syscraft_agent::hosting::execute(store, &op, &target))
+        .await
+        .unwrap();
+    assert_eq!(
+        syscraft_agent::hosting::observe(store, &target_id)
+            .await
+            .unwrap()["status"],
+        "running"
+    );
     assert_eq!(
         syscraft_agent::hosting::observe(store, &site.resource_id)
             .await

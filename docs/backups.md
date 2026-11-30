@@ -61,8 +61,8 @@ and never used to run the dump. The agent authenticates with the new account
 and reads the restored tables before the console marks the database ready.
 
 MariaDB dumps that include routines or events are rejected. The logical
-restore supports matching engine versions. Existing database overwrite,
-WordPress restoration, and overwrite of existing Docker volumes remain open.
+restore supports matching engine versions. Existing database and volume
+overwrite remain open.
 Interrupted backup recovery checks recorded temporary resources. After the
 logical import checkpoint, recovery can remove the unused staging database and
 its scoped account after verifying ownership, credentials, and active
@@ -145,6 +145,17 @@ rejected. After an interruption, the agent can discard an unattached staging
 volume when its journal and Docker labels identify it as the restore target
 and Docker manages its storage. Bind-backed staging data requires operator
 inspection.
+
+### Restore WordPress as a new site
+
+Select a WordPress snapshot with recorded runtime settings and choose
+**Restore as a new WordPress site**. SysCraft creates a separate files volume,
+database, and scoped database credentials on the repository's server. It
+generates a fresh WordPress configuration, restores the archived files and
+database, and updates the site URLs with WP-CLI. Only after file readback,
+database, and local HTTP checks pass does it install the development hostname
+route and verify HTTP through Traefik. Existing WordPress user accounts are
+retained. Restoring over an existing WordPress site remains open.
 
 Choose **Test volume restore** on a volume snapshot to run the same archive
 validation and readback comparison inside a disposable Docker container.
