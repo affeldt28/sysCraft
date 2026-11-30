@@ -4,6 +4,24 @@ use crate::{
 };
 use sqlx::Row;
 impl Client {
+    pub async fn verify_disabled_events(
+        &mut self,
+        database: &Identifier,
+        expected: bool,
+    ) -> Result<bool, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let (total, enabled): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(CASE WHEN STATUS <> 'DISABLED' THEN 1 END) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?",
+        )
+        .bind(database.as_str())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        Ok(expected == (total > 0) && enabled == 0)
+    }
+
     pub async fn backup_capabilities(
         &mut self,
         name: &Identifier,
@@ -46,19 +64,17 @@ impl Client {
         match self.engine() {
             Engine::Mariadb => {
                 self.execute_validated(&format!(
-                    "GRANT SELECT, SHOW VIEW, TRIGGER{} ON {}.* TO '{}'@'%'",
+                    "GRANT SELECT, SHOW VIEW, TRIGGER{}{} ON {}.* TO '{}'@'%'",
                     if events { ", EVENT" } else { "" },
+                    if routines {
+                        ", SHOW CREATE ROUTINE"
+                    } else {
+                        ""
+                    },
                     database.maria_grant_scope(),
                     reader.as_str()
                 ))
                 .await?;
-                if routines {
-                    self.execute_validated(&format!(
-                        "GRANT SELECT ON mysql.proc TO '{}'@'%'",
-                        reader.as_str()
-                    ))
-                    .await?;
-                }
                 Ok(())
             }
             Engine::Postgres => {

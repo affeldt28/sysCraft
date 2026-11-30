@@ -60,9 +60,13 @@ System and provisioning credentials are limited to creating the target
 and never used to run the dump. The agent authenticates with the new account
 and reads the restored tables before the console marks the database ready.
 
-MariaDB dumps that include routines or events are rejected. The logical
-restore supports matching engine versions. Existing database overwrite remains
-open.
+MariaDB routine capture uses database-scoped definition access. During
+restore, supported dump headers bind archived definers to the new scoped
+account. The agent checks that a dump containing routines restored them.
+It restores scheduled events in the disabled state and checks their status
+in the target catalog. Review the event definitions before enabling schedules
+in the recovered database. Existing database overwrite remains open.
+Logical restore requires matching engine versions.
 Interrupted backup recovery checks recorded temporary resources. After the
 logical import checkpoint, recovery can remove the unused staging database and
 its scoped account after verifying ownership, credentials, and active

@@ -73,8 +73,7 @@ impl WebsiteRestoreSource {
             || !manifest.engine_version.as_deref().is_some_and(|source| {
                 source == version || source.starts_with(&format!("{version}."))
             })
-            || manifest.metadata["events"] != false
-            || manifest.metadata["routines"] != false
+            || manifest.metadata["events"].as_bool().is_none()
         {
             return Err(BackupError::Integrity.into());
         }

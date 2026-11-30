@@ -58,6 +58,9 @@ pub enum MariaPrivilege {
     Trigger,
     ShowView,
     CreateView,
+    CreateRoutine,
+    AlterRoutine,
+    Event,
     CreateTemporaryTables,
     LockTables,
 }
@@ -137,6 +140,9 @@ impl Permissions {
                             Trigger,
                             ShowView,
                             CreateView,
+                            CreateRoutine,
+                            AlterRoutine,
+                            Event,
                             CreateTemporaryTables,
                             LockTables,
                         ]
@@ -223,6 +229,9 @@ impl MariaPrivilege {
             Self::Trigger => "TRIGGER",
             Self::ShowView => "SHOW VIEW",
             Self::CreateView => "CREATE VIEW",
+            Self::CreateRoutine => "CREATE ROUTINE",
+            Self::AlterRoutine => "ALTER ROUTINE",
+            Self::Event => "EVENT",
             Self::CreateTemporaryTables => "CREATE TEMPORARY TABLES",
             Self::LockTables => "LOCK TABLES",
         }
@@ -238,7 +247,7 @@ impl Permissions {
                     .all(|(i, v)| !values[..i].contains(v))
         }
         let valid = match self {
-            Self::Mariadb { privileges } => unique(privileges, 14),
+            Self::Mariadb { privileges } => unique(privileges, 17),
             Self::Postgres {
                 database_privileges,
                 schema_privileges,

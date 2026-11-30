@@ -496,7 +496,7 @@ async fn verify_logical_restore(
     let role_host = maria.then_some("%");
     let policy = if maria {
         Some(
-            json!({"engine":"mariadb","privileges":["SELECT","CREATE","INSERT","SHOW_VIEW","TRIGGER"]}),
+            json!({"engine":"mariadb","privileges":["SELECT","CREATE","INSERT","SHOW_VIEW","TRIGGER","CREATE_ROUTINE","EVENT"]}),
         )
     } else {
         None
@@ -516,7 +516,11 @@ async fn verify_logical_restore(
         "syscraft-{}-database-instance",
         instance_id.replace('-', "")
     );
-    let sql = "CREATE TABLE proof (id integer primary key); INSERT INTO proof VALUES (42),(73);";
+    let sql = if maria {
+        "CREATE TABLE proof (id integer primary key); INSERT INTO proof VALUES (42),(73); CREATE PROCEDURE count_proof() SELECT count(*) FROM proof; CREATE EVENT later_proof ON SCHEDULE AT CURRENT_TIMESTAMP + INTERVAL 2 HOUR ON COMPLETION PRESERVE ENABLE DO INSERT INTO proof VALUES (99);"
+    } else {
+        "CREATE TABLE proof (id integer primary key); INSERT INTO proof VALUES (42),(73);"
+    };
     let (argv, env) = if maria {
         (
             vec![
@@ -577,6 +581,34 @@ async fn verify_logical_restore(
     let restored = receipt.result.unwrap();
     assert_eq!(restored["restored_resource_id"], target_id);
     assert_eq!(restored["verified_tables"], 1);
+    if maria {
+        let output =
+            std::env::temp_dir().join(format!("syscraft-routine-{}", uuid::Uuid::new_v4()));
+        command_to_file(
+            docker,
+            container,
+            vec![
+                "mariadb".into(),
+                format!("--host={hostname}"),
+                format!("--user=restore_{}", account_id.replace('-', "")),
+                "--database=backup_fixture_restored".into(),
+                "--batch".into(),
+                "--skip-column-names".into(),
+                "--execute=CALL count_proof(); SELECT STATUS, DEFINER FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE() AND EVENT_NAME='later_proof'".into(),
+            ],
+            vec![format!("MYSQL_PWD={}", target_password.expose())],
+            Some(&output),
+            None,
+            65536,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&output).unwrap().trim(),
+            format!("2\nDISABLED\trestore_{}@%", account_id.replace('-', ""))
+        );
+        std::fs::remove_file(output).unwrap();
+    }
     let inspection = docker.inspect_container(container, None).await.unwrap();
     let networks = inspection.network_settings.unwrap().networks.unwrap();
     let address = networks

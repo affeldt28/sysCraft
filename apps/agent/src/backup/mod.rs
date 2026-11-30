@@ -2,6 +2,7 @@
 pub mod adapters;
 pub mod coordinator;
 pub mod docker_stream;
+mod maria_dump;
 pub mod models;
 pub mod process;
 pub mod repository;

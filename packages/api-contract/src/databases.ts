@@ -59,6 +59,9 @@ const mariaPrivileges = z.enum([
 	'TRIGGER',
 	'SHOW_VIEW',
 	'CREATE_VIEW',
+	'CREATE_ROUTINE',
+	'ALTER_ROUTINE',
+	'EVENT',
 	'CREATE_TEMPORARY_TABLES',
 	'LOCK_TABLES',
 ]);
@@ -68,7 +71,7 @@ const unique = <T extends z.ZodType>(type: T, max: number) =>
 		.max(max)
 		.refine((items) => new Set(items).size === items.length, 'Duplicate privileges');
 export const databasePermissionsSchema = z.discriminatedUnion('engine', [
-	z.object({ engine: z.literal('mariadb'), privileges: unique(mariaPrivileges, 14) }).strict(),
+	z.object({ engine: z.literal('mariadb'), privileges: unique(mariaPrivileges, 17) }).strict(),
 	z
 		.object({
 			engine: z.literal('postgres'),

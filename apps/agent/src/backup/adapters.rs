@@ -1000,11 +1000,15 @@ pub(super) async fn restore_database(
             let version = &target_spec.instance.configuration.version;
             source.starts_with(&format!("{version}.")) || source == version
         })
-        || (engine == Engine::Mariadb
-            && (manifest.metadata["events"] != false || manifest.metadata["routines"] != false))
+        || (engine == Engine::Mariadb && manifest.metadata["events"].as_bool().is_none())
     {
         return Err(BackupError::Integrity.into());
     }
+    let import_file = if engine == Engine::Mariadb {
+        scoped_maria_dump(session, directory).await?
+    } else {
+        directory.join("database.dump")
+    };
     let docker = crate::docker::connect()?;
     let (_, endpoint, actual) = target(&docker, store, &target_spec.instance_id, engine).await?;
     let endpoint = endpoint.ok_or(ApiError::Conflict)?;
@@ -1084,7 +1088,7 @@ pub(super) async fn restore_database(
         .await?;
         let hostname = crate::hosting::label_name(&target_spec.instance_id, "database-instance");
         let outcome = async {
-            let (argv, environment, filename) = if maria {
+            let (argv, environment) = if maria {
                 let config = format!(
                     "[client]\nuser={account}\npassword={}\nhost={hostname}\nprotocol=tcp\n",
                     target_spec.password.0
@@ -1101,7 +1105,6 @@ pub(super) async fn restore_database(
                         format!("--database={}", target_spec.name),
                     ],
                     vec![],
-                    "database.sql",
                 )
             } else {
                 (
@@ -1118,7 +1121,6 @@ pub(super) async fn restore_database(
                         format!("PGPASSWORD={}", target_spec.password.0),
                         "PGCONNECT_TIMEOUT=10".into(),
                     ],
-                    "database.dump",
                 )
             };
             super::coordinator::stage(store, op, "importing_logical_backup", 60).await?;
@@ -1130,7 +1132,7 @@ pub(super) async fn restore_database(
                     argv,
                     environment,
                     None,
-                    Some(&directory.join(filename)),
+                    Some(&import_file),
                     session.limits.temporary_bytes,
                 ),
             )
@@ -1149,6 +1151,24 @@ pub(super) async fn restore_database(
             &name,
         )
         .await?;
+        if maria {
+            let mut restored = Client::connect_database(
+                engine,
+                &endpoint,
+                &service_user(&target_spec.instance_id, false),
+                &Password::new(target_spec.instance.admin_password.clone())?,
+                &name,
+            )
+            .await?;
+            if (manifest.metadata["routines"] == true
+                && !restored.backup_capabilities(&name).await?.0)
+                || !restored
+                    .verify_disabled_events(&name, manifest.metadata["events"] == true)
+                    .await?
+            {
+                return Err(BackupError::Integrity.into());
+            }
+        }
         Ok::<_, ApiError>(json!({
             "verification":"restore_tested",
             "restored_resource_id":target_spec.database_id,
@@ -1743,6 +1763,38 @@ async fn verify_volume_archive(
 
 type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
 
+async fn scoped_maria_dump(
+    session: &Session,
+    directory: &Path,
+) -> super::Result<std::path::PathBuf> {
+    let source = directory.join("database.sql");
+    let target = session.workspace.join("database-scoped.sql");
+    let output = target.clone();
+    let limit = session.limits.temporary_bytes;
+    tokio::task::spawn_blocking(move || {
+        use std::{
+            io::{BufReader, BufWriter, Write},
+            os::unix::fs::OpenOptionsExt,
+        };
+        let input = std::fs::File::open(source).map_err(|_| BackupError::Storage)?;
+        if input.metadata().map_err(|_| BackupError::Storage)?.len() > limit / 2 {
+            return Err(BackupError::Limit);
+        }
+        let file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(output)
+            .map_err(|_| BackupError::Storage)?;
+        let mut writer = BufWriter::new(file);
+        super::maria_dump::scope_definers(BufReader::new(input), &mut writer)?;
+        writer.flush().map_err(|_| BackupError::Storage)
+    })
+    .await
+    .map_err(|_| BackupError::Storage)??;
+    Ok(target)
+}
+
 pub(crate) async fn populate_wordpress(
     store: &Store,
     op: &Operation,
@@ -1751,7 +1803,14 @@ pub(crate) async fn populate_wordpress(
     directory: &Path,
     app: &Owned,
 ) -> std::result::Result<(), ApiError> {
+    let import_file = scoped_maria_dump(session, directory).await?;
     let binding = spec.managed_database.as_ref().ok_or(ApiError::Validation)?;
+    let manifest: Manifest = serde_json::from_slice(
+        &tokio::fs::read(directory.join("manifest.json"))
+            .await
+            .map_err(|_| BackupError::Storage)?,
+    )
+    .map_err(|_| BackupError::Integrity)?;
     let docker = crate::docker::connect()?;
     let (_, endpoint, actual) =
         target(&docker, store, &binding.instance_id, Engine::Mariadb).await?;
@@ -1789,7 +1848,7 @@ pub(crate) async fn populate_wordpress(
                 ],
                 vec![],
                 None,
-                Some(&directory.join("database.sql")),
+                Some(&import_file),
                 session.limits.temporary_bytes,
             ),
         )
@@ -1800,6 +1859,24 @@ pub(crate) async fn populate_wordpress(
     .await;
     container.finish().await?;
     imported?;
+    let name = Identifier::new(Engine::Mariadb, &database)?;
+    let mut catalog = Client::connect_database(
+        Engine::Mariadb,
+        &endpoint,
+        &service_user(&binding.instance_id, false),
+        &Password::new(binding.instance.admin_password.clone())?,
+        &name,
+    )
+    .await?;
+    if !catalog
+        .verify_disabled_events(&name, manifest.metadata["events"] == true)
+        .await?
+    {
+        return Err(BackupError::Integrity.into());
+    }
+    tokio::fs::remove_file(&import_file)
+        .await
+        .map_err(|_| BackupError::Storage)?;
     let tables = Client::verify_restored_database(
         Engine::Mariadb,
         &endpoint,
