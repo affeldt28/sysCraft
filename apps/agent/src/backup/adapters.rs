@@ -818,6 +818,36 @@ async fn meta_engine(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wordpress_file_verification_requires_regular_core_and_configuration_files() {
+        let root = std::env::temp_dir().join(format!("syscraft-archive-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("files.tar");
+        for files in [
+            &["wp-config.php", "wp-admin/index.php"][..],
+            &[
+                "wp-config.php",
+                "wp-admin/index.php",
+                "wp-includes/version.php",
+            ][..],
+        ] {
+            let mut archive = tar::Builder::new(std::fs::File::create(&path).unwrap());
+            for name in files {
+                let mut header = tar::Header::new_gnu();
+                header.set_mode(0o640);
+                header.set_uid(33);
+                header.set_gid(33);
+                header.set_size(1);
+                header.set_cksum();
+                archive.append_data(&mut header, name, &[0_u8][..]).unwrap();
+            }
+            archive.finish().unwrap();
+            assert!(verify_file_archive(&path, false).is_ok());
+            assert_eq!(verify_file_archive(&path, true).is_ok(), files.len() == 3);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn archive_fixture(path: &Path, link: Option<&str>, mode: u32) {
         let mut archive = tar::Builder::new(std::fs::File::create(path).unwrap());
         let mut h = tar::Header::new_gnu();
@@ -1266,6 +1296,26 @@ async fn verify_volume_archive(
 }
 
 type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
+
+pub(super) fn verify_file_archive(path: &Path, wordpress: bool) -> super::Result<()> {
+    let entries = volume_signature(path, false)?;
+    if wordpress
+        && [
+            "wp-config.php",
+            "wp-includes/version.php",
+            "wp-admin/index.php",
+        ]
+        .iter()
+        .any(|name| {
+            entries
+                .get(Path::new(name))
+                .is_none_or(|entry| !tar::EntryType::new(entry.0).is_file())
+        })
+    {
+        return Err(BackupError::Integrity);
+    }
+    Ok(())
+}
 
 fn volume_signature(
     path: &Path,

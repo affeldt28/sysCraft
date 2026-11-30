@@ -22,6 +22,10 @@ Every SysCraft snapshot carries repository, resource, policy and run tags. Reten
 
 Verification levels are `not_verified`, `metadata_verified`, `repository_checked`, `restore_tested` and `verification_failed`. A repository check is distinct from an application test restore. No PITR, recovery-chain protection or application-consistent physical database backup is implied by a filesystem snapshot.
 
+File verification validates the restored tar archive for Docker volumes and
+WordPress sites. For WordPress, it also checks that the archive contains the
+configuration and core entry files as regular files.
+
 ## Isolated verification
 
 The Rust `backup_repository` integration test initializes a fresh encrypted local repository, captures files, checks integrity, restores and verifies their contents, rejects foreign policy selection and incorrect credentials, and checks workspace cleanup. It requires `SYSCRAFT_RESTIC_BIN` and runs with `cargo test -p syscraft-agent --test backup_repository -- --ignored`. Never point tests at existing repositories.

@@ -10,8 +10,17 @@ pub async fn verify_files(
     policy: &str,
     resource_type: &str,
 ) -> Result<Value> {
-    let (_, _, bytes) =
+    let (directory, _, bytes) =
         read_snapshot(session, identity, snapshot, resource, policy, resource_type).await?;
+    if matches!(resource_type, "website" | "volume") {
+        let archive = directory.join("files.tar");
+        let wordpress = resource_type == "website";
+        tokio::task::spawn_blocking(move || {
+            super::adapters::verify_file_archive(&archive, wordpress)
+        })
+        .await
+        .map_err(|_| BackupError::Storage)??;
+    }
     Ok(json!({"verification":"files_verified","bytes":bytes}))
 }
 
