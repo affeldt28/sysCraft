@@ -157,6 +157,10 @@ database, and local HTTP checks pass does it install the development hostname
 route and verify HTTP through Traefik. Existing WordPress user accounts are
 retained. Restoring over an existing WordPress site remains open.
 
+After an interrupted WordPress restore, recovery removes the recorded temporary
+workspace and the verified import helper. If provisioning reached the staging
+site, its files and database are preserved for inspection.
+
 Choose **Test volume restore** on a volume snapshot to run the same archive
 validation and readback comparison inside a disposable Docker container.
 The container has no network or mounted volumes. The test removes it before

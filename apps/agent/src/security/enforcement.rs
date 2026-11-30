@@ -496,7 +496,7 @@ pub async fn configure(
         .await
         .websites
         .iter()
-        .filter(|(_, site)| site.server_id == *server && !site.deleted)
+        .filter(|(_, site)| site.server_id == *server && !site.deleted && !site.restore_pending)
         .map(|(id, site)| (id.clone(), site.hostnames.clone()))
         .collect::<Vec<_>>();
     if sites.len() > 1000 {
@@ -614,7 +614,7 @@ pub async fn configure(
             .await
             .websites
             .iter()
-            .filter(|(_, s)| s.server_id == *server && !s.deleted)
+            .filter(|(_, s)| s.server_id == *server && !s.deleted && !s.restore_pending)
             .map(|(id, s)| (id.clone(), s.hostnames.clone()))
             .collect::<Vec<_>>();
         for (id, hosts) in sites {

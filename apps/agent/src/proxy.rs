@@ -922,6 +922,7 @@ async fn migrate(
         .filter(|(_, site)| {
             site.server_id == *server
                 && !site.deleted
+                && !site.restore_pending
                 && (site.runtime.r#type == "wordpress" || site.deployment.is_some())
         })
         .map(|(id, _)| id.clone())

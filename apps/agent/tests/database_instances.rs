@@ -367,6 +367,59 @@ async fn verify_wordpress_snapshot(
             spec: Box::new(target.clone()),
         },
     };
+    let mut interrupted = op.clone();
+    interrupted.id = uuid::Uuid::new_v4().to_string();
+    let body = serde_json::to_vec(&interrupted).unwrap();
+    let workspace_name = uuid::Uuid::new_v4().to_string();
+    let workspace = syscraft_agent::backup::coordinator::root()
+        .join("workspaces")
+        .join(&workspace_name);
+    std::fs::create_dir(&workspace).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700)).unwrap();
+    {
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(interrupted.id.clone())
+            .or_default()
+            .workspace = Some(workspace_name);
+        journal.operations.insert(
+            interrupted.id.clone(),
+            syscraft_agent::operations::Receipt {
+                operation_kind: Some("website_deploy".into()),
+                id: interrupted.id.clone(),
+                resource_id: target_id.clone(),
+                status: "Interrupted".into(),
+                progress: 10,
+                code: None,
+                docker_id: None,
+                digest: None,
+                manual_intervention: true,
+                fingerprint: syscraft_agent::operations::fingerprint(&body),
+                result: None,
+            },
+        );
+        store.save(&journal).await.unwrap();
+    }
+    let recovered = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let receipt = Box::pin(syscraft_agent::mutations::submit(store.clone(), &body))
+                .await
+                .unwrap();
+            if receipt.status != "Running" {
+                break receipt;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        recovered.code.as_deref(),
+        Some("backup_interrupted_cleaned")
+    );
+    assert!(!workspace.exists());
     Box::pin(syscraft_agent::hosting::execute(store, &op, &target))
         .await
         .unwrap();

@@ -43,6 +43,7 @@ impl WebsiteRestoreSource {
     pub(crate) async fn prepare(
         &self,
         store: &Store,
+        op: &Operation,
         spec: &WebsiteSpec,
     ) -> std::result::Result<(Session, PathBuf), ApiError> {
         let session = Session::open(
@@ -52,6 +53,7 @@ impl WebsiteRestoreSource {
             self.limits.clone(),
             false,
         )?;
+        super::coordinator::record_workspace(store, op, &session).await?;
         let (directory, manifest, bytes) = read_snapshot(
             &session,
             &store.identity,

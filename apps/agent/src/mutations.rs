@@ -873,6 +873,12 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         {
             previous.manual_intervention = false;
         }
+        let unfinished_website_restore = matches!(&op.request, Action::WebsiteOperation { spec } if spec.restore.is_some())
+            && (journal.backup_recovery.contains_key(&op.id)
+                || journal
+                    .websites
+                    .get(&op.resource_id)
+                    .is_some_and(|site| site.restore_pending));
         if let Some(receipt) = journal.operations.get_mut(&op.id) {
             if let Some(diagnostics) = diagnostics {
                 receipt.result = Some(diagnostics);
@@ -900,6 +906,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                         &op.request,
                         Action::DatabaseOperation { .. } | Action::SecurityOperation { .. }
                     ) || matches!(&op.request, Action::BackupOperation { spec } if !matches!(spec.request, crate::backup::coordinator::Request::VerifyFiles { .. }))
+                        || unfinished_website_restore
                         || receipt.docker_id.is_some()
                         || matches!(e, ApiError::DockerUnavailable | ApiError::Internal);
                 }
@@ -971,7 +978,12 @@ async fn reconcile(
     op: &Operation,
     mut receipt: Receipt,
 ) -> Result<Receipt, ApiError> {
-    if let Action::BackupOperation { spec } = &op.request {
+    let interrupted_backup = match &op.request {
+        Action::BackupOperation { spec } => Some(Some(spec.clone())),
+        Action::WebsiteOperation { spec } if spec.restore.is_some() => Some(None),
+        _ => None,
+    };
+    if let Some(backup) = interrupted_backup {
         let mut active = receipt.clone();
         active.status = "Running".into();
         active.manual_intervention = false;
@@ -999,12 +1011,18 @@ async fn reconcile(
                 return Err(error);
             }
         }
-        let (store, op, spec) = (store.clone(), op.clone(), spec.clone());
+        let (store, op) = (store.clone(), op.clone());
         tokio::spawn(async move {
-            let recovered = tokio::time::timeout(
-                std::time::Duration::from_secs(120),
-                crate::backup::adapters::recover_interrupted(&store, &op, &spec),
-            )
+            let recovered = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                if let Some(spec) = backup {
+                    Box::pin(crate::backup::adapters::recover_interrupted(
+                        &store, &op, &spec,
+                    ))
+                    .await
+                } else {
+                    crate::backup::adapters::cleanup_wordpress_restore(&store, &op).await
+                }
+            })
             .await;
             match recovered {
                 Ok(Ok(true)) => {

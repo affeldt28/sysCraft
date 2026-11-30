@@ -940,7 +940,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         {
             return Err(ApiError::Conflict);
         }
-        Some(Box::pin(source.prepare(store, spec)).await?)
+        Some(Box::pin(source.prepare(store, op, spec)).await?)
     } else {
         None
     };
@@ -1548,6 +1548,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .await?;
         }
         step(store, op, "wordpress_installation").await?;
+        if restored.is_some() {
+            crate::backup::adapters::cleanup_wordpress_restore(store, op).await?;
+        }
         crate::proxy::apply_website(store, shared, &op.resource_id, &spec.hostnames).await?;
         step(store, op, "hostname_route").await?;
     } else if spec.command == "wordpress" {
