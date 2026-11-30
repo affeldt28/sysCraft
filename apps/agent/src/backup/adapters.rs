@@ -212,7 +212,22 @@ impl Quiesced {
             | Err(bollard::errors::Error::DockerResponseServerError {
                 status_code: 304, ..
             }) => {}
-            Err(error) => return Err(crate::docker::docker_error(error)),
+            Err(error) => {
+                // The original stop may still be completing after a restart.
+                let observed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        let actual = verify(&self.docker, container, &self.store).await?;
+                        if actual["State"]["Running"] == false {
+                            return Ok::<_, ApiError>(());
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                })
+                .await;
+                if !matches!(observed, Ok(Ok(()))) {
+                    return Err(crate::docker::docker_error(error));
+                }
+            }
         }
         let mut journal = self.store.journal.lock().await;
         let recovery = journal
@@ -1357,6 +1372,66 @@ pub(super) async fn restore_volume(
     )
 }
 
+async fn discard_interrupted_volume(
+    store: &Store,
+    op: &Operation,
+    name: &str,
+) -> std::result::Result<bool, ApiError> {
+    let id = component(&op.id, "restore-volume");
+    let owned = {
+        let journal = store.journal.lock().await;
+        let creating = journal
+            .operations
+            .get(&op.id)
+            .and_then(|receipt| receipt.result.as_ref())
+            .and_then(|result| result["steps"].as_array())
+            .is_some_and(|steps| steps.iter().any(|step| step == "creating_restore_volume"));
+        if !creating {
+            return Ok(false);
+        }
+        journal.resources.get(&id).cloned()
+    };
+    let Some(owned) = owned else {
+        return Ok(false);
+    };
+    if owned.resource_id != id
+        || owned.kind != "volume"
+        || owned.project_id != op.id
+        || owned.server_identity != store.identity
+        || owned.docker_id != name
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let docker = crate::docker::connect()?;
+    match verify(&docker, &owned, store).await {
+        Ok(actual) => {
+            if actual["Driver"] != "local"
+                || !(actual["Options"].is_null()
+                    || actual["Options"]
+                        .as_object()
+                        .is_some_and(|options| options.is_empty()))
+            {
+                return Ok(false);
+            }
+            crate::mutations::execute_internal(
+                store,
+                &crate::hosting::child(
+                    op,
+                    &op.id,
+                    "restore-volume",
+                    Action::VolumeDelete,
+                    Some(owned.docker_id),
+                ),
+                false,
+            )
+            .await?;
+        }
+        Err(ApiError::NotFound) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(true)
+}
+
 pub(super) async fn test_volume(
     store: &Store,
     op: &Operation,
@@ -1666,6 +1741,9 @@ pub async fn recover_interrupted(
         }
         Request::RestoreDatabase { target, .. } => {
             Box::pin(discard_interrupted_database(store, op, target)).await?
+        }
+        Request::RestoreVolume { name, .. } => {
+            Box::pin(discard_interrupted_volume(store, op, name)).await?
         }
         Request::VerifyFiles { .. }
         | Request::TestVolume { .. }

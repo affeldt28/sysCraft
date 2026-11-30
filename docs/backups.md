@@ -141,7 +141,10 @@ Choose **Restore as a new volume** on a volume snapshot and supply an unused
 name. The agent validates the archive before creating the volume and rereads
 the extracted files to check their contents, permissions and ownership.
 Restoration into a retained bind directory or a volume with the same name is
-rejected. A failed volume restore requires operator inspection before use.
+rejected. After an interruption, the agent can discard an unattached staging
+volume when its journal and Docker labels identify it as the restore target
+and Docker manages its storage. Bind-backed staging data requires operator
+inspection.
 
 Choose **Test volume restore** on a volume snapshot to run the same archive
 validation and readback comparison inside a disposable Docker container.

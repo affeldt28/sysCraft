@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -291,14 +291,17 @@ while true; do sleep 1 & wait; done`,
 			(await fixture(['ps', '-aq', '--filter', 'label=syscraft.backup-helper'])).trim(),
 			'',
 		);
-		const restored = await backup({
+		const newVolume = backupOperation({
 			command: 'restore_volume',
 			snapshot_id: saved.snapshot.id,
 			resource_id: volume.resource_id,
 			policy_id: policy,
 			name: 'syscraft-isolated-restored',
 		});
-		assert.equal(restored.verified_files, 1);
+		const restored = await run(newVolume);
+		assert.equal(restored.status, 'Succeeded', JSON.stringify(restored));
+		const result = restored.result as { verified_files: number; restored_docker_id: string };
+		assert.equal(result.verified_files, 1);
 		assert.equal(
 			(
 				await fixture([
@@ -316,14 +319,49 @@ while true; do sleep 1 & wait; done`,
 			'--network',
 			'none',
 			'--mount',
-			`type=volume,src=${restored.restored_docker_id},dst=/restored,readonly`,
+			`type=volume,src=${result.restored_docker_id},dst=/restored,readonly`,
 			'busybox:1.37',
 			'sh',
 			'-ec',
 			'cat /restored/proof.txt; stat -c " %a %u %g" /restored/proof.txt',
 		]);
 		assert.equal(read.trim(), 'proof 640 123 456');
-		await fixture(['volume', 'rm', restored.restored_docker_id]);
+		const restoreStopped = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGTERM');
+		await restoreStopped;
+		const journalPath = join(directory, 'state', 'operations.json');
+		// Replay the persisted extraction checkpoint using this disposable restore target.
+		const journal = JSON.parse(await readFile(journalPath, 'utf8'));
+		Object.assign(journal.operations[newVolume.id], {
+			status: 'Running',
+			progress: 60,
+			result: { steps: ['creating_restore_volume', 'extracting_volume_archive'] },
+		});
+		await writeFile(journalPath, JSON.stringify(journal));
+		agent = start();
+		await ready();
+		const attached = (
+			await fixture([
+				'create',
+				'--network',
+				'none',
+				'--mount',
+				`type=volume,src=${result.restored_docker_id},dst=/restored,readonly`,
+				'busybox:1.37',
+				'true',
+			])
+		).trim();
+		const blocked = await run(newVolume);
+		assert.equal(blocked.status, 'Interrupted', JSON.stringify(blocked));
+		assert.equal(blocked.manual_intervention, true);
+		await fixture(['volume', 'inspect', result.restored_docker_id]);
+		await fixture(['rm', attached]);
+		const cleaned = await run(newVolume);
+		assert.equal(cleaned.code, 'backup_interrupted_cleaned', JSON.stringify(cleaned));
+		assert.equal(cleaned.manual_intervention, false);
+		const volumes = (await fixture(['volume', 'ls', '--format', '{{.Name}}'])).split('\n');
+		assert(!volumes.includes(result.restored_docker_id));
+		assert(volumes.includes('syscraft-isolated-data'));
 		await fixture(['image', 'rm', 'busybox:1.37.0']);
 		process.stdout.write('Verified restored volume contents, mode, UID and GID.\n');
 	}
