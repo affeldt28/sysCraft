@@ -737,6 +737,7 @@ pub async fn capture(
                 .cloned()
                 .ok_or(ApiError::Forbidden)?;
             if site.deleted
+                || site.runtime.r#type != "wordpress"
                 || site.managed_database.as_ref().is_none_or(|b| {
                     b.instance_id != database.instance_id || b.database_id != database.database_id
                 })

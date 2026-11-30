@@ -211,7 +211,11 @@ pub async fn execute(
             .backup(&payload, source.resource_id(), policy_id, run_id)
             .await?;
         stage(store, operation, "snapshot_recorded", 95).await?;
-        json!({"snapshot":snapshot,"bytes":bytes,"verification":"metadata_verified","manifest":{"format":manifest.format,"resource_type":manifest.resource_type,"resource_id":manifest.resource_id,"engine_version":manifest.engine_version,"engine":manifest.metadata.get("engine"),"consistency":manifest.consistency,"files":manifest.files,"agent_version":manifest.agent_version}})
+        let mut summary = json!({"format":manifest.format,"resource_type":manifest.resource_type,"resource_id":manifest.resource_id,"engine_version":manifest.engine_version,"engine":manifest.metadata.get("engine"),"consistency":manifest.consistency,"files":manifest.files,"agent_version":manifest.agent_version});
+        if manifest.resource_type == "website" {
+            summary["wordpress_runtime"] = manifest.metadata["website"]["runtime"].clone();
+        }
+        json!({"snapshot":snapshot,"bytes":bytes,"verification":"metadata_verified","manifest":summary})
     } else if let Request::VerifyFiles {
         snapshot_id,
         resource_id,

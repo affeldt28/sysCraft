@@ -257,6 +257,14 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
             .unwrap()["status"],
         "running"
     );
+    if std::env::var_os("SYSCRAFT_RESTIC_BIN").is_some() {
+        Box::pin(verify_wordpress_snapshot(
+            &store,
+            rotation_site,
+            &rotated_site,
+        ))
+        .await;
+    }
     let (op, mut deleted) = sites.remove(0);
     deleted.command = "delete".into();
     hosting::execute(&store, &op, &deleted).await.unwrap();
@@ -279,6 +287,90 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
     assert!(execute(&store, &instance_op, &instance).await.is_err());
 }
 
+async fn verify_wordpress_snapshot(
+    store: &Store,
+    site: &Operation,
+    spec: &syscraft_agent::hosting::WebsiteSpec,
+) {
+    use serde_json::json;
+    let repo = uuid::Uuid::new_v4().to_string();
+    let policy = uuid::Uuid::new_v4().to_string();
+    let config = json!({"id":repo,"destination":{"type":"local"},"password":"b".repeat(64),
+        "access_key":null,"secret_key":null});
+    let binding = spec.managed_database.as_ref().unwrap();
+    backup_request(store, &repo, &config, json!({"command":"initialize"})).await;
+    let (captured, _) = backup_request(
+        store,
+        &repo,
+        &config,
+        json!({
+            "command":"backup",
+            "source":{"type":"website","website_id":site.resource_id,"database":{
+                "instance_id":binding.instance_id,"database_id":binding.database_id,
+                "admin_password":binding.instance.admin_password
+            }},
+            "policy_id":policy,"run_id":uuid::Uuid::new_v4(),"consistency":"offline"
+        }),
+    )
+    .await;
+    let captured = captured.result.unwrap();
+    assert_eq!(
+        captured["manifest"]["wordpress_runtime"],
+        json!(spec.runtime)
+    );
+    let (verified, _) = backup_request(
+        store,
+        &repo,
+        &config,
+        json!({
+            "command":"verify_files","snapshot_id":captured["snapshot"]["id"],
+            "resource_id":site.resource_id,"policy_id":policy,"resource_type":"website"
+        }),
+    )
+    .await;
+    assert_eq!(verified.result.unwrap()["verification"], "files_verified");
+    assert_eq!(
+        syscraft_agent::hosting::observe(store, &site.resource_id)
+            .await
+            .unwrap()["status"],
+        "running"
+    );
+}
+
+async fn backup_request(
+    store: &Store,
+    repo: &str,
+    config: &serde_json::Value,
+    request: serde_json::Value,
+) -> (syscraft_agent::operations::Receipt, Vec<u8>) {
+    use serde_json::json;
+    use syscraft_agent::mutations::submit;
+
+    let body = serde_json::to_vec(&json!({
+        "id":uuid::Uuid::new_v4(),"resource_id":repo,"project_id":repo,
+        "server_identity":store.identity,"docker_id":null,"request":{
+            "action":"backup_operation","spec":{
+                "repository":config,"limits":{"timeout_seconds":120,"temporary_bytes":536870912,
+                "download_kib":0,"upload_kib":0},"request":request
+            }
+        }
+    }))
+    .unwrap();
+    for _ in 0..1200 {
+        let receipt = Box::pin(submit(store.clone(), &body)).await.unwrap();
+        if receipt.status != "Running" {
+            assert_eq!(
+                receipt.status, "Succeeded",
+                "{}: {receipt:?}",
+                request["command"]
+            );
+            return (receipt, body);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    panic!("backup operation did not finish");
+}
+
 async fn verify_logical_restore(
     store: &Store,
     docker: &bollard::Docker,
@@ -286,43 +378,12 @@ async fn verify_logical_restore(
     instance: &InstanceSpec,
     container: &str,
 ) {
-    use serde_json::{Value, json};
+    use serde_json::json;
     use syscraft_agent::{backup::docker_stream::command_to_file, mutations::submit};
     use syscraft_database::{
         client::{Client, Target},
         validation::Identifier,
     };
-    async fn backup_request(
-        store: &Store,
-        repo: &str,
-        config: &Value,
-        request: Value,
-    ) -> (syscraft_agent::operations::Receipt, Vec<u8>) {
-        let body = serde_json::to_vec(&json!({
-            "id":uuid::Uuid::new_v4(),"resource_id":repo,"project_id":repo,
-            "server_identity":store.identity,"docker_id":null,"request":{
-                "action":"backup_operation","spec":{
-                    "repository":config,"limits":{"timeout_seconds":120,"temporary_bytes":10485760,
-                    "download_kib":0,"upload_kib":0},"request":request
-                }
-            }
-        }))
-        .unwrap();
-        for _ in 0..1200 {
-            let receipt = Box::pin(submit(store.clone(), &body)).await.unwrap();
-            if receipt.status != "Running" {
-                assert_eq!(
-                    receipt.status, "Succeeded",
-                    "{}: {receipt:?}",
-                    request["command"]
-                );
-                return (receipt, body);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        }
-        panic!("backup operation did not finish");
-    }
-
     let engine = instance.configuration.engine;
     let maria = engine == Engine::Mariadb;
     let mut spec = instance.clone();

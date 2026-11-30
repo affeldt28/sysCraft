@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { websiteRuntimeSchema } from './websites';
 
 export const backupResourceTypeSchema = z.enum(['website', 'database', 'volume', 'configuration']);
 export const backupVerificationSchema = z.enum([
@@ -174,6 +175,9 @@ export const backupResultSchema = z
 				resource_id: z.uuid(),
 				engine_version: z.string().nullable(),
 				engine: z.enum(['mariadb', 'postgres']).nullable().optional(),
+				wordpress_runtime: websiteRuntimeSchema
+					.refine((runtime) => runtime.type === 'wordpress')
+					.optional(),
 				consistency: z.enum(['offline', 'best_effort']),
 				files: z
 					.array(
