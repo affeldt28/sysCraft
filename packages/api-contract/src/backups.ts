@@ -167,6 +167,8 @@ export const backupResultSchema = z
 		restored_resource_id: z.uuid().optional(),
 		restored_docker_id: z.string().min(1).max(100).optional(),
 		rollback_volume: z.string().min(1).max(100).optional(),
+		rollback_database: z.string().min(1).max(63).optional(),
+		rollback_resource_id: z.uuid().optional(),
 		verified_files: z.number().int().nonnegative().optional(),
 		verified_tables: z.number().int().nonnegative().optional(),
 		manifest: z

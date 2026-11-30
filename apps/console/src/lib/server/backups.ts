@@ -370,7 +370,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 	await administrator(actor);
 	const input = backupRestoreSchema.parse(value);
 	if (
-		(input.mode !== 'new' && Boolean(input.targetInstanceId)) ||
+		((input.mode === 'test' || input.mode === 'files') && Boolean(input.targetInstanceId)) ||
 		(input.mode === 'overwrite'
 			? !input.acknowledgeDataLoss ||
 				!input.acknowledgeDowntime ||
@@ -402,8 +402,87 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			resource_id: snapshot.resourceId,
 			policy_id: snapshot.policyId,
 		};
+		if (input.mode === 'overwrite' && snapshot.resourceType === 'database') {
+			if (!input.targetInstanceId) throw new ControlError('validation_error');
+			const name = databaseIdentifierSchema('postgres').parse(input.targetName);
+			const [database] = await tx
+				.select()
+				.from(managedDatabases)
+				.where(
+					and(
+						eq(managedDatabases.instanceId, input.targetInstanceId),
+						eq(managedDatabases.engine, 'postgres'),
+						eq(managedDatabases.name, name),
+						eq(managedDatabases.observedState, 'ready'),
+						isNull(managedDatabases.deletedAt),
+					),
+				);
+			if (!database?.ownerId) throw new ControlError('not_found');
+			const [owner] = await tx
+				.select({ id: databaseUsers.id, envelope: databaseCredentials.envelope })
+				.from(databaseUsers)
+				.innerJoin(
+					databaseCredentials,
+					eq(databaseUsers.credentialId, databaseCredentials.id),
+				)
+				.where(
+					and(
+						eq(databaseUsers.id, database.ownerId),
+						eq(databaseUsers.status, 'active'),
+						isNull(databaseUsers.deletedAt),
+					),
+				);
+			if (!owner) throw new ControlError('conflict');
+			const stageName = `restore_${crypto.randomUUID().replaceAll('-', '')}`;
+			const target = await reserveDatabaseRestore(
+				tx,
+				snapshot,
+				input.targetInstanceId,
+				stageName,
+			);
+			const operation = await queueRepositoryOperation(
+				tx,
+				snapshot.repositoryId,
+				{
+					command: 'restore_database',
+					...source,
+					target: {
+						...target,
+						overwrite: {
+							database_id: database.id,
+							owner_id: owner.id,
+							name,
+							password: decryptDatabaseCredential(
+								owner.envelope,
+								owner.id,
+								'application_user',
+							),
+						},
+					},
+				},
+				input.idempotencyKey,
+				actor,
+				hash,
+				'backup_restore_database',
+				{
+					backupTransition: {
+						databaseStageId: target.database_id,
+						databaseOwnerId: owner.id,
+					},
+				},
+			);
+			await tx.insert(backupRestores).values({
+				id: crypto.randomUUID(),
+				snapshotId: snapshot.id,
+				operationId: operation.id,
+				targetResourceId: database.id,
+				mode: input.mode,
+			});
+			return operation;
+		}
 		if (input.mode === 'overwrite') {
-			if (snapshot.resourceType !== 'volume') throw new ControlError('validation_error');
+			if (snapshot.resourceType !== 'volume' || input.targetInstanceId)
+				throw new ControlError('validation_error');
 			const { repository: repo } = await repository(snapshot.repositoryId, tx);
 			const [target] = await tx
 				.select()
@@ -776,6 +855,17 @@ export async function applyBackupResult(
 			.where(eq(backupRestores.operationId, row.id));
 		if (!restore) throw new ControlError('internal_error');
 		const verified = row.type === 'backup_restore_files' ? 'files_verified' : 'restore_tested';
+		const databaseOverwrite =
+			row.type === 'backup_restore_database' && restore.mode === 'overwrite'
+				? z
+						.object({
+							backupTransition: z.object({
+								databaseStageId: z.uuid(),
+								databaseOwnerId: z.uuid(),
+							}),
+						})
+						.parse(unseal(row.payload!)).backupTransition
+				: null;
 		if (
 			receipt.status === 'Succeeded' &&
 			(details?.verification !== verified ||
@@ -833,10 +923,28 @@ export async function applyBackupResult(
 			receipt.status === 'Succeeded' &&
 			restore.targetResourceId
 		) {
+			const rollback = `rollback_${row.id.replaceAll('-', '')}`;
+			if (
+				databaseOverwrite &&
+				(details?.rollback_database !== rollback ||
+					details.rollback_resource_id !== databaseOverwrite.databaseStageId)
+			)
+				throw new ControlError('agent_unavailable');
 			const [database] = await tx
 				.update(managedDatabases)
-				.set({ observedState: 'ready', updatedAt: new Date() })
-				.where(eq(managedDatabases.id, restore.targetResourceId))
+				.set({
+					observedState: 'ready',
+					updatedAt: new Date(),
+					...(databaseOverwrite
+						? { name: rollback, ownerId: databaseOverwrite.databaseOwnerId }
+						: {}),
+				})
+				.where(
+					eq(
+						managedDatabases.id,
+						databaseOverwrite?.databaseStageId ?? restore.targetResourceId,
+					),
+				)
 				.returning();
 			if (!database) throw new ControlError('internal_error');
 			const account = componentId(database.id, 'restore-account');
@@ -848,7 +956,7 @@ export async function applyBackupResult(
 				.insert(databaseGrants)
 				.values({
 					databaseId: database.id,
-					userId: account,
+					userId: databaseOverwrite?.databaseOwnerId ?? account,
 					instanceId: database.instanceId,
 					engine: database.engine,
 					policy: databasePermissionPreset(database.engine, 'application_owner'),
@@ -859,16 +967,15 @@ export async function applyBackupResult(
 				.set({ verification: 'restore_tested', verifiedAt: new Date() })
 				.where(eq(backupSnapshots.id, restore.snapshotId));
 		} else if (row.type === 'backup_restore_database' && terminal && restore.targetResourceId) {
+			const stagingId = databaseOverwrite?.databaseStageId ?? restore.targetResourceId;
 			await tx
 				.update(managedDatabases)
 				.set({ observedState: 'failed', updatedAt: new Date() })
-				.where(eq(managedDatabases.id, restore.targetResourceId));
+				.where(eq(managedDatabases.id, stagingId));
 			await tx
 				.update(databaseUsers)
 				.set({ status: 'failed', updatedAt: new Date() })
-				.where(
-					eq(databaseUsers.id, componentId(restore.targetResourceId, 'restore-account')),
-				);
+				.where(eq(databaseUsers.id, componentId(stagingId, 'restore-account')));
 		}
 		await tx
 			.update(backupRestores)
@@ -882,6 +989,7 @@ export async function applyBackupResult(
 								level: verified,
 								bytes: details.bytes,
 								tables: details.verified_tables,
+								rollbackDatabase: details.rollback_database,
 								rollbackVolume:
 									restore.mode === 'overwrite'
 										? details.rollback_volume

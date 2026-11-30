@@ -851,6 +851,68 @@ async fn verify_logical_restore(
     .await
     .unwrap();
     assert_eq!(original, vec![("proof".into(), 2)]);
+    if engine == Engine::Postgres {
+        Box::pin(async {
+            command_to_file(
+                docker,
+                container,
+                vec![
+                    "psql".into(),
+                    format!("--host={hostname}"),
+                    format!("--username={username}"),
+                    format!("--dbname={name}"),
+                    "--set=ON_ERROR_STOP=1".into(),
+                    "--command=INSERT INTO proof VALUES (99)".into(),
+                ],
+                vec![format!("PGPASSWORD={}", password.expose())],
+                None,
+                None,
+                65536,
+            )
+            .await
+            .unwrap();
+            let stage_id = uuid::Uuid::new_v4().to_string();
+            let stage_account = syscraft_agent::hosting::component(&stage_id, "restore-account");
+            let stage_password = Password::generate().unwrap();
+            let (overwritten, _) = backup_request(
+                store,
+                &repo,
+                &config,
+                json!({
+                    "command":"restore_database","snapshot_id":captured["snapshot"]["id"],
+                    "resource_id":source,"policy_id":policy,"target":{
+                        "instance_id":instance_id,"database_id":stage_id,"account_id":stage_account,
+                        "name":"backup_fixture_overwrite","password":stage_password.expose(),"instance":spec,
+                        "overwrite":{"database_id":source,"owner_id":owner,"name":name,"password":password.expose()}
+                    }
+                }),
+            )
+            .await;
+            let result = overwritten.result.unwrap();
+            assert_eq!(result["restored_resource_id"], source);
+            assert_eq!(result["rollback_resource_id"], stage_id);
+            let rollback = result["rollback_database"].as_str().unwrap();
+            let live_user = Identifier::new(engine, username).unwrap();
+            for (database, rows) in [(name, 2), (rollback, 3)] {
+                let signature = Client::verify_restored_database(
+                    engine, &endpoint, &live_user, &password,
+                    &Identifier::new(engine, database).unwrap(),
+                ).await.unwrap();
+                assert_eq!(signature, vec![("proof".into(), rows)]);
+            }
+            let mut cleanup = spec.clone();
+            cleanup.command = "provision".into();
+            for mutation in [
+                json!({"kind":"delete_database","id":stage_id,"name":rollback,"acknowledge_no_backup":true}),
+                json!({"kind":"delete_user","id":stage_account,"username":format!("restore_{}", stage_account.replace('-', "")),"host":null,"acknowledge_wildcard":false}),
+            ] {
+                cleanup.mutation = Some(serde_json::from_value(mutation).unwrap());
+                execute(store, operation, &cleanup).await.unwrap();
+            }
+            eprintln!("Verified PostgreSQL agent overwrite with retained original data");
+        })
+        .await;
+    }
     spec.command = "provision".into();
     for mutation in [
         json!({"kind":"delete_database","id":source,"name":name,"acknowledge_no_backup":true}),
