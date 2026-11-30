@@ -2,8 +2,83 @@
 use crate::{
     DatabaseError, client::Client, credentials::Password, models::Engine, validation::Identifier,
 };
-use sqlx::Row;
+use sqlx::{Connection, Row};
 impl Client {
+    /// Atomically replace an idle database with a verified staging database.
+    /// The original stays in the cluster under the supplied rollback name.
+    pub async fn exchange_postgres_databases(
+        &mut self,
+        target: (&Identifier, i64),
+        staging: (&Identifier, i64),
+        rollback: &Identifier,
+    ) -> Result<(), DatabaseError> {
+        let Self::Postgres(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let [(target_name, target_oid), (staging_name, staging_oid)] = [target, staging];
+        if target_name.as_str() == staging_name.as_str()
+            || [target_name.as_str(), staging_name.as_str()].contains(&rollback.as_str())
+            || target_oid <= 0
+            || staging_oid <= 0
+            || target_oid == staging_oid
+        {
+            return Err(DatabaseError::Validation);
+        }
+        let mut transaction = connection.begin().await.map_err(DatabaseError::from)?;
+        for (database, oid) in [target, staging] {
+            let actual: Option<i64> = sqlx::query_scalar(
+                "SELECT oid::bigint FROM pg_database WHERE datname = $1 AND NOT datistemplate AND datallowconn",
+            )
+            .bind(database.as_str())
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(DatabaseError::from)?;
+            if actual != Some(oid) {
+                return Err(DatabaseError::Protected);
+            }
+        }
+        let target_sql = target_name.quoted(Engine::Postgres);
+        let staging_sql = staging_name.quoted(Engine::Postgres);
+        let rollback_sql = rollback.quoted(Engine::Postgres);
+        // PostgreSQL's rename takes the database lock and refuses live sessions.
+        // Both renames share a transaction, including collision and lock failures.
+        for statement in [
+            format!("ALTER DATABASE {target_sql} RENAME TO {rollback_sql}"),
+            format!("ALTER DATABASE {staging_sql} RENAME TO {target_sql}"),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+                .execute(&mut *transaction)
+                .await
+                .map_err(DatabaseError::from)?;
+        }
+        for (database, oid) in [(target_name, staging_oid), (rollback, target_oid)] {
+            let actual: i64 =
+                sqlx::query_scalar("SELECT oid::bigint FROM pg_database WHERE datname = $1")
+                    .bind(database.as_str())
+                    .fetch_one(&mut *transaction)
+                    .await
+                    .map_err(DatabaseError::from)?;
+            if actual != oid {
+                return Err(DatabaseError::Protected);
+            }
+        }
+        transaction.commit().await.map_err(DatabaseError::from)
+    }
+
+    pub async fn postgres_database_oid(
+        &mut self,
+        name: &Identifier,
+    ) -> Result<Option<i64>, DatabaseError> {
+        let Self::Postgres(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        sqlx::query_scalar("SELECT oid::bigint FROM pg_database WHERE datname = $1")
+            .bind(name.as_str())
+            .fetch_optional(&mut **connection)
+            .await
+            .map_err(DatabaseError::from)
+    }
+
     pub async fn verify_disabled_events(
         &mut self,
         database: &Identifier,

@@ -641,6 +641,70 @@ async fn verify_logical_restore(
         assert_eq!(signature, vec![("proof".into(), 2)]);
     }
     eprintln!("Verified {engine:?} logical restore and source/target credentials");
+    if engine == Engine::Postgres {
+        Box::pin(async {
+            let service = syscraft_agent::databases::service_user(instance_id, false);
+            let secret = Password::new(instance.admin_password.clone()).unwrap();
+            let mut provisioner = Client::connect(engine, &endpoint, &service, &secret)
+                .await
+                .unwrap();
+            let live = Identifier::new(engine, name).unwrap();
+            let staged = Identifier::new(engine, "backup_fixture_restored").unwrap();
+            let rollback = Identifier::new(engine, "backup_fixture_rollback").unwrap();
+            let live_oid = provisioner
+                .postgres_database_oid(&live)
+                .await
+                .unwrap()
+                .unwrap();
+            let staged_oid = provisioner
+                .postgres_database_oid(&staged)
+                .await
+                .unwrap()
+                .unwrap();
+            // A live session on the staged database blocks the second rename and
+            // PostgreSQL must roll back the first rename with it.
+            let attached = Client::connect_database(engine, &endpoint, &service, &secret, &staged)
+                .await
+                .unwrap();
+            assert!(
+                provisioner
+                    .exchange_postgres_databases(
+                        (&live, live_oid),
+                        (&staged, staged_oid),
+                        &rollback
+                    )
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                provisioner.postgres_database_oid(&live).await.unwrap(),
+                Some(live_oid)
+            );
+            assert_eq!(
+                provisioner.postgres_database_oid(&rollback).await.unwrap(),
+                None
+            );
+            drop(attached);
+            provisioner
+                .exchange_postgres_databases((&live, live_oid), (&staged, staged_oid), &rollback)
+                .await
+                .unwrap();
+            assert_eq!(
+                provisioner.postgres_database_oid(&live).await.unwrap(),
+                Some(staged_oid)
+            );
+            assert_eq!(
+                provisioner.postgres_database_oid(&rollback).await.unwrap(),
+                Some(live_oid)
+            );
+            provisioner
+                .exchange_postgres_databases((&live, staged_oid), (&rollback, live_oid), &staged)
+                .await
+                .unwrap();
+            eprintln!("Verified atomic PostgreSQL database cutover and rollback");
+        })
+        .await;
+    }
     {
         let mut journal = store.journal.lock().await;
         let interrupted = journal.operations.get_mut(&receipt.id).unwrap();
