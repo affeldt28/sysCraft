@@ -1331,10 +1331,52 @@ pub(super) async fn restore_volume(
     session: &Session,
     archive: &Path,
     name: &str,
+    overwrite_resource_id: Option<&str>,
 ) -> std::result::Result<Value, ApiError> {
     let expected = volume_signature(archive, false)?;
+    let docker = crate::docker::connect()?;
+    let rollback_name = format!("syscraft-rollback-{}", op.id);
+    let exchange = if let Some(id) = overwrite_resource_id {
+        if !cfg!(target_os = "linux") {
+            return Err(ApiError::Validation);
+        }
+        let root = std::env::var_os("SYSCRAFT_VOLUME_ROOT")
+            .map(std::path::PathBuf::from)
+            .ok_or(ApiError::Validation)?;
+        if !root.is_absolute() || root.canonicalize().ok().as_ref() != Some(&root) {
+            return Err(ApiError::Forbidden);
+        }
+        let target = own(store, id, "volume").await?;
+        {
+            let journal = store.journal.lock().await;
+            if journal
+                .databases
+                .keys()
+                .any(|instance| component(instance, "database-storage") == id)
+                || journal
+                    .websites
+                    .keys()
+                    .any(|site| component(site, "files") == id)
+                || journal
+                    .websites
+                    .values()
+                    .any(|site| component(&site.server_id, "database-files") == id)
+            {
+                return Err(ApiError::Forbidden);
+            }
+        }
+        verify_detached_bind_volume(&docker, store, &target, &root, name).await?;
+        Some((root, target))
+    } else {
+        None
+    };
+    let staging_name = if exchange.is_some() {
+        &rollback_name
+    } else {
+        name
+    };
     if let Some(root) = std::env::var_os("SYSCRAFT_VOLUME_ROOT") {
-        match std::fs::symlink_metadata(std::path::PathBuf::from(root).join(name)) {
+        match std::fs::symlink_metadata(std::path::PathBuf::from(root).join(staging_name)) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) => return Err(ApiError::Conflict),
             Err(_) => return Err(BackupError::Storage.into()),
@@ -1346,10 +1388,11 @@ pub(super) async fn restore_volume(
         op,
         &op.id,
         "restore-volume",
-        Action::VolumeCreate { name: name.into() },
+        Action::VolumeCreate {
+            name: staging_name.into(),
+        },
     )
     .await?;
-    let docker = crate::docker::connect()?;
     verify(&docker, &volume, store).await?;
     let mut container = helper(
         store,
@@ -1367,10 +1410,114 @@ pub(super) async fn restore_volume(
     let result = verify_volume_archive(store, op, session, archive, &expected, &container).await;
     container.finish().await?;
     result?;
+    if let Some((root, target)) = exchange {
+        super::coordinator::stage(store, op, "exchanging_verified_volume", 85).await?;
+        verify_detached_bind_volume(&docker, store, &target, &root, name).await?;
+        verify_detached_bind_volume(&docker, store, &volume, &root, &rollback_name).await?;
+        exchange_volume_directories(&root, name, &rollback_name)?;
+        return Ok(json!({
+            "verification":"restore_tested",
+            "restored_resource_id":target.resource_id,
+            "restored_docker_id":target.docker_id,
+            "rollback_volume":rollback_name,
+            "verified_files":expected.len(),
+        }));
+    }
     Ok(
         json!({"verification":"restore_tested","restored_resource_id":volume.resource_id,
         "restored_docker_id":volume.docker_id,"verified_files":expected.len()}),
     )
+}
+
+async fn verify_detached_bind_volume(
+    docker: &Docker,
+    store: &Store,
+    volume: &Owned,
+    root: &Path,
+    name: &str,
+) -> std::result::Result<(), ApiError> {
+    let path = root.join(name);
+    let actual = verify(docker, volume, store).await?;
+    if volume.docker_id != name
+        || actual["Driver"] != "local"
+        || actual["Options"] != json!({"type":"none","o":"bind","device":path})
+        || !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir())
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let containers = docker
+        .list_containers(Some(bollard::query_parameters::ListContainersOptions {
+            all: true,
+            ..Default::default()
+        }))
+        .await
+        .map_err(crate::docker::docker_error)?;
+    if containers.iter().any(|container| {
+        container.mounts.as_ref().is_some_and(|mounts| {
+            mounts.iter().any(|mount| {
+                mount.name.as_deref() == Some(name)
+                    || mount
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| Path::new(source).starts_with(&path))
+            })
+        })
+    }) {
+        return Err(ApiError::Conflict);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn exchange_volume_directories(root: &Path, target: &str, staging: &str) -> super::Result<()> {
+    use std::os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    };
+    let directory = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(root)
+        .map_err(|_| BackupError::Storage)?;
+    let identity = |name| {
+        let metadata =
+            std::fs::symlink_metadata(root.join(name)).map_err(|_| BackupError::Storage)?;
+        if !metadata.is_dir() {
+            return Err(BackupError::Ownership);
+        }
+        Ok((metadata.dev(), metadata.ino()))
+    };
+    let original = identity(target)?;
+    let restored = identity(staging)?;
+    if original.0 != restored.0 || original == restored {
+        return Err(BackupError::Ownership);
+    }
+    let target_name = std::ffi::CString::new(target).map_err(|_| BackupError::Validation)?;
+    let staging_name = std::ffi::CString::new(staging).map_err(|_| BackupError::Validation)?;
+    let fd = directory.as_raw_fd();
+    // Both names are validated volume components relative to the opened storage root.
+    let status = unsafe {
+        libc::renameat2(
+            fd,
+            target_name.as_ptr(),
+            fd,
+            staging_name.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    if status != 0 {
+        return Err(BackupError::Storage);
+    }
+    directory.sync_all().map_err(|_| BackupError::Storage)?;
+    if identity(target)? != restored || identity(staging)? != original {
+        return Err(BackupError::Integrity);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exchange_volume_directories(_: &Path, _: &str, _: &str) -> super::Result<()> {
+    Err(BackupError::Validation)
 }
 
 async fn discard_interrupted_volume(
@@ -1755,6 +1902,63 @@ fn volume_signature(
     Ok(entries)
 }
 
+async fn remove_recorded_helpers(
+    store: &Store,
+    op: &Operation,
+    docker: &Docker,
+    helpers: &[Owned],
+) -> std::result::Result<(), ApiError> {
+    for helper in helpers {
+        let owner = own(store, &helper.resource_id, "container").await?;
+        if owner.docker_id != helper.docker_id
+            || owner.resource_id
+                != component(
+                    &owner.project_id,
+                    &format!("backup-{}", op.id.replace('-', "")),
+                )
+        {
+            return Err(ApiError::Forbidden);
+        }
+        match verify(docker, helper, store).await {
+            Ok(_) => docker_stream::remove_helper(docker, &helper.docker_id).await?,
+            Err(ApiError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn cleanup_wordpress_restore(
+    store: &Store,
+    op: &Operation,
+) -> std::result::Result<bool, ApiError> {
+    let (recovery, staged) = {
+        let journal = store.journal.lock().await;
+        (
+            journal
+                .backup_recovery
+                .get(&op.id)
+                .cloned()
+                .unwrap_or_default(),
+            journal.websites.contains_key(&op.resource_id),
+        )
+    };
+    if !recovery.stopped.is_empty() || !recovery.readers.is_empty() {
+        return Err(ApiError::Forbidden);
+    }
+    if !recovery.helpers.is_empty() {
+        let docker = crate::docker::connect()?;
+        remove_recorded_helpers(store, op, &docker, &recovery.helpers).await?;
+    }
+    if let Some(workspace) = &recovery.workspace {
+        super::repository::remove_recorded_workspace(&super::coordinator::root(), workspace)?;
+    }
+    let mut journal = store.journal.lock().await;
+    journal.backup_recovery.remove(&op.id);
+    store.save(&journal).await?;
+    Ok(!staged)
+}
+
 pub async fn recover_interrupted(
     store: &Store,
     op: &Operation,
@@ -1776,23 +1980,7 @@ pub async fn recover_interrupted(
     if !recovery.helpers.is_empty() || !recovery.stopped.is_empty() || !recovery.readers.is_empty()
     {
         let docker = crate::docker::connect()?;
-        for helper in recovery.helpers {
-            let owner = own(store, &helper.resource_id, "container").await?;
-            if owner.docker_id != helper.docker_id
-                || owner.resource_id
-                    != component(
-                        &owner.project_id,
-                        &format!("backup-{}", op.id.replace('-', "")),
-                    )
-            {
-                return Err(ApiError::Forbidden);
-            }
-            match verify(&docker, &helper, store).await {
-                Ok(_) => docker_stream::remove_helper(&docker, &helper.docker_id).await?,
-                Err(ApiError::NotFound) => {}
-                Err(error) => return Err(error),
-            }
-        }
+        remove_recorded_helpers(store, op, &docker, &recovery.helpers).await?;
         let mut guard = Quiesced {
             operation_id: op.id.clone(),
             store: store.clone(),
@@ -1892,9 +2080,11 @@ pub async fn recover_interrupted(
         Request::RestoreDatabase { target, .. } => {
             Box::pin(discard_interrupted_database(store, op, target)).await?
         }
-        Request::RestoreVolume { name, .. } => {
-            Box::pin(discard_interrupted_volume(store, op, name)).await?
-        }
+        Request::RestoreVolume {
+            name,
+            overwrite_resource_id: None,
+            ..
+        } => Box::pin(discard_interrupted_volume(store, op, name)).await?,
         Request::VerifyFiles { .. }
         | Request::TestVolume { .. }
         | Request::Stats
@@ -1912,6 +2102,28 @@ pub async fn recover_interrupted(
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn verified_exchange_moves_contents_and_preserves_original() {
+        let root = std::env::temp_dir().join(format!("syscraft-exchange-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir(root.join("staged")).unwrap();
+        std::fs::write(root.join("target/original"), b"keep").unwrap();
+        std::fs::write(root.join("staged/restored"), b"restore").unwrap();
+        exchange_volume_directories(&root, "target", "staged").unwrap();
+        assert_eq!(
+            std::fs::read(root.join("target/restored")).unwrap(),
+            b"restore"
+        );
+        assert_eq!(
+            std::fs::read(root.join("staged/original")).unwrap(),
+            b"keep"
+        );
+        std::os::unix::fs::symlink(root.join("staged"), root.join("alias")).unwrap();
+        assert!(exchange_volume_directories(&root, "target", "alias").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn completed_quiesce_drops_without_starting_cleanup() {

@@ -370,11 +370,12 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 	await administrator(actor);
 	const input = backupRestoreSchema.parse(value);
 	if (
-		!['files', 'new', 'test'].includes(input.mode) ||
 		(input.mode !== 'new' && Boolean(input.targetInstanceId)) ||
-		input.acknowledgeDataLoss ||
-		input.acknowledgeDowntime ||
-		input.confirmName
+		(input.mode === 'overwrite'
+			? !input.acknowledgeDataLoss ||
+				!input.acknowledgeDowntime ||
+				input.confirmName !== input.targetName
+			: input.acknowledgeDataLoss || input.acknowledgeDowntime || input.confirmName)
 	)
 		throw new ControlError('validation_error');
 	const hash = fingerprint(input);
@@ -401,6 +402,48 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			resource_id: snapshot.resourceId,
 			policy_id: snapshot.policyId,
 		};
+		if (input.mode === 'overwrite') {
+			if (snapshot.resourceType !== 'volume') throw new ControlError('validation_error');
+			const { repository: repo } = await repository(snapshot.repositoryId, tx);
+			const [target] = await tx
+				.select()
+				.from(dockerResources)
+				.where(
+					and(
+						eq(dockerResources.serverId, repo.serverId),
+						eq(dockerResources.kind, 'volume'),
+						eq(dockerResources.name, input.targetName),
+						isNull(dockerResources.deletedAt),
+					),
+				);
+			if (!target || target.dockerId !== input.targetName)
+				throw new ControlError('not_found');
+			const operation = await queueRepositoryOperation(
+				tx,
+				repo.id,
+				{
+					command: 'restore_volume',
+					...source,
+					name: target.dockerId,
+					overwrite_resource_id: target.id,
+				},
+				input.idempotencyKey,
+				actor,
+				hash,
+				'backup_restore_volume',
+				{
+					backupTransition: { volumeName: target.dockerId },
+				},
+			);
+			await tx.insert(backupRestores).values({
+				id: crypto.randomUUID(),
+				snapshotId: snapshot.id,
+				operationId: operation.id,
+				targetResourceId: target.id,
+				mode: input.mode,
+			});
+			return operation;
+		}
 		if (input.mode === 'new' && snapshot.resourceType === 'website') {
 			if (input.targetInstanceId) throw new ControlError('validation_error');
 			const runtime = websiteRuntimeSchema.safeParse(snapshot.metadata.wordpress_runtime);
@@ -759,16 +802,22 @@ export async function applyBackupResult(
 				.from(dockerResources)
 				.where(eq(dockerResources.id, row.resourceId));
 			if (!repo) throw new ControlError('internal_error');
+			const overwrite = restore.mode === 'overwrite';
+			const rollback = `syscraft-rollback-${row.id}`;
+			if (overwrite && details.rollback_volume !== rollback)
+				throw new ControlError('agent_unavailable');
 			await tx
 				.insert(dockerResources)
 				.values({
-					id: restore.targetResourceId,
+					id: overwrite
+						? componentId(row.id, 'restore-volume')
+						: restore.targetResourceId,
 					serverId: row.serverId,
 					serverIdentity: repo.serverIdentity,
 					projectId: row.id,
 					kind: 'volume',
-					name: backupTransition.volumeName,
-					dockerId: details.restored_docker_id,
+					name: overwrite ? rollback : backupTransition.volumeName,
+					dockerId: overwrite ? rollback : details.restored_docker_id,
 				})
 				.onConflictDoNothing();
 			await tx

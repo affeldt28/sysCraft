@@ -42,6 +42,8 @@ pub enum Request {
         resource_id: String,
         policy_id: String,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        overwrite_resource_id: Option<String>,
     },
     TestVolume {
         snapshot_id: String,
@@ -116,11 +118,18 @@ impl Spec {
             resource_id,
             policy_id,
             name,
+            overwrite_resource_id,
         } = &self.request
         {
             full_snapshot(snapshot_id)?;
             identifier(resource_id)?;
             identifier(policy_id)?;
+            if let Some(target) = overwrite_resource_id {
+                identifier(target)?;
+                if crate::hosting::component(&op.id, "restore-volume") == *target {
+                    return Err(ApiError::Validation);
+                }
+            }
             if !crate::operations::name(name)
                 || crate::hosting::component(&op.id, "restore-volume") == *resource_id
             {
@@ -167,19 +176,11 @@ pub fn root() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/var/lib/syscraft/backups"))
 }
-pub async fn execute(
+pub(crate) async fn record_workspace(
     store: &Store,
     operation: &Operation,
-    spec: &Spec,
-) -> std::result::Result<(), ApiError> {
-    spec.validate(operation)?;
-    let session = Session::open(
-        &root(),
-        &store.identity,
-        spec.repository.clone(),
-        spec.limits.clone(),
-        matches!(spec.request, Request::Initialize),
-    )?;
+    session: &Session,
+) -> std::result::Result<String, ApiError> {
     let workspace_name = session
         .workspace
         .file_name()
@@ -196,6 +197,23 @@ pub async fn execute(
             .workspace = Some(workspace_name.clone());
         store.save(&journal).await?;
     }
+    Ok(workspace_name)
+}
+
+pub async fn execute(
+    store: &Store,
+    operation: &Operation,
+    spec: &Spec,
+) -> std::result::Result<(), ApiError> {
+    spec.validate(operation)?;
+    let session = Session::open(
+        &root(),
+        &store.identity,
+        spec.repository.clone(),
+        spec.limits.clone(),
+        matches!(spec.request, Request::Initialize),
+    )?;
+    let workspace_name = record_workspace(store, operation, &session).await?;
     let result = if let Request::Backup {
         source,
         policy_id,
@@ -277,6 +295,7 @@ pub async fn execute(
         resource_id,
         policy_id,
         name,
+        overwrite_resource_id,
     } = &spec.request
     {
         stage(store, operation, "restoring_snapshot_files", 15).await?;
@@ -295,6 +314,7 @@ pub async fn execute(
             &session,
             &directory.join("files.tar"),
             name,
+            overwrite_resource_id.as_deref(),
         )
         .await?
     } else {
