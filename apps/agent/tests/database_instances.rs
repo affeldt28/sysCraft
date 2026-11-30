@@ -5,7 +5,7 @@ use syscraft_agent::{
 };
 use syscraft_database::{
     credentials::Password,
-    models::{Engine, InstanceConfiguration},
+    models::{Engine, InstanceConfiguration, PostgresCutoverState},
 };
 #[tokio::test]
 #[ignore = "requires the disposable nested-engine runner"]
@@ -684,6 +684,16 @@ async fn verify_logical_restore(
                 provisioner.postgres_database_oid(&rollback).await.unwrap(),
                 None
             );
+            assert_eq!(
+                Box::pin(provisioner.postgres_cutover_state(
+                    (&live, live_oid),
+                    (&staged, staged_oid),
+                    &rollback,
+                ))
+                .await
+                .unwrap(),
+                PostgresCutoverState::Prepared
+            );
             drop(attached);
             let staged_owner =
                 Identifier::new(engine, &format!("restore_{}", account_id.replace('-', "")))
@@ -723,6 +733,21 @@ async fn verify_logical_restore(
                 provisioner.postgres_database_oid(&rollback).await.unwrap(),
                 Some(live_oid)
             );
+            for (recorded_oid, expected) in [
+                (live_oid, PostgresCutoverState::Committed),
+                (i64::MAX, PostgresCutoverState::Diverged),
+            ] {
+                assert_eq!(
+                    Box::pin(provisioner.postgres_cutover_state(
+                        (&live, recorded_oid),
+                        (&staged, staged_oid),
+                        &rollback,
+                    ))
+                    .await
+                    .unwrap(),
+                    expected
+                );
+            }
             assert_eq!(
                 Box::pin(Client::verify_restored_database(
                     engine,

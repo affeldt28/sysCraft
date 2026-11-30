@@ -1,6 +1,10 @@
 //! Temporary, database-scoped readers for approved logical backup tools.
 use crate::{
-    DatabaseError, client::Client, credentials::Password, models::Engine, validation::Identifier,
+    DatabaseError,
+    client::Client,
+    credentials::Password,
+    models::{Engine, PostgresCutoverState},
+    validation::Identifier,
 };
 use sqlx::{Connection, Row};
 impl Client {
@@ -132,6 +136,42 @@ impl Client {
             .fetch_optional(&mut **connection)
             .await
             .map_err(DatabaseError::from)
+    }
+
+    /// Read all three aliases in a single catalog snapshot after an interrupted cutover.
+    pub async fn postgres_cutover_state(
+        &mut self,
+        target: (&Identifier, i64),
+        staging: (&Identifier, i64),
+        rollback: &Identifier,
+    ) -> Result<PostgresCutoverState, DatabaseError> {
+        let Self::Postgres(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        if target.1 <= 0 || staging.1 <= 0 || target.1 == staging.1 {
+            return Err(DatabaseError::Validation);
+        }
+        let (live, staged, retained): (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT max(oid::bigint) FILTER (WHERE datname = $1),
+                    max(oid::bigint) FILTER (WHERE datname = $2),
+                    max(oid::bigint) FILTER (WHERE datname = $3)
+             FROM pg_catalog.pg_database WHERE datname IN ($1, $2, $3)",
+        )
+        .bind(target.0.as_str())
+        .bind(staging.0.as_str())
+        .bind(rollback.as_str())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        let aliases = (live, staged, retained);
+        let state = if aliases == (Some(target.1), Some(staging.1), None) {
+            PostgresCutoverState::Prepared
+        } else if aliases == (Some(staging.1), None, Some(target.1)) {
+            PostgresCutoverState::Committed
+        } else {
+            PostgresCutoverState::Diverged
+        };
+        Ok(state)
     }
 
     pub async fn verify_disabled_events(

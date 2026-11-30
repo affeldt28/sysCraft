@@ -104,6 +104,8 @@ pub struct Manifest {
 pub struct RecoveryState {
     #[serde(default)]
     pub volume_exchange: Option<VolumeExchange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postgres_exchange: Option<PostgresExchange>,
     #[serde(default)]
     pub workspace: Option<String>,
     #[serde(default)]
@@ -120,4 +122,11 @@ pub struct VolumeExchange {
     pub original: (u64, u64),
     pub restored: (u64, u64),
     pub verified_files: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PostgresExchange {
+    pub original_oid: i64,
+    pub staged_oid: i64,
+    pub verified_tables: usize,
 }

@@ -928,6 +928,17 @@ pub struct DatabaseRestoreTarget {
     pub name: String,
     pub password: Secret,
     pub instance: crate::databases::InstanceSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overwrite: Option<PostgresRestoreTarget>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostgresRestoreTarget {
+    pub database_id: String,
+    pub owner_id: String,
+    pub name: String,
+    pub password: Secret,
 }
 
 impl std::fmt::Debug for DatabaseRestoreTarget {
@@ -959,11 +970,53 @@ impl DatabaseRestoreTarget {
             return Err(ApiError::Validation);
         }
         Identifier::new(self.instance.configuration.engine, &self.name)?;
+        if let Some(overwrite) = &self.overwrite {
+            identifier(&overwrite.database_id)?;
+            identifier(&overwrite.owner_id)?;
+            if self.instance.configuration.engine != Engine::Postgres
+                || overwrite.database_id == self.database_id
+                || overwrite.owner_id == self.account_id
+                || overwrite.name == self.name
+            {
+                return Err(ApiError::Validation);
+            }
+            Identifier::new(Engine::Postgres, &overwrite.name)?;
+            Password::new(overwrite.password.0.clone())?;
+        }
         let mut instance_op = op.clone();
         instance_op.resource_id = self.instance_id.clone();
         instance_op.project_id = self.instance_id.clone();
         self.instance.validate(&instance_op)
     }
+}
+
+async fn postgres_restore_owner(
+    store: &Store,
+    staging: &DatabaseRestoreTarget,
+    live: &PostgresRestoreTarget,
+) -> std::result::Result<Identifier, ApiError> {
+    let journal = store.journal.lock().await;
+    let instance = journal
+        .databases
+        .get(&staging.instance_id)
+        .ok_or(ApiError::Forbidden)?;
+    let grant_prefix = format!("{}:", live.database_id);
+    let owner_grant = format!("{grant_prefix}{}", live.owner_id);
+    if instance.databases.get(&live.database_id) != Some(&live.name)
+        || instance.owners.get(&live.database_id) != Some(&live.owner_id)
+        || instance
+            .grants
+            .keys()
+            .any(|grant| grant.starts_with(&grant_prefix) && grant != &owner_grant)
+    {
+        return Err(ApiError::Conflict);
+    }
+    let username = instance
+        .users
+        .get(&live.owner_id)
+        .and_then(|identity| identity.strip_suffix('@'))
+        .ok_or(ApiError::Forbidden)?;
+    Ok(Identifier::new(Engine::Postgres, username)?)
 }
 
 pub(super) async fn restore_database(
@@ -1027,6 +1080,20 @@ pub(super) async fn restore_database(
     .await?;
     let name = Identifier::new(engine, &target_spec.name)?;
     let account_name = Identifier::new(engine, &account)?;
+    let live_owner = if let Some(live) = &target_spec.overwrite {
+        let owner = postgres_restore_owner(store, target_spec, live).await?;
+        Client::verify_password(
+            engine,
+            &endpoint,
+            &owner,
+            &Password::new(live.password.0.clone())?,
+            Some(&Identifier::new(engine, &live.name)?),
+        )
+        .await?;
+        Some(owner)
+    } else {
+        None
+    };
     if admin.database_exists(&name).await?
         || admin.user_exists(&account_name, host.as_deref()).await?
     {
@@ -1217,7 +1284,229 @@ pub(super) async fn restore_database(
         .await
         .map_err(|_| ApiError::Internal)?;
     }
+    if let (Ok(result), Some(live), Some(owner)) = (&result, &target_spec.overwrite, live_owner) {
+        return Box::pin(cutover_postgres_restore(
+            store,
+            op,
+            target_spec,
+            live,
+            &endpoint,
+            owner,
+            result["verified_tables"]
+                .as_u64()
+                .ok_or(ApiError::Internal)? as usize,
+        ))
+        .await;
+    }
     result
+}
+
+async fn cutover_postgres_restore(
+    store: &Store,
+    op: &Operation,
+    staging: &DatabaseRestoreTarget,
+    live: &PostgresRestoreTarget,
+    endpoint: &syscraft_database::client::Target,
+    owner: Identifier,
+    verified_tables: usize,
+) -> std::result::Result<Value, ApiError> {
+    let stage_name = Identifier::new(Engine::Postgres, &staging.name)?;
+    let live_name = Identifier::new(Engine::Postgres, &live.name)?;
+    let rollback = Identifier::new(
+        Engine::Postgres,
+        &format!("rollback_{}", op.id.replace('-', "")),
+    )?;
+    let provisioner = service_user(&staging.instance_id, false);
+    let password = Password::new(staging.instance.admin_password.clone())?;
+    let mut admin = Client::connect(Engine::Postgres, endpoint, &provisioner, &password).await?;
+    if admin.postgres_database_oid(&rollback).await?.is_some() {
+        return Err(ApiError::Conflict);
+    }
+    let original_oid = admin
+        .postgres_database_oid(&live_name)
+        .await?
+        .ok_or(ApiError::Conflict)?;
+    let staged_oid = admin
+        .postgres_database_oid(&stage_name)
+        .await?
+        .ok_or(ApiError::Conflict)?;
+    {
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(op.id.clone())
+            .or_default()
+            .postgres_exchange = Some(super::models::PostgresExchange {
+            original_oid,
+            staged_oid,
+            verified_tables,
+        });
+        store.save(&journal).await?;
+    }
+    super::coordinator::stage(store, op, "preparing_database_cutover", 80).await?;
+    let mut prepared = Client::connect_database(
+        Engine::Postgres,
+        endpoint,
+        &provisioner,
+        &password,
+        &stage_name,
+    )
+    .await?;
+    prepared
+        .prepare_postgres_cutover_owner(
+            staged_oid,
+            &Identifier::new(Engine::Postgres, &staging.account())?,
+            &owner,
+        )
+        .await?;
+    drop(prepared);
+    Client::verify_password(
+        Engine::Postgres,
+        endpoint,
+        &owner,
+        &Password::new(live.password.0.clone())?,
+        Some(&stage_name),
+    )
+    .await?;
+    super::coordinator::stage(store, op, "exchanging_postgres_databases", 90).await?;
+    admin
+        .exchange_postgres_databases(
+            (&live_name, original_oid),
+            (&stage_name, staged_oid),
+            &rollback,
+        )
+        .await?;
+    finish_postgres_restore(
+        store,
+        staging,
+        live,
+        endpoint,
+        &owner,
+        &rollback,
+        verified_tables,
+    )
+    .await
+}
+
+async fn finish_postgres_restore(
+    store: &Store,
+    staging: &DatabaseRestoreTarget,
+    live: &PostgresRestoreTarget,
+    endpoint: &syscraft_database::client::Target,
+    owner: &Identifier,
+    rollback: &Identifier,
+    verified_tables: usize,
+) -> std::result::Result<Value, ApiError> {
+    let restored = Client::verify_restored_database(
+        Engine::Postgres,
+        endpoint,
+        owner,
+        &Password::new(live.password.0.clone())?,
+        &Identifier::new(Engine::Postgres, &live.name)?,
+    )
+    .await?;
+    if restored.len() != verified_tables {
+        return Err(BackupError::Integrity.into());
+    }
+    let mut journal = store.journal.lock().await;
+    let instance = journal
+        .databases
+        .get_mut(&staging.instance_id)
+        .ok_or(ApiError::Internal)?;
+    instance
+        .databases
+        .insert(staging.database_id.clone(), rollback.as_str().into());
+    instance
+        .owners
+        .insert(staging.database_id.clone(), live.owner_id.clone());
+    instance
+        .grants
+        .remove(&format!("{}:{}", staging.database_id, staging.account_id));
+    store.save(&journal).await?;
+    Ok(json!({
+        "verification": "restore_tested",
+        "restored_resource_id": live.database_id,
+        "rollback_database": rollback.as_str(),
+        "rollback_resource_id": staging.database_id,
+        "verified_tables": verified_tables,
+    }))
+}
+
+pub(crate) async fn recover_postgres_exchange(
+    store: &Store,
+    op: &Operation,
+    spec: &super::coordinator::Spec,
+) -> std::result::Result<Option<Value>, ApiError> {
+    use syscraft_database::models::PostgresCutoverState;
+    let super::coordinator::Request::RestoreDatabase {
+        target: staging, ..
+    } = &spec.request
+    else {
+        return Ok(None);
+    };
+    let Some(live) = &staging.overwrite else {
+        return Ok(None);
+    };
+    let checkpoint = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&op.id)
+        .and_then(|state| state.postgres_exchange.clone());
+    let Some(checkpoint) = checkpoint else {
+        return Ok(None);
+    };
+    spec.validate(op)?;
+    let owner = postgres_restore_owner(store, staging, live).await?;
+    let docker = crate::docker::connect()?;
+    let (_, endpoint, _) = target(&docker, store, &staging.instance_id, Engine::Postgres).await?;
+    let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+    let live_name = Identifier::new(Engine::Postgres, &live.name)?;
+    let stage_name = Identifier::new(Engine::Postgres, &staging.name)?;
+    let rollback = Identifier::new(
+        Engine::Postgres,
+        &format!("rollback_{}", op.id.replace('-', "")),
+    )?;
+    let mut admin = Client::connect(
+        Engine::Postgres,
+        &endpoint,
+        &service_user(&staging.instance_id, false),
+        &Password::new(staging.instance.admin_password.clone())?,
+    )
+    .await?;
+    if admin
+        .postgres_cutover_state(
+            (&live_name, checkpoint.original_oid),
+            (&stage_name, checkpoint.staged_oid),
+            &rollback,
+        )
+        .await?
+        != PostgresCutoverState::Committed
+    {
+        return Err(ApiError::Conflict);
+    }
+    let result = finish_postgres_restore(
+        store,
+        staging,
+        live,
+        &endpoint,
+        &owner,
+        &rollback,
+        checkpoint.verified_tables,
+    )
+    .await?;
+    let workspace = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&op.id)
+        .and_then(|state| state.workspace.clone());
+    if let Some(workspace) = workspace {
+        super::repository::remove_recorded_workspace(&super::coordinator::root(), &workspace)?;
+    }
+    Ok(Some(result))
 }
 
 async fn discard_interrupted_database(

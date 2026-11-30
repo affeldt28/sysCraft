@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+/// The catalog layout corresponding to a recorded PostgreSQL cutover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostgresCutoverState {
+    Prepared,
+    Committed,
+    Diverged,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Engine {
