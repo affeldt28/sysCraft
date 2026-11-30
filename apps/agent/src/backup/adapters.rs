@@ -1323,9 +1323,8 @@ async fn cutover_postgres_restore(
         return Err(ApiError::Conflict);
     }
     let original_oid = admin
-        .postgres_database_oid(&live_name)
-        .await?
-        .ok_or(ApiError::Conflict)?;
+        .postgres_overwrite_target_oid(&live_name, &owner)
+        .await?;
     let staged_oid = admin
         .postgres_database_oid(&stage_name)
         .await?
@@ -1358,6 +1357,22 @@ async fn cutover_postgres_restore(
             &Identifier::new(Engine::Postgres, &staging.account())?,
             &owner,
         )
+        .await?;
+    let owner_policy = store
+        .journal
+        .lock()
+        .await
+        .databases
+        .get(&staging.instance_id)
+        .and_then(|instance| {
+            instance
+                .grants
+                .get(&format!("{}:{}", live.database_id, live.owner_id))
+        })
+        .cloned()
+        .ok_or(ApiError::Forbidden)?;
+    prepared
+        .postgres_permissions(&stage_name, &owner, &owner, &owner_policy)
         .await?;
     drop(prepared);
     Client::verify_password(

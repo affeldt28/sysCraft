@@ -144,6 +144,37 @@ impl Client {
             .map_err(DatabaseError::from)
     }
 
+    /// Resolve a live overwrite target only while its native owner and
+    /// database-wide access agree with the managed application owner.
+    pub async fn postgres_overwrite_target_oid(
+        &mut self,
+        database: &Identifier,
+        owner: &Identifier,
+    ) -> Result<i64, DatabaseError> {
+        let Self::Postgres(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let oid = sqlx::query_scalar(
+            "SELECT db.oid::bigint
+             FROM pg_catalog.pg_database AS db
+             JOIN pg_catalog.pg_roles AS role ON role.oid = db.datdba
+             WHERE db.datname = $1 AND role.rolname = $2
+               AND NOT db.datistemplate AND db.datallowconn
+               AND NOT EXISTS (
+                 SELECT 1 FROM pg_catalog.aclexplode(
+                   coalesce(db.datacl, pg_catalog.acldefault('d', db.datdba))
+                 ) AS access
+                 WHERE access.grantee <> db.datdba
+               )",
+        )
+        .bind(database.as_str())
+        .bind(owner.as_str())
+        .fetch_optional(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        oid.ok_or(DatabaseError::Conflict)
+    }
+
     /// Read all three aliases in a single catalog snapshot after an interrupted cutover.
     pub async fn postgres_cutover_state(
         &mut self,
