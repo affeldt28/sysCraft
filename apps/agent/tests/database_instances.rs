@@ -906,8 +906,11 @@ async fn verify_logical_restore(
                 json!({"kind":"delete_database","id":stage_id,"name":rollback,"acknowledge_no_backup":true}),
                 json!({"kind":"delete_user","id":stage_account,"username":format!("restore_{}", stage_account.replace('-', "")),"host":null,"acknowledge_wildcard":false}),
             ] {
+                let kind = mutation["kind"].as_str().unwrap().to_owned();
                 cleanup.mutation = Some(serde_json::from_value(mutation).unwrap());
-                execute(store, operation, &cleanup).await.unwrap();
+                execute(store, operation, &cleanup)
+                    .await
+                    .unwrap_or_else(|error| panic!("overwrite fixture cleanup {kind}: {error}"));
             }
             eprintln!("Verified PostgreSQL agent overwrite with retained original data");
         })

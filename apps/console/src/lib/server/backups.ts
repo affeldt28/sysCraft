@@ -802,6 +802,10 @@ export async function backupOverview() {
 			...restore,
 			filesVerified: verification?.level === 'files_verified',
 			resourceVerified: verification?.level === 'restore_tested',
+			rollbackDatabase:
+				typeof verification?.rollbackDatabase === 'string'
+					? verification.rollbackDatabase
+					: null,
 			rollbackVolume:
 				typeof verification?.rollbackVolume === 'string'
 					? verification.rollbackVolume

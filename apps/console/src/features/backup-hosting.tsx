@@ -909,6 +909,82 @@ export function BackupHosting({
 							}}
 						/>
 					)}
+					{detailed.resourceType === 'database' &&
+						detailed.engine === 'postgres' &&
+						restoreTargets.length > 0 && (
+							<FieldsForm
+								key={`overwrite-${detailed.id}`}
+								title="Overwrite an existing PostgreSQL database"
+								description="Disconnect applications from the target before restoring. SysCraft keeps the previous database under a separate rollback name."
+								fields={[
+									{
+										name: 'instance',
+										label: 'Target database instance',
+										options: restoreTargets.map((target) => ({
+											value: target.id,
+											label: target.name,
+										})),
+										required: true,
+									},
+									{
+										name: 'target',
+										label: 'Existing database name',
+										required: true,
+									},
+									{
+										name: 'confirmation',
+										label: 'Retype the existing database name',
+										required: true,
+									},
+									{
+										name: 'acknowledge',
+										label: 'Overwrite and service downtime',
+										options: [
+											{
+												value: 'confirmed',
+												label: 'I accept that the target data will be replaced and applications must disconnect during the restore',
+											},
+										],
+										required: true,
+									},
+								]}
+								initial={{
+									instance: '',
+									target: '',
+									confirmation: '',
+									acknowledge: '',
+								}}
+								submit="Queue database overwrite"
+								successMessage="Database overwrite queued."
+								onSave={async ({ instance, target, confirmation, acknowledge }) => {
+									if (
+										!instance ||
+										!target ||
+										confirmation !== target ||
+										acknowledge !== 'confirmed'
+									) {
+										throw new Error(
+											'Retype the target name and acknowledge overwrite and downtime.',
+										);
+									}
+									unwrap(
+										await createBackupRestore({
+											data: {
+												idempotencyKey: crypto.randomUUID(),
+												snapshotId: detailed.id,
+												mode: 'overwrite',
+												targetName: target,
+												targetInstanceId: instance,
+												confirmName: confirmation,
+												acknowledgeDataLoss: true,
+												acknowledgeDowntime: true,
+											},
+										}),
+									);
+									refresh();
+								}}
+							/>
+						)}
 					<DataTable
 						rows={(data?.restores ?? []).filter(
 							(restore) => restore.snapshotId === detailed.id,
@@ -925,23 +1001,32 @@ export function BackupHosting({
 											? 'Files restored and verified'
 											: '—',
 							},
-							...(detailed.resourceType === 'volume'
+							...(detailed.resourceType === 'volume' ||
+							(detailed.resourceType === 'database' && detailed.engine === 'postgres')
 								? [
 										{
 											key: 'rollback',
-											label: 'Rollback volume',
+											label:
+												detailed.resourceType === 'volume'
+													? 'Rollback volume'
+													: 'Rollback database',
 											value: (
 												restore: NonNullable<
 													typeof data
 												>['restores'][number],
-											) => restore.rollbackVolume ?? '—',
+											) =>
+												restore.rollbackVolume ??
+												restore.rollbackDatabase ??
+												'—',
 											render: (
 												restore: NonNullable<
 													typeof data
 												>['restores'][number],
 											) => (
 												<span className="break-all">
-													{restore.rollbackVolume ?? '—'}
+													{restore.rollbackVolume ??
+														restore.rollbackDatabase ??
+														'—'}
 												</span>
 											),
 										},

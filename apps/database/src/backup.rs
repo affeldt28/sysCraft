@@ -39,7 +39,7 @@ impl Client {
                   AND NOT EXISTS (
                     SELECT 1 FROM pg_shdepend AS dependency
                     WHERE dependency.refclassid = 'pg_authid'::regclass
-                      AND dependency.refobjid = owner.oid AND dependency.deptype = 'o'
+                      AND dependency.refobjid = owner.oid
                       AND dependency.dbid = 0
                       AND (dependency.classid <> 'pg_database'::regclass OR dependency.objid <> db.oid)
                   )
@@ -55,11 +55,17 @@ impl Client {
         }
         let source = staging_owner.quoted(Engine::Postgres);
         let destination = live_owner.quoted(Engine::Postgres);
-        let statement = format!("REASSIGN OWNED BY {source} TO {destination}");
-        sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
-            .execute(&mut *transaction)
-            .await
-            .map_err(DatabaseError::from)?;
+        // After reassignment, remove the staging role's grants and default ACLs
+        // in this database before promoting it.
+        for statement in [
+            format!("REASSIGN OWNED BY {source} TO {destination}"),
+            format!("DROP OWNED BY {source} RESTRICT"),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(statement.as_str()))
+                .execute(&mut *transaction)
+                .await
+                .map_err(DatabaseError::from)?;
+        }
         transaction.commit().await.map_err(DatabaseError::from)
     }
 
