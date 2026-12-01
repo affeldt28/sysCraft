@@ -262,6 +262,7 @@ export type WebsiteRuntime = z.infer<typeof websiteRuntimeSchema>;
 export type WebsiteCreate = z.infer<typeof websiteCreateSchema>;
 export type WebsiteCommand = z.infer<typeof websiteCommandSchema>;
 export const websiteObservationSchema = z.object({
+	restored_resource_id: z.uuid().optional(),
 	status: z.enum([
 		'provisioning',
 		'running',

@@ -494,6 +494,7 @@ export async function tick() {
 							receipt.status === 'Succeeded' &&
 								observation.success &&
 								observation.data.steps.includes('wordpress_restore_verified'),
+							observation.success ? observation.data.restored_resource_id : undefined,
 						);
 					}
 					if (observation.success) {
@@ -829,7 +830,7 @@ export async function cancelOperation(id: string, actor: string) {
 				.where(eq(securityInstallations.serverId, row.serverId));
 		}
 		if (row.resourceType === 'backup_repository' || row.type === 'website_deploy')
-			await (await import('./backups')).cancelBackupReservation(tx, id);
+			await (await import('./backups')).cancelBackupReservation(tx, row);
 		if (row.resourceType === 'database_instance') {
 			if (row.type === 'database_instance_deploy') {
 				await tx

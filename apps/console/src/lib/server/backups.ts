@@ -41,6 +41,7 @@ import {
 	operations,
 	servers,
 	user,
+	websites,
 } from './db/schema';
 import { enrollments } from './enrollment';
 import { ControlError } from './errors';
@@ -494,7 +495,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			});
 			return operation;
 		}
-		if (input.mode === 'overwrite') {
+		if (input.mode === 'overwrite' && snapshot.resourceType !== 'website') {
 			if (snapshot.resourceType !== 'volume' || input.targetInstanceId)
 				throw new ControlError('validation_error');
 			const { repository: repo } = await repository(snapshot.repositoryId, tx);
@@ -537,12 +538,31 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			});
 			return operation;
 		}
-		if (input.mode === 'new' && snapshot.resourceType === 'website') {
+		if (
+			(input.mode === 'new' || input.mode === 'overwrite') &&
+			snapshot.resourceType === 'website'
+		) {
 			if (input.targetInstanceId) throw new ControlError('validation_error');
 			const runtime = websiteRuntimeSchema.safeParse(snapshot.metadata.wordpress_runtime);
 			if (!runtime.success || runtime.data.type !== 'wordpress')
 				throw new ControlError('validation_error');
 			const { repository: repo } = await repository(snapshot.repositoryId, tx);
+			const [live] =
+				input.mode === 'overwrite'
+					? await tx
+							.select({ id: websites.id })
+							.from(websites)
+							.where(
+								and(
+									eq(websites.serverId, repo.serverId),
+									eq(websites.primaryDomain, input.targetName),
+									eq(websites.type, 'wordpress'),
+									eq(websites.observedState, 'running'),
+									isNull(websites.deletedAt),
+								),
+							)
+					: [];
+			if (input.mode === 'overwrite' && !live) throw new ControlError('not_found');
 			const [host] = await tx.select().from(servers).where(eq(servers.id, repo.serverId));
 			const identity = host && enrollments(process.env)[host.endpointRef]?.identity;
 			if (!host || !identity) throw new ControlError('agent_unavailable');
@@ -553,7 +573,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 				tx,
 				{
 					idempotencyKey: input.idempotencyKey,
-					name: input.targetName,
+					name: live ? `Restore for ${input.targetName}`.slice(0, 100) : input.targetName,
 					title: input.targetName,
 					description: '',
 					serverId: host.id,
@@ -575,6 +595,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 							...source,
 							repository: await repositorySpec(repo.id, tx),
 							limits,
+							...(live ? { overwrite_site_id: live.id } : {}),
 						},
 					},
 				},
@@ -583,7 +604,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 				id: crypto.randomUUID(),
 				snapshotId: snapshot.id,
 				operationId,
-				targetResourceId: siteId,
+				targetResourceId: live?.id ?? siteId,
 				mode: input.mode,
 			});
 			const [operation] = await tx
@@ -1589,6 +1610,7 @@ export async function recordWebsiteRestore(
 	id: string,
 	status: string,
 	verified: boolean,
+	restoredResourceId?: string,
 ) {
 	const terminal = ['Succeeded', 'Failed', 'Interrupted', 'Cancelled'].includes(status);
 	const [restore] = await tx
@@ -1603,6 +1625,12 @@ export async function recordWebsiteRestore(
 		.returning();
 	if (!restore) return;
 	if (status === 'Succeeded' && !verified) throw new ControlError('agent_unavailable');
+	if (
+		status === 'Succeeded' &&
+		restore.mode === 'overwrite' &&
+		(!restoredResourceId || restoredResourceId !== restore.targetResourceId)
+	)
+		throw new ControlError('agent_unavailable');
 	if (verified) {
 		await tx
 			.update(backupSnapshots)
@@ -1611,29 +1639,31 @@ export async function recordWebsiteRestore(
 	}
 }
 
-export async function cancelBackupReservation(tx: Transaction, id: string) {
+export async function cancelBackupReservation(
+	tx: Transaction,
+	operation: Pick<typeof operations.$inferSelect, 'id' | 'type' | 'payload'>,
+) {
+	const { id } = operation;
 	const [restore] = await tx
 		.update(backupRestores)
 		.set({ status: 'Cancelled', completedAt: new Date() })
 		.where(eq(backupRestores.operationId, id))
 		.returning();
-	if (
-		restore?.targetResourceId &&
-		(
-			await tx
-				.select({ id: managedDatabases.id })
-				.from(managedDatabases)
-				.where(eq(managedDatabases.id, restore.targetResourceId))
-		).length
-	) {
+	if (restore?.targetResourceId && operation.type === 'backup_restore_database') {
+		const stagingId =
+			restore.mode === 'overwrite'
+				? z
+						.object({ backupTransition: z.object({ databaseStageId: z.uuid() }) })
+						.parse(unseal(operation.payload!)).backupTransition.databaseStageId
+				: restore.targetResourceId;
 		await tx
 			.update(managedDatabases)
 			.set({ desiredState: 'deleted', observedState: 'deleted', deletedAt: new Date() })
-			.where(eq(managedDatabases.id, restore.targetResourceId));
+			.where(eq(managedDatabases.id, stagingId));
 		await tx
 			.update(databaseUsers)
 			.set({ status: 'deleted', deletedAt: new Date() })
-			.where(eq(databaseUsers.id, componentId(restore.targetResourceId, 'restore-account')));
+			.where(eq(databaseUsers.id, componentId(stagingId, 'restore-account')));
 	}
 	await tx
 		.update(backupRuns)
