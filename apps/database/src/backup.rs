@@ -3,11 +3,45 @@ use crate::{
     DatabaseError,
     client::Client,
     credentials::Password,
-    models::{Engine, PostgresCutoverState},
+    models::{Engine, Permissions, PostgresCutoverState},
     validation::Identifier,
 };
 use sqlx::{Connection, Row};
 impl Client {
+    pub async fn verify_maria_restore_scope(
+        &mut self,
+        database: &Identifier,
+        account: &Identifier,
+        policy: &Permissions,
+    ) -> Result<bool, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let Permissions::Mariadb { privileges } = policy else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let schema: Option<(String, String)> = sqlx::query_as(
+            "SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+        )
+        .bind(database.as_str())
+        .fetch_optional(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        let Some((charset, collation)) = schema else {
+            return Ok(false);
+        };
+        let actual = self
+            .maria_effective_permissions(database, account, "%")
+            .await?;
+        Ok(charset == "utf8mb4"
+            && collation == "utf8mb4_unicode_ci"
+            && actual.len() == privileges.len()
+            && privileges
+                .iter()
+                .all(|privilege| actual.iter().any(|grant| grant == privilege.sql())))
+    }
+
     /// Transfer a verified staging database and its objects to the live role.
     /// The caller connects to the staging database via the managed provisioner.
     pub async fn prepare_postgres_cutover_owner(

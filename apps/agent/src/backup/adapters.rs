@@ -1246,8 +1246,12 @@ pub(super) async fn restore_database(
                 &name,
             )
             .await?;
-            if (manifest.metadata["routines"] == true
-                && !restored.backup_capabilities(&name).await?.0)
+            let policy = Permissions::preset(engine, PermissionPreset::ApplicationOwner);
+            if !restored
+                .verify_maria_restore_scope(&name, &account_name, &policy)
+                .await?
+                || (manifest.metadata["routines"] == true
+                    && !restored.backup_capabilities(&name).await?.0)
                 || !restored
                     .verify_disabled_events(&name, manifest.metadata["events"] == true)
                     .await?
