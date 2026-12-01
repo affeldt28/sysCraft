@@ -170,7 +170,10 @@ if (hosting) {
 }
 const agent = hosting
 	? spawn('docker', ['start', '--attach', testAgentId!], { stdio: 'ignore' })
-	: spawn(`${root}/target/debug/syscraft-agent`, [], { env, stdio: 'ignore' });
+	: spawn(`${root}/target/debug/syscraft-agent`, [], {
+			env,
+			stdio: realBackup ? ['ignore', 'ignore', 'inherit'] : 'ignore',
+		});
 
 if (process.env.SYSCRAFT_TEST_AGENT_PID_FILE)
 	await writeFile(process.env.SYSCRAFT_TEST_AGENT_PID_FILE, String(agent.pid), { mode: 0o600 });

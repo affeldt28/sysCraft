@@ -1823,7 +1823,7 @@ async fn restore_native_volume(
 ) -> std::result::Result<Value, ApiError> {
     let docker = crate::docker::connect()?;
     verify_detached_native_volume(&docker, store, target, name).await?;
-    let tested = test_volume(store, op, session, archive).await?;
+    let tested = Box::pin(test_volume(store, op, session, archive)).await?;
     let readback = session.workspace.join("volume-readback.tar");
     std::fs::remove_file(&readback).map_err(|_| BackupError::Storage)?;
     verify_detached_native_volume(&docker, store, target, name).await?;

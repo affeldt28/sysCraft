@@ -308,14 +308,14 @@ pub async fn execute(
             "volume",
         )
         .await?;
-        super::adapters::restore_volume(
+        Box::pin(super::adapters::restore_volume(
             store,
             operation,
             &session,
             &directory.join("files.tar"),
             name,
             overwrite_resource_id.as_deref(),
-        )
+        ))
         .await?
     } else {
         repository_command(&session, &spec.request).await?
