@@ -189,7 +189,7 @@ This replacement takes place in multiple steps. If it is interrupted after the
 rollback copy is verified, use the rollback volume shown in restore history to
 recover the previous data before reconnecting applications.
 
-### Restore WordPress as a new site
+### Restore WordPress
 
 Select a WordPress snapshot with recorded runtime settings and choose
 **Restore as a new WordPress site**. SysCraft creates a separate files volume,
@@ -198,7 +198,14 @@ generates a fresh WordPress configuration, restores the archived files and
 database, and updates the site URLs with WP-CLI. Only after file readback,
 database, and local HTTP checks pass does it install the development hostname
 route and verify HTTP through Traefik. Existing WordPress user accounts are
-retained. Restoring over an existing WordPress site remains open.
+retained.
+
+Choose **Overwrite an existing WordPress site** to restore onto a live
+hostname on the same server. Enter the primary hostname twice and acknowledge
+replacement and downtime. SysCraft first restores and verifies a separate
+staging site. It then updates the staged site's canonical URL and switches the
+live route through Traefik. If the live HTTP check fails, the agent restores
+the prior route. The previous site's files and database are retained.
 
 After an interrupted WordPress restore, recovery removes the recorded temporary
 workspace and the verified import helper. If provisioning reached the staging

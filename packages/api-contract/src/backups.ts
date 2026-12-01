@@ -139,13 +139,17 @@ export const backupRestoreSchema = z
 		idempotencyKey: z.uuid(),
 		snapshotId: z.uuid(),
 		mode: z.enum(['test', 'new', 'overwrite', 'files']),
-		targetName: name,
+		targetName: z.string().trim().min(1).max(253),
 		targetInstanceId: z.uuid().optional(),
-		confirmName: z.string().optional(),
+		confirmName: z.string().max(253).optional(),
 		acknowledgeDataLoss: z.boolean().default(false),
 		acknowledgeDowntime: z.boolean().default(false),
 	})
-	.strict();
+	.strict()
+	.refine((value) => value.mode === 'overwrite' || value.targetName.length <= 100, {
+		path: ['targetName'],
+		message: 'Target name is too long',
+	});
 export const backupSnapshotSchema = z.object({
 	id: z.string().regex(/^[a-f0-9]{64}$/),
 	time: z.string().max(100),

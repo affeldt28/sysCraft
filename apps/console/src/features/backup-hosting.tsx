@@ -768,6 +768,60 @@ export function BackupHosting({
 							}}
 						/>
 					)}
+					{detailed.websiteRestoreAvailable && (
+						<FieldsForm
+							key={`overwrite-${detailed.id}`}
+							title="Overwrite an existing WordPress site"
+							description="SysCraft verifies a staged restore before switching the live hostname. The original site and its data are retained."
+							fields={[
+								{ name: 'target', label: 'Live primary hostname', required: true },
+								{
+									name: 'confirmation',
+									label: 'Retype the live primary hostname',
+									required: true,
+								},
+								{
+									name: 'acknowledge',
+									label: 'Overwrite and service downtime',
+									options: [
+										{
+											value: 'confirmed',
+											label: 'I accept that the staged site will replace the live site and service may be interrupted',
+										},
+									],
+									required: true,
+								},
+							]}
+							initial={{ target: '', confirmation: '', acknowledge: '' }}
+							submit="Queue WordPress overwrite"
+							successMessage="WordPress overwrite queued."
+							onSave={async ({ target, confirmation, acknowledge }) => {
+								if (
+									!target ||
+									confirmation !== target ||
+									acknowledge !== 'confirmed'
+								) {
+									throw new Error(
+										'Retype the live hostname and acknowledge overwrite and downtime.',
+									);
+								}
+								unwrap(
+									await createBackupRestore({
+										data: {
+											idempotencyKey: crypto.randomUUID(),
+											snapshotId: detailed.id,
+											mode: 'overwrite',
+											targetName: target,
+											confirmName: confirmation,
+											acknowledgeDataLoss: true,
+											acknowledgeDowntime: true,
+										},
+									}),
+								);
+								refresh();
+							}}
+						/>
+					)}
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
 							title="Test volume restore"
