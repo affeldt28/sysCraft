@@ -108,6 +108,8 @@ pub struct RecoveryState {
     pub native_volume_copy_started: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub postgres_exchange: Option<PostgresExchange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maria_exchange: Option<String>,
     #[serde(default)]
     pub workspace: Option<String>,
     #[serde(default)]

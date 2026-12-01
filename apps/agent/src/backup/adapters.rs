@@ -944,12 +944,12 @@ pub struct DatabaseRestoreTarget {
     pub password: Secret,
     pub instance: crate::databases::InstanceSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub overwrite: Option<PostgresRestoreTarget>,
+    pub overwrite: Option<DatabaseOverwriteTarget>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct PostgresRestoreTarget {
+pub struct DatabaseOverwriteTarget {
     pub database_id: String,
     pub owner_id: String,
     pub name: String,
@@ -988,14 +988,13 @@ impl DatabaseRestoreTarget {
         if let Some(overwrite) = &self.overwrite {
             identifier(&overwrite.database_id)?;
             identifier(&overwrite.owner_id)?;
-            if self.instance.configuration.engine != Engine::Postgres
-                || overwrite.database_id == self.database_id
+            if overwrite.database_id == self.database_id
                 || overwrite.owner_id == self.account_id
                 || overwrite.name == self.name
             {
                 return Err(ApiError::Validation);
             }
-            Identifier::new(Engine::Postgres, &overwrite.name)?;
+            Identifier::new(self.instance.configuration.engine, &overwrite.name)?;
             Password::new(overwrite.password.0.clone())?;
         }
         let mut instance_op = op.clone();
@@ -1008,7 +1007,7 @@ impl DatabaseRestoreTarget {
 async fn postgres_restore_owner(
     store: &Store,
     staging: &DatabaseRestoreTarget,
-    live: &PostgresRestoreTarget,
+    live: &DatabaseOverwriteTarget,
 ) -> std::result::Result<Identifier, ApiError> {
     let journal = store.journal.lock().await;
     let instance = journal
@@ -1032,6 +1031,39 @@ async fn postgres_restore_owner(
         .and_then(|identity| identity.strip_suffix('@'))
         .ok_or(ApiError::Forbidden)?;
     Ok(Identifier::new(Engine::Postgres, username)?)
+}
+
+async fn maria_restore_account(
+    store: &Store,
+    staging: &DatabaseRestoreTarget,
+    live: &DatabaseOverwriteTarget,
+) -> std::result::Result<(Identifier, syscraft_database::models::Permissions), ApiError> {
+    let journal = store.journal.lock().await;
+    let instance = journal
+        .databases
+        .get(&staging.instance_id)
+        .ok_or(ApiError::Forbidden)?;
+    let prefix = format!("{}:", live.database_id);
+    let grant = format!("{prefix}{}", live.owner_id);
+    if instance.databases.get(&live.database_id) != Some(&live.name)
+        || instance
+            .grants
+            .keys()
+            .any(|key| key.starts_with(&prefix) && key != &grant)
+    {
+        return Err(ApiError::Conflict);
+    }
+    let username = instance
+        .users
+        .get(&live.owner_id)
+        .and_then(|identity| identity.strip_suffix("@%"))
+        .ok_or(ApiError::Forbidden)?;
+    let policy = instance
+        .grants
+        .get(&grant)
+        .cloned()
+        .ok_or(ApiError::Forbidden)?;
+    Ok((Identifier::new(Engine::Mariadb, username)?, policy))
 }
 
 pub(super) async fn restore_database(
@@ -1095,7 +1127,9 @@ pub(super) async fn restore_database(
     .await?;
     let name = Identifier::new(engine, &target_spec.name)?;
     let account_name = Identifier::new(engine, &account)?;
-    let live_identity = if let Some(live) = &target_spec.overwrite {
+    let live_identity = if let Some(live) = &target_spec.overwrite
+        && !maria
+    {
         let owner = postgres_restore_owner(store, target_spec, live).await?;
         let live_name = Identifier::new(engine, &live.name)?;
         let oid = admin
@@ -1110,6 +1144,22 @@ pub(super) async fn restore_database(
         )
         .await?;
         Some((owner, oid))
+    } else {
+        None
+    };
+    let maria_identity = if let Some(live) = &target_spec.overwrite
+        && maria
+    {
+        let account = maria_restore_account(store, target_spec, live).await?;
+        Client::verify_password(
+            engine,
+            &endpoint,
+            &account.0,
+            &Password::new(live.password.0.clone())?,
+            Some(&Identifier::new(engine, &live.name)?),
+        )
+        .await?;
+        Some(account)
     } else {
         None
     };
@@ -1323,14 +1373,117 @@ pub(super) async fn restore_database(
         ))
         .await;
     }
+    if let (Ok(result), Some(live), Some(account)) =
+        (&result, &target_spec.overwrite, maria_identity)
+    {
+        return Box::pin(cutover_maria_restore(
+            store,
+            op,
+            target_spec,
+            live,
+            &endpoint,
+            account,
+            result["verified_tables"]
+                .as_u64()
+                .ok_or(ApiError::Internal)? as usize,
+        ))
+        .await;
+    }
     result
+}
+
+async fn cutover_maria_restore(
+    store: &Store,
+    op: &Operation,
+    staging: &DatabaseRestoreTarget,
+    live: &DatabaseOverwriteTarget,
+    endpoint: &syscraft_database::client::Target,
+    (account, policy): (Identifier, syscraft_database::models::Permissions),
+    verified_tables: usize,
+) -> std::result::Result<Value, ApiError> {
+    let engine = Engine::Mariadb;
+    let stage_name = Identifier::new(engine, &staging.name)?;
+    let live_name = Identifier::new(engine, &live.name)?;
+    let rollback = Identifier::new(engine, &format!("rollback_{}", op.id.replace('-', "")))?;
+    let mut admin = Client::connect(
+        engine,
+        endpoint,
+        &service_user(&staging.instance_id, false),
+        &Password::new(staging.instance.admin_password.clone())?,
+    )
+    .await?;
+    let mut monitor = Client::connect(
+        engine,
+        endpoint,
+        &service_user(&staging.instance_id, true),
+        &Password::new(staging.instance.monitor_password.clone())?,
+    )
+    .await?;
+    if admin.database_exists(&rollback).await?
+        || !admin
+            .verify_maria_restore_scope(&live_name, &account, &policy)
+            .await?
+    {
+        return Err(ApiError::Conflict);
+    }
+    {
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(op.id.clone())
+            .or_default()
+            .maria_exchange = Some(rollback.as_str().into());
+        store.save(&journal).await?;
+    }
+    super::coordinator::stage(store, op, "exchanging_mariadb_tables", 85).await?;
+    admin.create_database(&rollback, None).await?;
+    admin
+        .exchange_maria_tables(&mut monitor, &live_name, &stage_name, &rollback)
+        .await?;
+    let restored = Client::verify_restored_database(
+        engine,
+        endpoint,
+        &account,
+        &Password::new(live.password.0.clone())?,
+        &live_name,
+    )
+    .await?;
+    if restored.len() != verified_tables {
+        return Err(BackupError::Integrity.into());
+    }
+    admin
+        .maria_permissions(&rollback, &account, "%", true, &policy)
+        .await?;
+    admin.delete_database(&stage_name).await?;
+    let mut journal = store.journal.lock().await;
+    let instance = journal
+        .databases
+        .get_mut(&staging.instance_id)
+        .ok_or(ApiError::Internal)?;
+    instance
+        .databases
+        .insert(staging.database_id.clone(), rollback.as_str().into());
+    instance
+        .grants
+        .remove(&format!("{}:{}", staging.database_id, staging.account_id));
+    instance
+        .grants
+        .insert(format!("{}:{}", staging.database_id, live.owner_id), policy);
+    store.save(&journal).await?;
+    Ok(json!({
+        "verification": "restore_tested",
+        "restored_resource_id": live.database_id,
+        "rollback_database": rollback.as_str(),
+        "rollback_resource_id": staging.database_id,
+        "verified_tables": verified_tables,
+    }))
 }
 
 async fn cutover_postgres_restore(
     store: &Store,
     op: &Operation,
     staging: &DatabaseRestoreTarget,
-    live: &PostgresRestoreTarget,
+    live: &DatabaseOverwriteTarget,
     endpoint: &syscraft_database::client::Target,
     (owner, original_oid): (Identifier, i64),
     verified_tables: usize,
@@ -1435,7 +1588,7 @@ async fn cutover_postgres_restore(
 async fn finish_postgres_restore(
     store: &Store,
     staging: &DatabaseRestoreTarget,
-    live: &PostgresRestoreTarget,
+    live: &DatabaseOverwriteTarget,
     endpoint: &syscraft_database::client::Target,
     owner: &Identifier,
     rollback: &Identifier,
@@ -1500,6 +1653,9 @@ pub(crate) async fn recover_postgres_exchange(
     let Some(live) = &staging.overwrite else {
         return Ok(None);
     };
+    if staging.instance.configuration.engine != Engine::Postgres {
+        return Ok(None);
+    }
     let checkpoint = store
         .journal
         .lock()
@@ -2799,6 +2955,7 @@ pub async fn recover_interrupted(
                 .iter()
                 .any(|snapshot| tags.iter().all(|tag| snapshot.tags.contains(tag)))
         }
+        Request::RestoreDatabase { .. } if recovery.maria_exchange.is_some() => false,
         Request::RestoreDatabase { target, .. } => {
             Box::pin(discard_interrupted_database(store, op, target)).await?
         }
@@ -2831,7 +2988,10 @@ pub async fn recover_interrupted(
         _ => false,
     };
     let mut journal = store.journal.lock().await;
-    if recovery.volume_exchange.is_none() && recovery.native_volume_copy_started.is_none() {
+    if recovery.volume_exchange.is_none()
+        && recovery.native_volume_copy_started.is_none()
+        && recovery.maria_exchange.is_none()
+    {
         journal.backup_recovery.remove(&op.id);
     }
     store.save(&journal).await?;
