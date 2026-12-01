@@ -1847,7 +1847,7 @@ async fn restore_native_volume(
     let mut reader = helper_for(
         store,
         op,
-        &op.id,
+        &target.project_id,
         "busybox:1.37.0",
         vec![],
         vec![Mount {
@@ -1923,7 +1923,7 @@ async fn restore_native_volume(
     let mut writer = helper_for(
         store,
         op,
-        &op.id,
+        &target.project_id,
         "busybox:1.37.0",
         vec![],
         vec![Mount {
@@ -2609,26 +2609,31 @@ async fn remove_recorded_helpers(
     helpers: &[Owned],
 ) -> std::result::Result<(), ApiError> {
     let role = format!("backup-{}", op.id.replace('-', ""));
-    let native_overwrite = matches!(
-        &op.request,
-        Action::BackupOperation { spec }
-            if matches!(
-                &spec.request,
-                super::coordinator::Request::RestoreVolume { overwrite_resource_id: Some(_), .. }
-            )
-    );
+    let target_project = if let Action::BackupOperation { spec } = &op.request
+        && let super::coordinator::Request::RestoreVolume {
+            overwrite_resource_id: Some(target),
+            ..
+        } = &spec.request
+    {
+        Some(own(store, target, "volume").await?.project_id)
+    } else {
+        None
+    };
     for helper in helpers {
         let owner = own(store, &helper.resource_id, "container").await?;
         let standard = owner.resource_id == component(&owner.project_id, &role);
-        let volume_step = native_overwrite
-            && owner.project_id == op.id
-            && [
-                NATIVE_VOLUME_READER,
-                NATIVE_VOLUME_ROLLBACK_WRITER,
-                NATIVE_VOLUME_RESTORE_WRITER,
+        let volume_step = target_project.as_deref().is_some_and(|target_project| {
+            [
+                (target_project, NATIVE_VOLUME_READER),
+                (op.id.as_str(), NATIVE_VOLUME_ROLLBACK_WRITER),
+                (target_project, NATIVE_VOLUME_RESTORE_WRITER),
             ]
             .into_iter()
-            .any(|suffix| owner.resource_id == component(&op.id, &format!("{role}{suffix}")));
+            .any(|(project, suffix)| {
+                owner.project_id == project
+                    && owner.resource_id == component(project, &format!("{role}{suffix}"))
+            })
+        });
         if owner.docker_id != helper.docker_id || !(standard || volume_step) {
             return Err(ApiError::Forbidden);
         }
