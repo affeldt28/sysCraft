@@ -924,6 +924,60 @@ async fn verify_logical_restore(
             for database in [&live, &staged, &rollback] {
                 admin.delete_database(database).await.unwrap();
             }
+            // This fixture already tested routine and event restoration above.
+            // Capture a second snapshot with the table-only cutover topology.
+            let source_name = Identifier::new(engine, name).unwrap().quoted(engine);
+            command_to_file(
+                docker,
+                container,
+                command(format!(
+                    "DROP PROCEDURE {source_name}.count_proof; DROP EVENT {source_name}.later_proof;"
+                )),
+                test_environment(), None, None, 65536,
+            ).await.unwrap();
+            let (table_snapshot, _) = backup_request(store, &repo, &config, json!({
+                "command":"backup","source":{"type":"database","database":{
+                    "instance_id":instance_id,"database_id":source,"admin_password":instance.admin_password,
+                }},"policy_id":policy,"run_id":uuid::Uuid::new_v4(),"consistency":"best_effort"
+            })).await;
+            command_to_file(
+                docker, container,
+                command(format!("INSERT INTO {source_name}.proof VALUES (99)")),
+                test_environment(), None, None, 65536,
+            ).await.unwrap();
+            let stage_id = uuid::Uuid::new_v4().to_string();
+            let stage_account = syscraft_agent::hosting::component(&stage_id, "restore-account");
+            let stage_password = Password::generate().unwrap();
+            let (overwrite, _) = backup_request(store, &repo, &config, json!({
+                "command":"restore_database","snapshot_id":table_snapshot.result.unwrap()["snapshot"]["id"],
+                "resource_id":source,"policy_id":policy,"target":{
+                    "instance_id":instance_id,"database_id":stage_id,"account_id":stage_account,
+                    "name":"backup_fixture_overwrite","password":stage_password.expose(),"instance":spec,
+                    "overwrite":{"database_id":source,"owner_id":owner,"name":name,"password":password.expose()}
+                }
+            })).await;
+            let result = overwrite.result.unwrap();
+            assert_eq!(result["restored_resource_id"], source);
+            assert_eq!(result["rollback_resource_id"], stage_id);
+            let rollback = result["rollback_database"].as_str().unwrap();
+            let live_user = Identifier::new(engine, username).unwrap();
+            for (database, rows) in [(name, 2), (rollback, 3)] {
+                let signature = Client::verify_restored_database(
+                    engine, &endpoint, &live_user, &password,
+                    &Identifier::new(engine, database).unwrap(),
+                ).await.unwrap();
+                assert_eq!(signature, vec![("proof".into(), rows)]);
+            }
+            let mut cleanup = spec.clone();
+            cleanup.command = "provision".into();
+            for mutation in [
+                json!({"kind":"delete_database","id":stage_id,"name":rollback,"acknowledge_no_backup":true}),
+                json!({"kind":"delete_user","id":stage_account,"username":format!("restore_{}", stage_account.replace('-', "")),"host":"%","acknowledge_wildcard":true}),
+            ] {
+                cleanup.mutation = Some(serde_json::from_value(mutation).unwrap());
+                execute(store, operation, &cleanup).await.unwrap();
+            }
+            eprintln!("Verified MariaDB agent overwrite with retained original data");
         })
         .await;
     }

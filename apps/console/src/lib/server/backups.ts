@@ -404,20 +404,33 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 		};
 		if (input.mode === 'overwrite' && snapshot.resourceType === 'database') {
 			if (!input.targetInstanceId) throw new ControlError('validation_error');
-			const name = databaseIdentifierSchema('postgres').parse(input.targetName);
+			const engine = snapshot.metadata.engine;
+			if (engine !== 'postgres' && engine !== 'mariadb')
+				throw new ControlError('validation_error');
+			if (engine === 'mariadb' && (snapshot.metadata.routines || snapshot.metadata.events))
+				throw new ControlError('validation_error');
+			const name = databaseIdentifierSchema(engine).parse(input.targetName);
 			const [database] = await tx
 				.select()
 				.from(managedDatabases)
 				.where(
 					and(
 						eq(managedDatabases.instanceId, input.targetInstanceId),
-						eq(managedDatabases.engine, 'postgres'),
+						eq(managedDatabases.engine, engine),
 						eq(managedDatabases.name, name),
 						eq(managedDatabases.observedState, 'ready'),
 						isNull(managedDatabases.deletedAt),
 					),
 				);
-			if (!database?.ownerId) throw new ControlError('not_found');
+			if (!database) throw new ControlError('not_found');
+			const grants = await tx
+				.select({ userId: databaseGrants.userId })
+				.from(databaseGrants)
+				.where(eq(databaseGrants.databaseId, database.id))
+				.limit(2);
+			const accountId = database.ownerId ?? grants[0]?.userId;
+			if (!accountId || grants.length !== 1 || grants[0]?.userId !== accountId)
+				throw new ControlError('conflict');
 			const [owner] = await tx
 				.select({ id: databaseUsers.id, envelope: databaseCredentials.envelope })
 				.from(databaseUsers)
@@ -427,7 +440,8 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 				)
 				.where(
 					and(
-						eq(databaseUsers.id, database.ownerId),
+						eq(databaseUsers.id, accountId),
+						engine === 'mariadb' ? eq(databaseUsers.accountHost, '%') : undefined,
 						eq(databaseUsers.status, 'active'),
 						isNull(databaseUsers.deletedAt),
 					),
@@ -950,7 +964,11 @@ export async function applyBackupResult(
 					observedState: 'ready',
 					updatedAt: new Date(),
 					...(databaseOverwrite
-						? { name: rollback, ownerId: databaseOverwrite.databaseOwnerId }
+						? {
+								name: rollback,
+								ownerId: sql`CASE WHEN ${managedDatabases.engine} = 'postgres'
+									THEN ${databaseOverwrite.databaseOwnerId} ELSE NULL END`,
+							}
 						: {}),
 				})
 				.where(
