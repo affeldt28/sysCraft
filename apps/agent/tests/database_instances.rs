@@ -713,13 +713,6 @@ async fn verify_logical_restore(
                 .await
                 .is_err()
             );
-            Box::pin(staging.prepare_postgres_cutover_owner(
-                staged_oid,
-                &staged_owner,
-                &live_owner,
-            ))
-            .await
-            .unwrap();
             drop(staging);
             provisioner
                 .exchange_postgres_databases((&live, live_oid), (&staged, staged_oid), &rollback)
@@ -748,45 +741,10 @@ async fn verify_logical_restore(
                     expected
                 );
             }
-            assert_eq!(
-                Box::pin(Client::verify_restored_database(
-                    engine,
-                    &endpoint,
-                    &live_owner,
-                    &password,
-                    &live,
-                ))
-                .await
-                .unwrap(),
-                vec![("proof".into(), 2)]
-            );
             provisioner
                 .exchange_postgres_databases((&live, staged_oid), (&rollback, live_oid), &staged)
                 .await
                 .unwrap();
-            // Return the staging fixture to the as-new ownership layout before
-            // exercising the separate interrupted-import cleanup path below.
-            let staged_role = staged_owner.quoted(engine);
-            let staged_database = staged.quoted(engine);
-            Box::pin(command_to_file(
-                docker,
-                container,
-                vec![
-                    "psql".into(),
-                    format!("--host={hostname}"),
-                    format!("--username={service}"),
-                    format!("--dbname={}", staged.as_str()),
-                    "--set=ON_ERROR_STOP=1".into(),
-                    "--command".into(),
-                    format!("ALTER TABLE public.proof OWNER TO {staged_role}; ALTER DATABASE {staged_database} OWNER TO {staged_role}"),
-                ],
-                vec![format!("PGPASSWORD={}", secret.expose())],
-                None,
-                None,
-                65536,
-            ))
-            .await
-            .unwrap();
             eprintln!("Verified atomic PostgreSQL database cutover and rollback");
         })
         .await;
@@ -874,7 +832,7 @@ async fn verify_logical_restore(
             let stage_id = uuid::Uuid::new_v4().to_string();
             let stage_account = syscraft_agent::hosting::component(&stage_id, "restore-account");
             let stage_password = Password::generate().unwrap();
-            let (overwritten, _) = backup_request(
+            let (overwritten, overwrite_body) = backup_request(
                 store,
                 &repo,
                 &config,
@@ -893,6 +851,40 @@ async fn verify_logical_restore(
             assert_eq!(result["rollback_resource_id"], stage_id);
             let rollback = result["rollback_database"].as_str().unwrap();
             let live_user = Identifier::new(engine, username).unwrap();
+            let live_name = Identifier::new(engine, name).unwrap();
+            let rollback_name = Identifier::new(engine, rollback).unwrap();
+            let original_oid = admin.postgres_database_oid(&rollback_name).await.unwrap().unwrap();
+            let staged_oid = admin.postgres_database_oid(&live_name).await.unwrap().unwrap();
+            {
+                let mut journal = store.journal.lock().await;
+                let record = &journal.databases[instance_id];
+                assert_eq!(
+                    json!(record.grants[&format!("{stage_id}:{owner}")]),
+                    json!(record.grants[&format!("{source}:{owner}")]),
+                );
+                let interrupted = journal.operations.get_mut(&overwritten.id).unwrap();
+                interrupted.status = "Interrupted".into();
+                interrupted.manual_intervention = true;
+                interrupted.result = Some(json!({"steps":["exchanging_postgres_databases"]}));
+                journal.backup_recovery.entry(overwritten.id.clone()).or_default().postgres_exchange =
+                    Some(syscraft_agent::backup::models::PostgresExchange {
+                        original_oid,
+                        staged_oid,
+                        verified_tables: 1,
+                    });
+                store.save(&journal).await.unwrap();
+            }
+            let recovered = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                loop {
+                    let state = Box::pin(submit(store.clone(), &overwrite_body)).await.unwrap();
+                    if state.status != "Running" {
+                        break state;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            }).await.unwrap();
+            assert_eq!(recovered.status, "Succeeded", "{recovered:?}");
+            assert_eq!(recovered.result.unwrap(), result);
             for (database, rows) in [(name, 2), (rollback, 3)] {
                 let signature = Client::verify_restored_database(
                     engine, &endpoint, &live_user, &password,

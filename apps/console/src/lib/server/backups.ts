@@ -952,6 +952,20 @@ export async function applyBackupResult(
 				.returning();
 			if (!database) throw new ControlError('internal_error');
 			const account = componentId(database.id, 'restore-account');
+			let policy = databasePermissionPreset(database.engine, 'application_owner');
+			if (databaseOverwrite) {
+				const [grant] = await tx
+					.select({ policy: databaseGrants.policy })
+					.from(databaseGrants)
+					.where(
+						and(
+							eq(databaseGrants.databaseId, restore.targetResourceId),
+							eq(databaseGrants.userId, databaseOverwrite.databaseOwnerId),
+						),
+					);
+				if (!grant) throw new ControlError('internal_error');
+				policy = grant.policy;
+			}
 			await tx
 				.update(databaseUsers)
 				.set({ status: 'active', updatedAt: new Date() })
@@ -963,7 +977,7 @@ export async function applyBackupResult(
 					userId: databaseOverwrite?.databaseOwnerId ?? account,
 					instanceId: database.instanceId,
 					engine: database.engine,
-					policy: databasePermissionPreset(database.engine, 'application_owner'),
+					policy,
 				})
 				.onConflictDoNothing();
 			await tx

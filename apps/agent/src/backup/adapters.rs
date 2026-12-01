@@ -1428,6 +1428,11 @@ async fn finish_postgres_restore(
         .databases
         .get_mut(&staging.instance_id)
         .ok_or(ApiError::Internal)?;
+    let owner_policy = instance
+        .grants
+        .get(&format!("{}:{}", live.database_id, live.owner_id))
+        .cloned()
+        .ok_or(ApiError::Forbidden)?;
     instance
         .databases
         .insert(staging.database_id.clone(), rollback.as_str().into());
@@ -1437,6 +1442,10 @@ async fn finish_postgres_restore(
     instance
         .grants
         .remove(&format!("{}:{}", staging.database_id, staging.account_id));
+    instance.grants.insert(
+        format!("{}:{}", staging.database_id, live.owner_id),
+        owner_policy,
+    );
     store.save(&journal).await?;
     Ok(json!({
         "verification": "restore_tested",
