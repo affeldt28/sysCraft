@@ -65,8 +65,21 @@ restore, supported dump headers bind archived definers to the new scoped
 account. The agent checks that a dump containing routines restored them.
 It restores scheduled events in the disabled state and checks their status
 in the target catalog. Review the event definitions before enabling schedules
-in the recovered database. Existing database overwrite remains open.
+in the recovered database.
 Logical restore requires matching engine versions.
+
+For a PostgreSQL snapshot, choose **Overwrite an existing PostgreSQL database**,
+select the managed instance, and retype the database name. Disconnect applications
+from the target and acknowledge downtime and data replacement before queuing the
+restore. The target must have a managed owner and no additional database grants.
+SysCraft verifies the staged import, applies the target's managed ownership and
+privilege policy, and exchanges database names in one PostgreSQL transaction.
+Active sessions prevent the exchange. Applications reconnect using their existing
+database name and credentials. Restore history shows the rollback database name,
+which retains the pre-restore data and is registered on the same instance.
+An interrupted operation checks the recorded PostgreSQL database IDs before
+reporting a committed exchange. An unconfirmed exchange requires review.
+
 Interrupted backup recovery checks recorded temporary resources. After the
 logical import checkpoint, recovery can remove the unused staging database and
 its scoped account after verifying ownership, credentials, and active

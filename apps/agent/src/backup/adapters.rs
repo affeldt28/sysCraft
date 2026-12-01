@@ -1080,17 +1080,21 @@ pub(super) async fn restore_database(
     .await?;
     let name = Identifier::new(engine, &target_spec.name)?;
     let account_name = Identifier::new(engine, &account)?;
-    let live_owner = if let Some(live) = &target_spec.overwrite {
+    let live_identity = if let Some(live) = &target_spec.overwrite {
         let owner = postgres_restore_owner(store, target_spec, live).await?;
+        let live_name = Identifier::new(engine, &live.name)?;
+        let oid = admin
+            .postgres_overwrite_target_oid(&live_name, &owner)
+            .await?;
         Client::verify_password(
             engine,
             &endpoint,
             &owner,
             &Password::new(live.password.0.clone())?,
-            Some(&Identifier::new(engine, &live.name)?),
+            Some(&live_name),
         )
         .await?;
-        Some(owner)
+        Some((owner, oid))
     } else {
         None
     };
@@ -1284,14 +1288,16 @@ pub(super) async fn restore_database(
         .await
         .map_err(|_| ApiError::Internal)?;
     }
-    if let (Ok(result), Some(live), Some(owner)) = (&result, &target_spec.overwrite, live_owner) {
+    if let (Ok(result), Some(live), Some(identity)) =
+        (&result, &target_spec.overwrite, live_identity)
+    {
         return Box::pin(cutover_postgres_restore(
             store,
             op,
             target_spec,
             live,
             &endpoint,
-            owner,
+            identity,
             result["verified_tables"]
                 .as_u64()
                 .ok_or(ApiError::Internal)? as usize,
@@ -1307,7 +1313,7 @@ async fn cutover_postgres_restore(
     staging: &DatabaseRestoreTarget,
     live: &PostgresRestoreTarget,
     endpoint: &syscraft_database::client::Target,
-    owner: Identifier,
+    (owner, original_oid): (Identifier, i64),
     verified_tables: usize,
 ) -> std::result::Result<Value, ApiError> {
     let stage_name = Identifier::new(Engine::Postgres, &staging.name)?;
@@ -1322,9 +1328,13 @@ async fn cutover_postgres_restore(
     if admin.postgres_database_oid(&rollback).await?.is_some() {
         return Err(ApiError::Conflict);
     }
-    let original_oid = admin
+    if admin
         .postgres_overwrite_target_oid(&live_name, &owner)
-        .await?;
+        .await?
+        != original_oid
+    {
+        return Err(ApiError::Conflict);
+    }
     let staged_oid = admin
         .postgres_database_oid(&stage_name)
         .await?
