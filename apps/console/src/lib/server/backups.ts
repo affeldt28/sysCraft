@@ -859,6 +859,12 @@ export async function applyBackupResult(
 			.where(eq(backupRestores.operationId, row.id));
 		if (!restore) throw new ControlError('internal_error');
 		const verified = row.type === 'backup_restore_files' ? 'files_verified' : 'restore_tested';
+		const rollbackVolume =
+			row.type === 'backup_restore_volume' &&
+			restore.mode === 'overwrite' &&
+			details?.rollback_volume === `syscraft-rollback-${row.id}`
+				? details.rollback_volume
+				: undefined;
 		const databaseOverwrite =
 			row.type === 'backup_restore_database' && restore.mode === 'overwrite'
 				? z
@@ -885,14 +891,18 @@ export async function applyBackupResult(
 				.update(backupSnapshots)
 				.set({ verification: 'restore_tested', verifiedAt: new Date() })
 				.where(eq(backupSnapshots.id, restore.snapshotId));
-		} else if (row.type === 'backup_restore_volume' && receipt.status === 'Succeeded') {
+		} else if (
+			row.type === 'backup_restore_volume' &&
+			(receipt.status === 'Succeeded' || (terminal && rollbackVolume))
+		) {
 			const { backupTransition } = z
 				.object({ backupTransition: z.object({ volumeName: z.string() }) })
 				.parse(unseal(row.payload!));
 			if (
 				!restore.targetResourceId ||
-				details?.restored_docker_id !== backupTransition.volumeName ||
-				typeof details.verified_files !== 'number'
+				(receipt.status === 'Succeeded' &&
+					(details?.restored_docker_id !== backupTransition.volumeName ||
+						typeof details.verified_files !== 'number'))
 			)
 				throw new ControlError('agent_unavailable');
 			const [repo] = await tx
@@ -902,8 +912,7 @@ export async function applyBackupResult(
 			if (!repo) throw new ControlError('internal_error');
 			const overwrite = restore.mode === 'overwrite';
 			const rollback = `syscraft-rollback-${row.id}`;
-			if (overwrite && details.rollback_volume !== rollback)
-				throw new ControlError('agent_unavailable');
+			if (overwrite && !rollbackVolume) throw new ControlError('agent_unavailable');
 			await tx
 				.insert(dockerResources)
 				.values({
@@ -915,13 +924,14 @@ export async function applyBackupResult(
 					projectId: row.id,
 					kind: 'volume',
 					name: overwrite ? rollback : backupTransition.volumeName,
-					dockerId: overwrite ? rollback : details.restored_docker_id,
+					dockerId: overwrite ? rollback : backupTransition.volumeName,
 				})
 				.onConflictDoNothing();
-			await tx
-				.update(backupSnapshots)
-				.set({ verification: 'restore_tested', verifiedAt: new Date() })
-				.where(eq(backupSnapshots.id, restore.snapshotId));
+			if (receipt.status === 'Succeeded')
+				await tx
+					.update(backupSnapshots)
+					.set({ verification: 'restore_tested', verifiedAt: new Date() })
+					.where(eq(backupSnapshots.id, restore.snapshotId));
 		} else if (
 			row.type === 'backup_restore_database' &&
 			receipt.status === 'Succeeded' &&
@@ -1008,13 +1018,12 @@ export async function applyBackupResult(
 								bytes: details.bytes,
 								tables: details.verified_tables,
 								rollbackDatabase: details.rollback_database,
-								rollbackVolume:
-									restore.mode === 'overwrite'
-										? details.rollback_volume
-										: undefined,
+								rollbackVolume,
 							},
 						}
-					: {}),
+					: rollbackVolume && terminal
+						? { verification: { rollbackVolume } }
+						: {}),
 			})
 			.where(eq(backupRestores.operationId, row.id));
 		if (details)

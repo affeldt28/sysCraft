@@ -821,7 +821,7 @@ export function BackupHosting({
 						<FieldsForm
 							key={detailed.id}
 							title="Overwrite an existing volume"
-							description="Detach the managed bind-backed volume from all containers before restoring. SysCraft keeps its previous contents in a separate rollback volume."
+							description="Detach the managed volume from all containers before restoring. SysCraft keeps its previous contents in a separate rollback volume."
 							fields={[
 								{ name: 'target', label: 'Existing volume name', required: true },
 								{

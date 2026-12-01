@@ -30,7 +30,10 @@ if (realBackup) {
 		throw Error('Volume backup browser tests require a dedicated Docker test engine');
 }
 const directory = await mkdtemp(join(tmpdir(), 'syscraft-e2e-'));
-const volumeRoot = realBackup ? join(directory, 'volumes') : undefined;
+const volumeRoot =
+	realBackup && process.env.SYSCRAFT_TEST_NATIVE_VOLUME !== '1'
+		? join(directory, 'volumes')
+		: undefined;
 if (volumeRoot) await mkdir(volumeRoot);
 const root = resolve('../..');
 const env = {

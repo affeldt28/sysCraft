@@ -172,8 +172,14 @@ volume shown in restore history. If the agent restarts after the exchange,
 it checks both Docker volumes and their recorded directory identities before
 publishing the recovered receipt. An exchange whose outcome remains uncertain
 requires inspection. Detach the target from stopped containers
-as well as running containers before starting. Docker-native storage without
-a managed bind directory is available through **Restore as a new volume**.
+as well as running containers before starting.
+
+On Linux with Docker-managed storage, the same overwrite form first tests the
+snapshot in isolation and verifies a rollback volume containing the original
+data. It then replaces the detached target's contents and reads them back.
+This replacement takes place in multiple steps. If it is interrupted after the
+rollback copy is verified, use the rollback volume shown in restore history to
+recover the previous data before reconnecting applications.
 
 ### Restore WordPress as a new site
 

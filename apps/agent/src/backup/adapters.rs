@@ -1683,12 +1683,6 @@ pub(super) async fn restore_volume(
         if !cfg!(target_os = "linux") {
             return Err(ApiError::Validation);
         }
-        let root = std::env::var_os("SYSCRAFT_VOLUME_ROOT")
-            .map(std::path::PathBuf::from)
-            .ok_or(ApiError::Validation)?;
-        if !root.is_absolute() || root.canonicalize().ok().as_ref() != Some(&root) {
-            return Err(ApiError::Forbidden);
-        }
         let target = own(store, id, "volume").await?;
         {
             let journal = store.journal.lock().await;
@@ -1707,6 +1701,16 @@ pub(super) async fn restore_volume(
             {
                 return Err(ApiError::Forbidden);
             }
+        }
+        let Some(root) = std::env::var_os("SYSCRAFT_VOLUME_ROOT").map(std::path::PathBuf::from)
+        else {
+            return Box::pin(restore_native_volume(
+                store, op, session, archive, &target, name,
+            ))
+            .await;
+        };
+        if !root.is_absolute() || root.canonicalize().ok().as_ref() != Some(&root) {
+            return Err(ApiError::Forbidden);
         }
         verify_detached_bind_volume(&docker, store, &target, &root, name).await?;
         Some((root, target))
@@ -1784,6 +1788,174 @@ pub(super) async fn restore_volume(
         json!({"verification":"restore_tested","restored_resource_id":volume.resource_id,
         "restored_docker_id":volume.docker_id,"verified_files":expected.len()}),
     )
+}
+
+async fn verify_detached_native_volume(
+    docker: &Docker,
+    store: &Store,
+    owned: &Owned,
+    name: &str,
+) -> std::result::Result<(), ApiError> {
+    let actual = verify(docker, owned, store).await?;
+    let mountpoint = actual["Mountpoint"].as_str().ok_or(ApiError::Forbidden)?;
+    let path = Path::new(mountpoint);
+    if owned.docker_id != name
+        || actual["Driver"] != "local"
+        || !(actual["Options"].is_null()
+            || actual["Options"]
+                .as_object()
+                .is_some_and(|options| options.is_empty()))
+        || !path.is_absolute()
+        || path.file_name().and_then(|part| part.to_str()) != Some("_data")
+    {
+        return Err(ApiError::Forbidden);
+    }
+    verify_detached_volume(docker, name, path, None).await
+}
+
+async fn restore_native_volume(
+    store: &Store,
+    op: &Operation,
+    session: &Session,
+    archive: &Path,
+    target: &Owned,
+    name: &str,
+) -> std::result::Result<Value, ApiError> {
+    let docker = crate::docker::connect()?;
+    verify_detached_native_volume(&docker, store, target, name).await?;
+    let tested = test_volume(store, op, session, archive).await?;
+    let readback = session.workspace.join("volume-readback.tar");
+    std::fs::remove_file(&readback).map_err(|_| BackupError::Storage)?;
+    verify_detached_native_volume(&docker, store, target, name).await?;
+    let raw = session.workspace.join("native-original-raw.tar");
+    let original = session.workspace.join("native-original.tar");
+    let mut reader = helper(
+        store,
+        op,
+        &op.id,
+        "busybox:1.37.0",
+        vec![],
+        vec![Mount {
+            resource_id: target.resource_id.clone(),
+            destination: "/source".into(),
+            read_only: true,
+        }],
+    )
+    .await?;
+    let maximum = session.limits.temporary_bytes.saturating_sub(
+        std::fs::metadata(archive)
+            .map_err(|_| BackupError::Storage)?
+            .len(),
+    ) / 3;
+    let captured =
+        docker_stream::archive(&docker, &reader.owned.docker_id, "/source", &raw, maximum).await;
+    reader.finish().await?;
+    captured?;
+    normalize_archive(&raw, &original, maximum)?;
+    std::fs::remove_file(&raw).map_err(|_| BackupError::Storage)?;
+    let original_signature = volume_signature(&original, false)?;
+    let rollback_name = format!("syscraft-rollback-{}", op.id);
+    super::coordinator::stage(store, op, "creating_restore_volume", 70).await?;
+    let rollback = resource(
+        store,
+        op,
+        &op.id,
+        "restore-volume",
+        Action::VolumeCreate {
+            name: rollback_name.clone(),
+        },
+    )
+    .await?;
+    verify_detached_native_volume(&docker, store, &rollback, &rollback_name).await?;
+    let mut writer = helper(
+        store,
+        op,
+        &op.id,
+        "busybox:1.37.0",
+        vec![],
+        vec![Mount {
+            resource_id: rollback.resource_id.clone(),
+            destination: "/restore".into(),
+            read_only: false,
+        }],
+    )
+    .await?;
+    let copied =
+        verify_volume_archive(store, op, session, &original, &original_signature, &writer).await;
+    writer.finish().await?;
+    copied?;
+    std::fs::remove_file(&readback).map_err(|_| BackupError::Storage)?;
+    std::fs::remove_file(&original).map_err(|_| BackupError::Storage)?;
+    verify_detached_native_volume(&docker, store, target, name).await?;
+    {
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(op.id.clone())
+            .or_default()
+            .native_volume_copy_started = Some(rollback.resource_id);
+        let receipt = journal
+            .operations
+            .get_mut(&op.id)
+            .ok_or(ApiError::Internal)?;
+        let result = receipt.result.get_or_insert_with(|| json!({"steps":[]}));
+        result["rollback_volume"] = json!(rollback_name);
+        store.save(&journal).await?;
+    }
+    super::coordinator::stage(store, op, "replacing_detached_volume_contents", 85).await?;
+    let mut writer = helper(
+        store,
+        op,
+        &op.id,
+        "busybox:1.37.0",
+        vec![],
+        vec![Mount {
+            resource_id: target.resource_id.clone(),
+            destination: "/restore".into(),
+            read_only: false,
+        }],
+    )
+    .await?;
+    let expected = volume_signature(archive, false)?;
+    let replaced = async {
+        docker_stream::command_to_file(
+            &docker,
+            &writer.owned.docker_id,
+            [
+                "find",
+                "/restore",
+                "-mindepth",
+                "1",
+                "-maxdepth",
+                "1",
+                "-exec",
+                "rm",
+                "-rf",
+                "--",
+                "{}",
+                "+",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            vec![],
+            None,
+            None,
+            1024,
+        )
+        .await?;
+        verify_volume_archive(store, op, session, archive, &expected, &writer).await
+    }
+    .await;
+    writer.finish().await?;
+    replaced?;
+    Ok(json!({
+        "verification": "restore_tested",
+        "restored_resource_id": target.resource_id,
+        "restored_docker_id": target.docker_id,
+        "rollback_volume": rollback_name,
+        "verified_files": tested["verified_files"],
+    }))
 }
 
 async fn verify_detached_bind_volume(
@@ -2619,7 +2791,7 @@ pub async fn recover_interrupted(
         _ => false,
     };
     let mut journal = store.journal.lock().await;
-    if recovery.volume_exchange.is_none() {
+    if recovery.volume_exchange.is_none() && recovery.native_volume_copy_started.is_none() {
         journal.backup_recovery.remove(&op.id);
     }
     store.save(&journal).await?;
