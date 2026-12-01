@@ -110,6 +110,8 @@ pub struct RecoveryState {
     pub postgres_exchange: Option<PostgresExchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maria_exchange: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wordpress_exchange: Option<String>,
     #[serde(default)]
     pub workspace: Option<String>,
     #[serde(default)]

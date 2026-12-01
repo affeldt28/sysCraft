@@ -2824,6 +2824,38 @@ pub(crate) async fn cleanup_wordpress_restore(
     if !recovery.stopped.is_empty() || !recovery.readers.is_empty() {
         return Err(ApiError::Forbidden);
     }
+    if let Some(target) = &recovery.wordpress_exchange {
+        let Action::WebsiteOperation { spec } = &op.request else {
+            return Err(ApiError::Forbidden);
+        };
+        if spec
+            .restore
+            .as_ref()
+            .and_then(|restore| restore.overwrite_site_id.as_ref())
+            != Some(target)
+        {
+            return Err(ApiError::Forbidden);
+        }
+        let site = store
+            .journal
+            .lock()
+            .await
+            .websites
+            .get(target)
+            .cloned()
+            .ok_or(ApiError::Forbidden)?;
+        if site.server_id != spec.server_id || site.deleted {
+            return Err(ApiError::Forbidden);
+        }
+        crate::proxy::edit_website_routes(
+            store,
+            &site.server_id,
+            target,
+            &site.hostnames,
+            &site.route_policy(),
+        )
+        .await?;
+    }
     if !recovery.helpers.is_empty() {
         let docker = crate::docker::connect()?;
         remove_recorded_helpers(store, op, &docker, &recovery.helpers).await?;

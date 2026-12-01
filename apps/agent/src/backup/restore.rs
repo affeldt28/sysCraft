@@ -16,6 +16,8 @@ pub struct WebsiteRestoreSource {
     snapshot_id: String,
     resource_id: String,
     policy_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) overwrite_site_id: Option<String>,
 }
 
 impl WebsiteRestoreSource {
@@ -27,6 +29,12 @@ impl WebsiteRestoreSource {
         super::repository::full_snapshot(&self.snapshot_id)?;
         for id in [&self.repository.id, &self.resource_id, &self.policy_id] {
             super::repository::identifier(id)?;
+        }
+        if let Some(target) = &self.overwrite_site_id {
+            super::repository::identifier(target)?;
+            if target == &op.resource_id {
+                return Err(ApiError::Validation);
+            }
         }
         if self.resource_id == op.resource_id
             || spec.command != "deploy"

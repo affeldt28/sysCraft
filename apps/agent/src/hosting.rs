@@ -931,8 +931,134 @@ async fn inventory(
     Ok(out)
 }
 
+async fn wordpress_overwrite_target(
+    store: &Store,
+    server: &str,
+    id: &str,
+) -> Result<WebsiteRecord, ApiError> {
+    let journal = store.journal.lock().await;
+    let site = journal.websites.get(id).ok_or(ApiError::NotFound)?;
+    if site.server_id != server
+        || site.runtime.r#type != "wordpress"
+        || site.deleted
+        || site.restore_pending
+        || site.desired != "running"
+        || site.hostnames.is_empty()
+    {
+        return Err(ApiError::Conflict);
+    }
+    Ok(site.clone())
+}
+
+async fn activate_wordpress_restore(
+    docker: &Docker,
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+    target: &str,
+    port: u16,
+) -> Result<(), ApiError> {
+    let live = wordpress_overwrite_target(store, &spec.server_id, target).await?;
+    let host = &live.hostnames[0];
+    let canonical = origin(host, port, live.primary_https);
+    let staging_origin = origin(&spec.hostnames[0], port, false);
+    wp(
+        docker,
+        store,
+        op,
+        spec,
+        vec![
+            "search-replace".into(),
+            staging_origin,
+            canonical.clone(),
+            "--skip-columns=guid".into(),
+        ],
+        None,
+    )
+    .await?;
+    for option in ["home", "siteurl"] {
+        let value = wp(
+            docker,
+            store,
+            op,
+            spec,
+            vec!["option".into(), "get".into(), option.into()],
+            None,
+        )
+        .await?;
+        if value.trim() != canonical {
+            return Err(ApiError::Conflict);
+        }
+    }
+    let old_policy = live.route_policy();
+    let mut promoted = old_policy.clone();
+    promoted.backend_site = Some(op.resource_id.clone());
+    {
+        let mut journal = store.journal.lock().await;
+        journal
+            .backup_recovery
+            .entry(op.id.clone())
+            .or_default()
+            .wordpress_exchange = Some(target.into());
+        store.save(&journal).await?;
+    }
+    let verify = async {
+        crate::proxy::edit_website_routes(
+            store,
+            &spec.server_id,
+            target,
+            &live.hostnames,
+            &promoted,
+        )
+        .await?;
+        let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
+        exec(
+            docker,
+            &app.docker_id,
+            vec![
+                "php".into(),
+                "-r".into(),
+                readiness_probe(&spec.server_id, host, port, live.primary_https, false),
+            ],
+            vec![],
+            None,
+        )
+        .await?;
+        Ok::<(), ApiError>(())
+    }
+    .await;
+    if let Err(error) = verify {
+        crate::proxy::edit_website_routes(
+            store,
+            &spec.server_id,
+            target,
+            &live.hostnames,
+            &old_policy,
+        )
+        .await
+        .map_err(|_| ApiError::Internal)?;
+        return Err(error);
+    }
+    let mut journal = store.journal.lock().await;
+    let current = journal.websites.get_mut(target).ok_or(ApiError::Internal)?;
+    let previous = std::mem::replace(&mut current.recovery_backend, promoted.backend_site);
+    if let Err(error) = store.save(&journal).await {
+        journal
+            .websites
+            .get_mut(target)
+            .ok_or(ApiError::Internal)?
+            .recovery_backend = previous;
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
     spec.validate(op)?;
+    let overwrite_site = spec
+        .restore
+        .as_ref()
+        .and_then(|source| source.overwrite_site_id.as_deref());
     let restored = if let Some(source) = &spec.restore {
         if store
             .journal
@@ -942,6 +1068,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .contains_key(&op.resource_id)
         {
             return Err(ApiError::Conflict);
+        }
+        if let Some(target) = overwrite_site {
+            wordpress_overwrite_target(store, &spec.server_id, target).await?;
         }
         Some(Box::pin(source.prepare(store, op, spec)).await?)
     } else {
@@ -1935,12 +2064,34 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }
         store.save(&j).await?;
     }
-    let observed = observe(store, &op.resource_id).await?;
+    let mut observed = observe(store, &op.resource_id).await?;
+    if let Some(target) = overwrite_site {
+        Box::pin(activate_wordpress_restore(
+            &docker,
+            store,
+            op,
+            spec,
+            target,
+            routing_http_port,
+        ))
+        .await?;
+        observed["restored_resource_id"] = json!(target);
+    }
     let mut j = store.journal.lock().await;
     if let Some(r) = j.operations.get_mut(&op.id) {
         r.result = Some(observed);
     }
-    store.save(&j).await?;
+    let checkpoint = if overwrite_site.is_some() {
+        j.backup_recovery.remove(&op.id)
+    } else {
+        None
+    };
+    if let Err(error) = store.save(&j).await {
+        if let Some(checkpoint) = checkpoint {
+            j.backup_recovery.insert(op.id.clone(), checkpoint);
+        }
+        return Err(error);
+    }
     Ok(())
 }
 pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
