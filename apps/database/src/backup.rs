@@ -8,6 +8,125 @@ use crate::{
 };
 use sqlx::{Connection, Row};
 impl Client {
+    /// Swap independently staged InnoDB tables and retain the original tables.
+    /// Schemas containing non-table objects need a logical cutover.
+    pub async fn exchange_maria_tables(
+        &mut self,
+        monitor: &mut Self,
+        live: &Identifier,
+        staged: &Identifier,
+        rollback: &Identifier,
+    ) -> Result<(), DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        if live == staged || live == rollback || staged == rollback {
+            return Err(DatabaseError::Validation);
+        }
+        let Self::Mariadb(observer) = monitor else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let can_observe: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.USER_PRIVILEGES
+             WHERE PRIVILEGE_TYPE = 'PROCESS' AND GRANTEE = CONCAT(
+               QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', 1)), '@',
+               QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1))
+             ))",
+        )
+        .fetch_one(&mut **observer)
+        .await
+        .map_err(DatabaseError::from)?;
+        if !can_observe {
+            return Err(DatabaseError::Permission);
+        }
+        let mut moves = Vec::new();
+        for (database, destination) in [
+            (rollback, None),
+            (live, Some(rollback)),
+            (staged, Some(live)),
+        ] {
+            let schema_exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?)",
+            )
+            .bind(database.as_str())
+            .fetch_one(&mut **connection)
+            .await
+            .map_err(DatabaseError::from)?;
+            if !schema_exists {
+                return Err(DatabaseError::NotFound);
+            }
+            let (total, incompatible): (i64, i64) = sqlx::query_as(
+                "SELECT COUNT(*), COUNT(CASE WHEN TABLE_TYPE <> 'BASE TABLE' OR ENGINE <> 'InnoDB' THEN 1 END)
+                 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
+            )
+            .bind(database.as_str())
+            .fetch_one(&mut **connection)
+            .await
+            .map_err(DatabaseError::from)?;
+            let dependent: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?)
+                     OR EXISTS(SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?)
+                     OR EXISTS(SELECT 1 FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?)
+                     OR EXISTS(SELECT 1 FROM information_schema.KEY_COLUMN_USAGE
+                               WHERE REFERENCED_TABLE_NAME IS NOT NULL
+                                 AND (TABLE_SCHEMA = ? OR REFERENCED_TABLE_SCHEMA = ?))",
+            )
+            .bind(database.as_str())
+            .bind(database.as_str())
+            .bind(database.as_str())
+            .bind(database.as_str())
+            .bind(database.as_str())
+            .fetch_one(&mut **connection)
+            .await
+            .map_err(DatabaseError::from)?;
+            if dependent
+                || incompatible != 0
+                || total > 1000
+                || (destination.is_none() && total != 0)
+            {
+                return Err(DatabaseError::Conflict);
+            }
+            if let Some(destination) = destination {
+                let tables: Vec<String> = sqlx::query_scalar(
+                    "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME LIMIT 1001",
+                )
+                .bind(database.as_str())
+                .fetch_all(&mut **connection)
+                .await
+                .map_err(DatabaseError::from)?;
+                if tables.len() > 1000 || tables.len() as i64 != total {
+                    return Err(DatabaseError::Conflict);
+                }
+                for table in tables {
+                    let quoted = table.replace('`', "``");
+                    let wait = if moves.is_empty() { " NOWAIT" } else { "" };
+                    moves.push(format!(
+                        "{}.`{quoted}`{wait} TO {}.`{quoted}`",
+                        database.quoted(Engine::Mariadb),
+                        destination.quoted(Engine::Mariadb),
+                    ));
+                }
+            }
+        }
+        if moves.is_empty() {
+            return Ok(());
+        }
+        let busy: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.PROCESSLIST WHERE DB IN (?, ?, ?))",
+        )
+        .bind(live.as_str())
+        .bind(staged.as_str())
+        .bind(rollback.as_str())
+        .fetch_one(&mut **observer)
+        .await
+        .map_err(DatabaseError::from)?;
+        if busy {
+            return Err(DatabaseError::Conflict);
+        }
+        self.execute_validated(&format!("RENAME TABLE {}", moves.join(", ")))
+            .await
+    }
+
     pub async fn verify_maria_restore_scope(
         &mut self,
         database: &Identifier,

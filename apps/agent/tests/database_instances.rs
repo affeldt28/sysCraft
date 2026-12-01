@@ -809,6 +809,124 @@ async fn verify_logical_restore(
     .await
     .unwrap();
     assert_eq!(original, vec![("proof".into(), 2)]);
+    if engine == Engine::Mariadb {
+        Box::pin(async {
+            let live = Identifier::new(engine, "backup_fixture_live").unwrap();
+            let staged = Identifier::new(engine, "backup_fixture_stage").unwrap();
+            let rollback = Identifier::new(engine, "backup_fixture_rollback").unwrap();
+            let mut monitor = Client::connect(
+                engine,
+                &endpoint,
+                &syscraft_agent::databases::service_user(instance_id, true),
+                &Password::new(instance.monitor_password.clone()).unwrap(),
+            )
+            .await
+            .unwrap();
+            for database in [&live, &staged, &rollback] {
+                admin.create_database(database, None).await.unwrap();
+            }
+            assert!(
+                admin
+                    .exchange_maria_tables(
+                        &mut monitor,
+                        &Identifier::new(engine, name).unwrap(),
+                        &staged,
+                        &rollback
+                    )
+                    .await
+                    .is_err()
+            );
+            let service = syscraft_agent::databases::service_user(instance_id, false);
+            let command = |sql: String| {
+                vec![
+                    "mariadb".into(),
+                    format!("--host={hostname}"),
+                    format!("--user={service}"),
+                    "--batch".into(),
+                    "--skip-column-names".into(),
+                    "--execute".into(),
+                    sql,
+                ]
+            };
+            let test_environment = || vec![format!("MYSQL_PWD={}", instance.admin_password)];
+            let tables = format!(
+                "CREATE TABLE {}.proof (id INT); INSERT INTO {}.proof VALUES (1);
+                 CREATE TABLE {}.proof (id INT); INSERT INTO {}.proof VALUES (2);",
+                live.quoted(engine),
+                live.quoted(engine),
+                staged.quoted(engine),
+                staged.quoted(engine),
+            );
+            command_to_file(
+                docker,
+                container,
+                command(tables),
+                test_environment(),
+                None,
+                None,
+                65536,
+            )
+            .await
+            .unwrap();
+            let attached = Client::connect_database(
+                engine,
+                &endpoint,
+                &service,
+                &Password::new(instance.admin_password.clone()).unwrap(),
+                &staged,
+            )
+            .await
+            .unwrap();
+            assert!(
+                admin
+                    .exchange_maria_tables(&mut monitor, &live, &staged, &rollback)
+                    .await
+                    .is_err()
+            );
+            drop(attached);
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while monitor
+                    .database_information(&staged)
+                    .await
+                    .unwrap()
+                    .connections
+                    != 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap();
+            admin
+                .exchange_maria_tables(&mut monitor, &live, &staged, &rollback)
+                .await
+                .unwrap();
+            let result_path =
+                std::env::temp_dir().join(format!("syscraft-maria-{}", uuid::Uuid::new_v4()));
+            let select = format!(
+                "SELECT id FROM {}.proof; SELECT id FROM {}.proof;",
+                live.quoted(engine),
+                rollback.quoted(engine),
+            );
+            command_to_file(
+                docker,
+                container,
+                command(select),
+                test_environment(),
+                Some(&result_path),
+                None,
+                65536,
+            )
+            .await
+            .unwrap();
+            assert_eq!(std::fs::read_to_string(&result_path).unwrap(), "2\n1\n");
+            std::fs::remove_file(result_path).unwrap();
+            for database in [&live, &staged, &rollback] {
+                admin.delete_database(database).await.unwrap();
+            }
+        })
+        .await;
+    }
     if engine == Engine::Postgres {
         Box::pin(async {
             command_to_file(
