@@ -1802,6 +1802,15 @@ async fn verify_detached_bind_volume(
     {
         return Err(ApiError::Forbidden);
     }
+    verify_detached_volume(docker, name, &path, actual["Mountpoint"].as_str()).await
+}
+
+async fn verify_detached_volume(
+    docker: &Docker,
+    name: &str,
+    data_path: &Path,
+    docker_mountpoint: Option<&str>,
+) -> std::result::Result<(), ApiError> {
     let containers = docker
         .list_containers(Some(bollard::query_parameters::ListContainersOptions {
             all: true,
@@ -1813,10 +1822,13 @@ async fn verify_detached_bind_volume(
         container.mounts.as_ref().is_some_and(|mounts| {
             mounts.iter().any(|mount| {
                 mount.name.as_deref() == Some(name)
-                    || mount
-                        .source
-                        .as_deref()
-                        .is_some_and(|source| Path::new(source).starts_with(&path))
+                    || mount.source.as_deref().is_some_and(|source| {
+                        let source = Path::new(source);
+                        source.starts_with(data_path)
+                            || docker_mountpoint
+                                .filter(|mountpoint| !mountpoint.is_empty())
+                                .is_some_and(|mountpoint| source.starts_with(mountpoint))
+                    })
             })
         })
     }) {
