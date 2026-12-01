@@ -135,10 +135,22 @@ async fn helper(
     networks: Vec<String>,
     mounts: Vec<Mount>,
 ) -> std::result::Result<Helper, ApiError> {
+    helper_for(store, op, owner, image, networks, mounts, "").await
+}
+
+async fn helper_for(
+    store: &Store,
+    op: &Operation,
+    owner: &str,
+    image: &str,
+    networks: Vec<String>,
+    mounts: Vec<Mount>,
+    suffix: &str,
+) -> std::result::Result<Helper, ApiError> {
     let docker = crate::docker::connect()?;
-    let role = format!("backup-{}", op.id.replace('-', ""));
+    let role = format!("backup-{}{suffix}", op.id.replace('-', ""));
     let mut configuration = config(
-        format!("syscraft-backup-{}", op.id.replace('-', "")),
+        format!("syscraft-{role}"),
         image.into(),
         BTreeMap::new(),
         mounts,
@@ -1829,7 +1841,7 @@ async fn restore_native_volume(
     verify_detached_native_volume(&docker, store, target, name).await?;
     let raw = session.workspace.join("native-original-raw.tar");
     let original = session.workspace.join("native-original.tar");
-    let mut reader = helper(
+    let mut reader = helper_for(
         store,
         op,
         &op.id,
@@ -1840,6 +1852,7 @@ async fn restore_native_volume(
             destination: "/source".into(),
             read_only: true,
         }],
+        "-read-original",
     )
     .await?;
     let maximum = session.limits.temporary_bytes.saturating_sub(
@@ -1867,7 +1880,7 @@ async fn restore_native_volume(
     )
     .await?;
     verify_detached_native_volume(&docker, store, &rollback, &rollback_name).await?;
-    let mut writer = helper(
+    let mut writer = helper_for(
         store,
         op,
         &op.id,
@@ -1878,6 +1891,7 @@ async fn restore_native_volume(
             destination: "/restore".into(),
             read_only: false,
         }],
+        "-write-rollback",
     )
     .await?;
     let copied =
@@ -1903,7 +1917,7 @@ async fn restore_native_volume(
         store.save(&journal).await?;
     }
     super::coordinator::stage(store, op, "replacing_detached_volume_contents", 85).await?;
-    let mut writer = helper(
+    let mut writer = helper_for(
         store,
         op,
         &op.id,
@@ -1914,6 +1928,7 @@ async fn restore_native_volume(
             destination: "/restore".into(),
             read_only: false,
         }],
+        "-write-restored",
     )
     .await?;
     let expected = volume_signature(archive, false)?;
