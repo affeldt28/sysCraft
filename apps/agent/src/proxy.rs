@@ -217,7 +217,12 @@ pub struct Dynamic {
 }
 impl Dynamic {
     pub fn website(id: &str, hosts: &[String]) -> Result<Self, ApiError> {
+        Self::website_backend(id, id, hosts)
+    }
+
+    fn website_backend(id: &str, backend: &str, hosts: &[String]) -> Result<Self, ApiError> {
         if uuid::Uuid::parse_str(id).is_err()
+            || uuid::Uuid::parse_str(backend).is_err()
             || hosts.is_empty()
             || hosts.len() > 50
             || hosts.iter().any(|h| !hostname(h))
@@ -247,7 +252,7 @@ impl Dynamic {
                     Service {
                         load_balancer: LoadBalancer {
                             servers: vec![Backend {
-                                url: format!("http://{}:80", label_name(id, "wordpress")),
+                                url: format!("http://{}:80", label_name(backend, "wordpress")),
                             }],
                         },
                     },
@@ -595,6 +600,7 @@ pub(crate) struct WebsiteRoutePolicy {
     pub redirects: BTreeMap<String, bool>,
     pub redirect_destinations: BTreeMap<String, crate::hosting::RedirectDestination>,
     pub primary_https: bool,
+    pub backend_site: Option<String>,
 }
 
 /// The old live file survives until an atomic rename. Failure restores and verifies its contents.
@@ -643,7 +649,26 @@ async fn write_website_routes(
     {
         return Err(ApiError::Validation);
     }
-    let mut dynamic = Dynamic::website(id, hosts)?.with_tls(id, hosts, &policy.tls_hosts)?;
+    let mut dynamic = if let Some(backend) = &policy.backend_site {
+        {
+            let journal = store.journal.lock().await;
+            if !journal.websites.get(backend).is_some_and(|site| {
+                site.server_id == server && !site.deleted && !site.restore_pending
+            }) {
+                return Err(ApiError::Forbidden);
+            }
+        }
+        let application = own(store, &component(backend, "wordpress"), "container").await?;
+        if application.project_id != *backend
+            || verify(&docker, &application, store).await?["State"]["Running"] != true
+        {
+            return Err(ApiError::Conflict);
+        }
+        Dynamic::website_backend(id, backend, hosts)?
+    } else {
+        Dynamic::website(id, hosts)?
+    }
+    .with_tls(id, hosts, &policy.tls_hosts)?;
     if !policy.redirects.is_empty() || policy.primary_https {
         dynamic = dynamic.with_redirects(
             id,
@@ -1288,5 +1313,27 @@ mod tests {
         assert!(effective(&actual, &expected));
         actual["routers"][format!("site-{id}@file")]["rule"] = json!("Host(`old.example`)");
         assert!(!effective(&actual, &expected));
+    }
+    #[test]
+    fn wordpress_cutover_keeps_the_live_router_identity() {
+        let live = uuid::Uuid::new_v4().to_string();
+        let staging = uuid::Uuid::new_v4().to_string();
+        let hostname = "live.example.com".to_owned();
+        let hosts = [hostname.clone()];
+        let route = Dynamic::website_backend(&live, &staging, &hosts)
+            .unwrap()
+            .with_tls(&live, &hosts, &BTreeSet::from([hostname]))
+            .unwrap();
+        let route = serde_json::to_value(route).unwrap();
+        let service = format!("site-{live}");
+        assert_eq!(
+            route["http"]["routers"][&service]["rule"],
+            "Host(`live.example.com`)"
+        );
+        assert_eq!(
+            route["http"]["services"][&service]["loadBalancer"]["servers"][0]["url"],
+            format!("http://{}:80", label_name(&staging, "wordpress")),
+        );
+        assert!(Dynamic::website_backend(&live, "external.example", &hosts).is_err());
     }
 }

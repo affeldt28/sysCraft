@@ -330,6 +330,7 @@ impl WebsiteRecord {
             redirects: self.redirects.clone(),
             redirect_destinations: self.redirect_destinations.clone(),
             primary_https: self.primary_https,
+            backend_site: None,
         }
     }
 }
