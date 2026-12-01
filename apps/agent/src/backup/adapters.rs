@@ -95,6 +95,9 @@ struct Helper {
     operation_id: String,
     active: bool,
 }
+const NATIVE_VOLUME_READER: &str = "-read-original";
+const NATIVE_VOLUME_ROLLBACK_WRITER: &str = "-write-rollback";
+const NATIVE_VOLUME_RESTORE_WRITER: &str = "-write-restored";
 impl Helper {
     async fn finish(&mut self) -> std::result::Result<(), ApiError> {
         verify(&self.docker, &self.owned, &self.store).await?;
@@ -1852,7 +1855,7 @@ async fn restore_native_volume(
             destination: "/source".into(),
             read_only: true,
         }],
-        "-read-original",
+        NATIVE_VOLUME_READER,
     )
     .await?;
     let maximum = session.limits.temporary_bytes.saturating_sub(
@@ -1891,7 +1894,7 @@ async fn restore_native_volume(
             destination: "/restore".into(),
             read_only: false,
         }],
-        "-write-rollback",
+        NATIVE_VOLUME_ROLLBACK_WRITER,
     )
     .await?;
     let copied =
@@ -1928,7 +1931,7 @@ async fn restore_native_volume(
             destination: "/restore".into(),
             read_only: false,
         }],
-        "-write-restored",
+        NATIVE_VOLUME_RESTORE_WRITER,
     )
     .await?;
     let expected = volume_signature(archive, false)?;
@@ -2605,15 +2608,28 @@ async fn remove_recorded_helpers(
     docker: &Docker,
     helpers: &[Owned],
 ) -> std::result::Result<(), ApiError> {
+    let role = format!("backup-{}", op.id.replace('-', ""));
+    let native_overwrite = matches!(
+        &op.request,
+        Action::BackupOperation { spec }
+            if matches!(
+                &spec.request,
+                super::coordinator::Request::RestoreVolume { overwrite_resource_id: Some(_), .. }
+            )
+    );
     for helper in helpers {
         let owner = own(store, &helper.resource_id, "container").await?;
-        if owner.docker_id != helper.docker_id
-            || owner.resource_id
-                != component(
-                    &owner.project_id,
-                    &format!("backup-{}", op.id.replace('-', "")),
-                )
-        {
+        let standard = owner.resource_id == component(&owner.project_id, &role);
+        let volume_step = native_overwrite
+            && owner.project_id == op.id
+            && [
+                NATIVE_VOLUME_READER,
+                NATIVE_VOLUME_ROLLBACK_WRITER,
+                NATIVE_VOLUME_RESTORE_WRITER,
+            ]
+            .into_iter()
+            .any(|suffix| owner.resource_id == component(&op.id, &format!("{role}{suffix}")));
+        if owner.docker_id != helper.docker_id || !(standard || volume_step) {
             return Err(ApiError::Forbidden);
         }
         match verify(docker, helper, store).await {
