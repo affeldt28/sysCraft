@@ -178,6 +178,8 @@ export const backupResultSchema = z
 				resource_id: z.uuid(),
 				engine_version: z.string().nullable(),
 				engine: z.enum(['mariadb', 'postgres']).nullable().optional(),
+				routines: z.boolean().optional(),
+				events: z.boolean().optional(),
 				wordpress_runtime: websiteRuntimeSchema
 					.refine((runtime) => runtime.type === 'wordpress')
 					.optional(),

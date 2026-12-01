@@ -230,6 +230,10 @@ pub async fn execute(
             .await?;
         stage(store, operation, "snapshot_recorded", 95).await?;
         let mut summary = json!({"format":manifest.format,"resource_type":manifest.resource_type,"resource_id":manifest.resource_id,"engine_version":manifest.engine_version,"engine":manifest.metadata.get("engine"),"consistency":manifest.consistency,"files":manifest.files,"agent_version":manifest.agent_version});
+        if manifest.resource_type == "database" && manifest.metadata["engine"] == "mariadb" {
+            summary["routines"] = manifest.metadata["routines"].clone();
+            summary["events"] = manifest.metadata["events"].clone();
+        }
         if manifest.resource_type == "website" {
             summary["wordpress_runtime"] = manifest.metadata["website"]["runtime"].clone();
         }

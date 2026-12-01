@@ -801,6 +801,10 @@ export async function backupOverview() {
 			...row,
 			websiteRestoreAvailable:
 				row.resourceType === 'website' && Boolean(metadata.wordpress_runtime),
+			databaseOverwriteAvailable:
+				row.resourceType === 'database' &&
+				(metadata.engine === 'postgres' ||
+					(metadata.engine === 'mariadb' && !metadata.routines && !metadata.events)),
 			engine:
 				metadata.engine === 'mariadb' || metadata.engine === 'postgres'
 					? metadata.engine
