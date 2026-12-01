@@ -301,6 +301,8 @@ pub struct RedirectDestination {
 pub struct WebsiteRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restore_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_backend: Option<String>,
     #[serde(default)]
     pub deployment: Option<Value>,
     #[serde(default)]
@@ -330,7 +332,7 @@ impl WebsiteRecord {
             redirects: self.redirects.clone(),
             redirect_destinations: self.redirect_destinations.clone(),
             primary_https: self.primary_https,
-            backend_site: None,
+            backend_site: self.recovery_backend.clone(),
         }
     }
 }
@@ -981,6 +983,13 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         {
             return Err(ApiError::Conflict);
         }
+        if spec.command == "delete"
+            && j.websites.values().any(|site| {
+                !site.deleted && site.recovery_backend.as_deref() == Some(&op.resource_id)
+            })
+        {
+            return Err(ApiError::Conflict);
+        }
         if let Some(record) = j.websites.get(&op.resource_id) {
             if record.restore_pending && spec.command != "delete" {
                 return Err(ApiError::Conflict);
@@ -1005,6 +1014,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                 op.resource_id.clone(),
                 WebsiteRecord {
                     restore_pending: restored.is_some(),
+                    recovery_backend: None,
                     deployment: None,
                     managed_database: spec.managed_database.as_ref().map(|b| b.reference()),
                     server_id: spec.server_id.clone(),
@@ -2175,6 +2185,7 @@ mod validation_tests {
         let s = spec();
         let record = WebsiteRecord {
             restore_pending: false,
+            recovery_backend: None,
             deployment: None,
             managed_database: None,
             server_id: s.server_id,
@@ -2194,6 +2205,19 @@ mod validation_tests {
         let serialized = serde_json::to_string(&record).unwrap();
         assert!(!serialized.contains("password"));
         assert!(!serialized.contains(&"a".repeat(64)));
+        assert!(
+            serde_json::from_str::<WebsiteRecord>(&serialized)
+                .unwrap()
+                .route_policy()
+                .backend_site
+                .is_none()
+        );
+        let mut promoted = record;
+        let backend = uuid::Uuid::new_v4().to_string();
+        promoted.recovery_backend = Some(backend.clone());
+        let saved = serde_json::to_vec(&promoted).unwrap();
+        let reopened: WebsiteRecord = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(reopened.route_policy().backend_site, Some(backend));
     }
 }
 
