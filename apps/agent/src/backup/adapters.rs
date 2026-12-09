@@ -1439,13 +1439,23 @@ async fn cutover_maria_restore(
     {
         return Err(ApiError::Conflict);
     }
+    let original_tables = monitor.maria_table_identities(&live_name).await?;
+    let staged_tables = monitor.maria_table_identities(&stage_name).await?;
+    if original_tables.is_empty() && staged_tables.is_empty() {
+        return Err(ApiError::Conflict);
+    }
     {
         let mut journal = store.journal.lock().await;
         journal
             .backup_recovery
             .entry(op.id.clone())
             .or_default()
-            .maria_exchange = Some(rollback.as_str().into());
+            .maria_exchange = Some(super::models::MariaExchange {
+            rollback: rollback.as_str().into(),
+            original_tables: original_tables.clone(),
+            staged_tables: staged_tables.clone(),
+            verified_tables,
+        });
         store.save(&journal).await?;
     }
     super::coordinator::stage(store, op, "exchanging_mariadb_tables", 85).await?;
@@ -1453,6 +1463,11 @@ async fn cutover_maria_restore(
     admin
         .exchange_maria_tables(&mut monitor, &live_name, &stage_name, &rollback)
         .await?;
+    if monitor.maria_table_identities(&live_name).await? != staged_tables
+        || monitor.maria_table_identities(&rollback).await? != original_tables
+    {
+        return Err(BackupError::Integrity.into());
+    }
     let restored = Client::verify_restored_database(
         engine,
         endpoint,

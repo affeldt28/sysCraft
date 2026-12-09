@@ -8,6 +8,32 @@ use crate::{
 };
 use sqlx::{Connection, Row};
 impl Client {
+    /// Read native InnoDB table identities for MariaDB cutover recovery.
+    /// The caller connects with the managed monitor's PROCESS privilege.
+    pub async fn maria_table_identities(
+        &mut self,
+        database: &Identifier,
+    ) -> Result<std::collections::BTreeMap<String, u64>, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let rows: Vec<(String, u64)> = sqlx::query_as(
+            "SELECT SUBSTRING(NAME, CHAR_LENGTH(?) + 2), TABLE_ID
+             FROM information_schema.INNODB_SYS_TABLES
+             WHERE LEFT(NAME, CHAR_LENGTH(?) + 1) = CONCAT(?, '/') LIMIT 10001",
+        )
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .fetch_all(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        if rows.len() > 10000 {
+            return Err(DatabaseError::Conflict);
+        }
+        Ok(rows.into_iter().collect())
+    }
+
     /// Swap independently staged InnoDB tables and retain the original tables.
     /// Schemas containing non-table objects need a logical cutover.
     pub async fn exchange_maria_tables(

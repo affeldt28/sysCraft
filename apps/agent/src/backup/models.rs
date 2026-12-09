@@ -109,7 +109,7 @@ pub struct RecoveryState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub postgres_exchange: Option<PostgresExchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub maria_exchange: Option<String>,
+    pub maria_exchange: Option<MariaExchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wordpress_exchange: Option<String>,
     #[serde(default)]
@@ -134,5 +134,13 @@ pub struct VolumeExchange {
 pub struct PostgresExchange {
     pub original_oid: i64,
     pub staged_oid: i64,
+    pub verified_tables: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct MariaExchange {
+    pub rollback: String,
+    pub original_tables: std::collections::BTreeMap<String, u64>,
+    pub staged_tables: std::collections::BTreeMap<String, u64>,
     pub verified_tables: usize,
 }
