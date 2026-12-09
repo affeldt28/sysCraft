@@ -222,8 +222,14 @@ pub async fn execute(
     } = &spec.request
     {
         stage(store, operation, "capture_started", 15).await?;
-        let (payload, manifest, bytes) =
-            super::adapters::capture(store, operation, &session, source, consistency).await?;
+        let (payload, manifest, bytes) = Box::pin(super::adapters::capture(
+            store,
+            operation,
+            &session,
+            source,
+            consistency,
+        ))
+        .await?;
         stage(store, operation, "source_captured", 60).await?;
         let snapshot = session
             .backup(&payload, source.resource_id(), policy_id, run_id)

@@ -851,7 +851,7 @@ pub async fn capture(
                             .wordpress_maintenance = Some(marker.clone());
                         store.save(&journal).await?;
                     }
-                    set_wordpress_backup_maintenance(store, op, &marker, true).await?;
+                    Box::pin(set_wordpress_backup_maintenance(store, op, &marker, true)).await?;
                     Some(marker)
                 } else {
                     None
@@ -869,10 +869,11 @@ pub async fn capture(
             ))
             .await;
             let (mut guard, volume_bytes) = captured?;
-            let database_capture = capture_database(store, op, session, database, &payload).await;
+            let database_capture =
+                Box::pin(capture_database(store, op, session, database, &payload)).await;
             guard.resume().await?;
             if let Some(marker) = &maintenance {
-                set_wordpress_backup_maintenance(store, op, marker, false).await?;
+                Box::pin(set_wordpress_backup_maintenance(store, op, marker, false)).await?;
             }
             let (mut meta, db_bytes) = database_capture?;
             meta["website"] = json!({"runtime":backend.runtime,"hostnames":site.hostnames});
@@ -3152,7 +3153,7 @@ pub async fn recover_interrupted(
                     return Err(ApiError::Forbidden);
                 }
             }
-            set_wordpress_backup_maintenance(store, op, marker, false).await?;
+            Box::pin(set_wordpress_backup_maintenance(store, op, marker, false)).await?;
         }
         if !recovery.readers.is_empty() {
             let source = match &spec.request {
