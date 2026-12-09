@@ -10,6 +10,7 @@ import {
 } from '@syscraft/api-contract';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { agentQuery, requestAgent } from './agent';
+import { resolveAgentIdentity } from './agent-credentials';
 import { database, initializeDatabase } from './db';
 import {
 	auditEvents,
@@ -22,7 +23,6 @@ import {
 	websiteDomains,
 	websites,
 } from './db/schema';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
@@ -117,7 +117,7 @@ export async function enqueue(value: OperationInput, actor: string) {
 		return publicOperation(existing[0]);
 	}
 	const host = await server(input.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, crypto.randomUUID());
 	const kind = input.request.action.split('_')[0]!;

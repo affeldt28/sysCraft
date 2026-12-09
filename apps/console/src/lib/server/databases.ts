@@ -7,6 +7,7 @@ import {
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requestAgent } from './agent';
+import { resolveAgentIdentity } from './agent-credentials';
 import {
 	decryptDatabaseCredential,
 	encryptDatabaseCredential,
@@ -30,7 +31,6 @@ import {
 	websiteDomains,
 	websites,
 } from './db/schema';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal } from './operation-security';
@@ -95,7 +95,7 @@ export async function listDatabaseInstances() {
 			if (!['unknown', 'provisioning', 'deleted'].includes(row.observedState)) {
 				try {
 					const host = await server(row.serverId),
-						identity = enrollments(process.env)[host.endpointRef]?.identity;
+						identity = await resolveAgentIdentity(host.endpointRef);
 					const [credential] = await database()
 						.db.select()
 						.from(databaseCredentials)
@@ -199,7 +199,7 @@ export async function createDatabaseInstance(
 	const input = databaseInstanceCreateSchema.parse(value),
 		hash = fingerprint(input);
 	const host = await server(input.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const result = await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
@@ -311,7 +311,7 @@ export async function commandDatabaseInstance(
 		hash = fingerprint(input),
 		row = await instance(input.instanceId);
 	const host = await server(row.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	if (
 		['stop', 'restart', 'delete', 'resources'].includes(input.command) &&
@@ -441,7 +441,7 @@ export async function provisionDatabase(
 		hash = fingerprint(input),
 		row = await instance(input.instanceId);
 	const host = await server(row.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const secrets = await credentials(row);
 	const result = await database().db.transaction(async (tx) => {
@@ -844,7 +844,7 @@ export async function revealDatabaseCredential(id: string, reason: string, actor
 export async function inspectDatabaseCatalog(id: string, databaseId?: string) {
 	const row = await instance(id),
 		host = await server(row.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const { admin_password } = await credentials(row);
 	const body = JSON.stringify({

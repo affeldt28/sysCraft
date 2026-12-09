@@ -12,6 +12,7 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
+import { resolveAgentIdentity } from './agent-credentials';
 import { managedWebsiteDatabase } from './database-websites';
 import { database } from './db';
 import {
@@ -29,7 +30,6 @@ import {
 } from './db/schema';
 import { inspectDns } from './domain-dns';
 import { inspectServedTls } from './domain-tls';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
@@ -278,7 +278,7 @@ export async function createWebsite(value: WebsiteCreate, actor: string) {
 	const input = websiteCreateSchema.parse(value),
 		hash = fingerprint(input),
 		host = await server(input.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const githubToken = input.runtime.github
 		? await (await import('./github')).repositoryToken(input.runtime.github)
@@ -476,7 +476,7 @@ async function enqueueWebsite(
 ) {
 	const row = await website(id),
 		host = await server(row.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	if (
 		row.runtime.type !== 'wordpress' &&

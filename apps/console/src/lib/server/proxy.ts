@@ -6,9 +6,9 @@ import {
 } from '@syscraft/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { agentQuery } from './agent';
+import { resolveAgentIdentity } from './agent-credentials';
 import { database } from './db';
 import { auditEvents, dockerResources, operations, servers } from './db/schema';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal } from './operation-security';
@@ -43,7 +43,7 @@ export async function proxies(requestId: string) {
 export async function commandProxy(value: ProxyCommand, actor: string) {
 	const input = proxyCommandSchema.parse(value);
 	const host = await server(input.serverId);
-	const identity = enrollments(process.env)[host.endpointRef]?.identity;
+	const identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const hash = fingerprint(input),
 		resourceId = componentId(host.id, 'proxy');

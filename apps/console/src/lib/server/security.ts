@@ -60,9 +60,9 @@ export async function securityOverview(requestId: string) {
 						managed,
 					);
 					const { componentId } = await import('./operations');
-					const { enrollments } = await import('./enrollment');
-					const enrollment = enrollments(process.env)[host.endpointRef];
-					if (enrollment)
+					const { resolveAgentIdentity } = await import('./agent-credentials');
+					const resolvedIdentity = await resolveAgentIdentity(host.endpointRef);
+					if (resolvedIdentity)
 						await database().db.transaction(async (tx) => {
 							for (const volume of managed.volumes) {
 								if (volume.resource_id !== componentId(host.id, volume.role))
@@ -75,14 +75,14 @@ export async function securityOverview(requestId: string) {
 									existing &&
 									(existing.serverId !== host.id ||
 										existing.projectId !== host.id ||
-										existing.serverIdentity !== enrollment.identity ||
+										existing.serverIdentity !== resolvedIdentity ||
 										existing.kind !== 'volume')
 								)
 									continue;
 								const value = {
 									id: volume.resource_id,
 									serverId: host.id,
-									serverIdentity: enrollment.identity,
+									serverIdentity: resolvedIdentity,
 									projectId: host.id,
 									kind: 'volume',
 									name: `CrowdSec ${volume.role === 'security-config' ? 'configuration' : 'state'} · ${host.name}`,

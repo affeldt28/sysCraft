@@ -2,6 +2,7 @@ import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
 import { type SecurityCommand, securityCommandSchema } from '@syscraft/api-contract';
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { resolveAgentIdentity } from './agent-credentials';
 import { database } from './db';
 import {
 	auditEvents,
@@ -11,7 +12,6 @@ import {
 	securityInstallations,
 	user,
 } from './db/schema';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal } from './operation-security';
@@ -26,7 +26,7 @@ export async function commandSecurity(
 	const [administrator] = await database().db.select().from(user).where(eq(user.id, actor));
 	if (administrator?.role !== 'admin') throw new ControlError('forbidden');
 	const host = await server(input.serverId);
-	const identity = enrollments(process.env)[host.endpointRef]?.identity;
+	const identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const hash = fingerprint(input),
 		resourceId = componentId(host.id, 'security');

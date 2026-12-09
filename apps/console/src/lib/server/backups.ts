@@ -11,6 +11,7 @@ import {
 } from '@syscraft/api-contract';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { resolveAgentIdentity } from './agent-credentials';
 import {
 	decryptBackupSecret,
 	encryptBackupSecret,
@@ -43,7 +44,6 @@ import {
 	user,
 	websites,
 } from './db/schema';
-import { enrollments } from './enrollment';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
@@ -109,7 +109,7 @@ export async function createRepository(
 	const input = backupRepositoryCreateSchema.parse(value),
 		hash = fingerprint(input);
 	const host = await server(input.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	const row = await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711823)`);
@@ -237,7 +237,7 @@ export async function queueRepositoryOperation(
 	const { repository: repo } = await repository(repositoryId, tx);
 	const [host] = await tx.select().from(servers).where(eq(servers.id, repo.serverId));
 	if (!host) throw new ControlError('not_found');
-	const identity = enrollments(process.env)[host.endpointRef]?.identity;
+	const identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	await assertRepositoryIdle(tx, repositoryId);
 	const id = crypto.randomUUID();
@@ -588,7 +588,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 					: [];
 			if (input.mode === 'overwrite' && !live) throw new ControlError('not_found');
 			const [host] = await tx.select().from(servers).where(eq(servers.id, repo.serverId));
-			const identity = host && enrollments(process.env)[host.endpointRef]?.identity;
+			const identity = host ? await resolveAgentIdentity(host.endpointRef) : null;
 			if (!host || !identity) throw new ControlError('agent_unavailable');
 			await assertRepositoryIdle(tx, repo.id);
 			const siteId = crypto.randomUUID();
@@ -1243,7 +1243,7 @@ export async function exportRepositoryRecovery(id: string, confirmName: string, 
 	if (confirmName !== repo.name) throw new ControlError('validation_error');
 	const spec = await repositorySpec(id);
 	const host = await server(repo.serverId),
-		identity = enrollments(process.env)[host.endpointRef]?.identity;
+		identity = await resolveAgentIdentity(host.endpointRef);
 	if (!identity) throw new ControlError('agent_unavailable');
 	await database().db.insert(auditEvents).values({
 		id: crypto.randomUUID(),

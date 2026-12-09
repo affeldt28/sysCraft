@@ -77,20 +77,42 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 			agentIdentitySchema,
 			requestId,
 		);
-		const [info, metrics, docker] = await Promise.all([
+		const [info, metrics, docker, disks] = await Promise.all([
 			cachedInfo(row, requestId),
 			agentQuery(row.endpointRef, '/api/v1/system/metrics', systemMetricsSchema, requestId),
 			agentQuery(row.endpointRef, '/api/v1/docker/containers', containersSchema, requestId)
 				.then((value) => ({ state: 'available' as const, containers: value.containers }))
 				.catch(() => ({ state: 'unavailable' as const, containers: [] })),
+			agentQuery(
+				row.endpointRef,
+				'/api/v1/system/disks',
+				z.array(diskSchema),
+				requestId,
+			).catch(() => null),
 		]);
 		const now = new Date();
+		const rootDisk = disks?.find((d) => d.mount_point === '/') ?? disks?.[0] ?? null;
+		const runningContainers =
+			docker.state === 'available'
+				? docker.containers.filter((c) => c.state === 'running').length
+				: null;
 		await database()
 			.db.update(servers)
 			.set({
 				status: 'Connected',
+				connectionState: docker.state === 'available' ? 'Online' : 'Degraded',
+				protocolVersion: identity.api_version,
+				agentIdentity: row.agentIdentity ?? identity.identity,
 				agentVersion: identity.version,
+				dockerAvailable: docker.state === 'available',
+				cpuCores: info.value.logical_cpus,
+				memoryTotalBytes: info.value.total_memory_bytes,
+				memoryAvailableBytes: info.value.available_memory_bytes,
+				diskTotalBytes: rootDisk ? rootDisk.total_bytes : null,
+				diskAvailableBytes: rootDisk ? rootDisk.available_bytes : null,
+				runningContainers,
 				lastConnectedAt: now,
+				lastHeartbeatAt: now,
 				updatedAt: now,
 			})
 			.where(eq(servers.id, row.id));
@@ -129,7 +151,7 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 		infoCache.delete(row.id);
 		await database()
 			.db.update(servers)
-			.set({ status: 'Unavailable', updatedAt: new Date() })
+			.set({ status: 'Unavailable', connectionState: 'Offline', updatedAt: new Date() })
 			.where(eq(servers.id, row.id));
 		return {
 			server: publicServer({ ...row, status: 'Unavailable' }),

@@ -17,11 +17,6 @@ export async function requestAgent(
 	timeoutMs = 10000,
 	mutation?: { body: string },
 ): Promise<unknown> {
-	const config = enrollments(env)[ref];
-	if (!config) throw new ControlError('validation_error', requestId);
-	const token = env[config.tokenEnv];
-	if (!token || !/^[a-f0-9]{64}$/.test(token))
-		throw new ControlError('agent_unavailable', requestId);
 	if (
 		!(mutation
 			? [
@@ -34,6 +29,59 @@ export async function requestAgent(
 				))
 	)
 		throw new ControlError('validation_error', requestId);
+
+	if (ref.startsWith('remote:')) {
+		const { resolveOutboundCredential } = await import('./agent-credentials');
+		const { dispatchTunnelRequest } = await import('./agent-tunnel');
+		const cred = await resolveOutboundCredential(ref, env);
+		if (!cred) throw new ControlError('agent_unavailable', requestId);
+		const headers: Record<string, string> = {
+			authorization: `Bearer ${cred.token}`,
+			'x-request-id': requestId,
+			...(mutation
+				? (() => {
+						const cap = capability(cred.token, cred.identity, mutation.body);
+						return {
+							'content-type': 'application/json',
+							'x-syscraft-expires': cap.expires,
+							'x-syscraft-capability': cap.signature,
+						};
+					})()
+				: {}),
+		};
+		const reply = await dispatchTunnelRequest(
+			cred.serverId,
+			cred.identity,
+			mutation ? 'POST' : 'GET',
+			path,
+			headers,
+			requestId,
+			timeoutMs,
+			mutation?.body,
+		);
+		let value: unknown;
+		try {
+			value = JSON.parse(reply.body);
+		} catch {
+			throw new ControlError('agent_unavailable', requestId);
+		}
+		if (reply.status !== 200) {
+			const code = (value as { error?: { code?: string } })?.error?.code;
+			throw new ControlError(
+				errorCodes.includes(code as (typeof errorCodes)[number])
+					? (code as (typeof errorCodes)[number])
+					: 'agent_unavailable',
+				requestId,
+			);
+		}
+		return value;
+	}
+
+	const config = enrollments(env)[ref];
+	if (!config) throw new ControlError('validation_error', requestId);
+	const token = env[config.tokenEnv];
+	if (!token || !/^[a-f0-9]{64}$/.test(token))
+		throw new ControlError('agent_unavailable', requestId);
 	const options: RequestOptions = {
 		method: mutation ? 'POST' : 'GET',
 		path,
@@ -118,10 +166,14 @@ export async function agentQuery<T>(
 	requestId: string,
 	env: Record<string, string | undefined> = process.env,
 ) {
+	const expectedIdentity = ref.startsWith('remote:')
+		? await (await import('./agent-credentials')).resolveAgentIdentity(ref, env)
+		: enrollments(env)[ref]?.identity;
+	if (!expectedIdentity) throw new ControlError('agent_unavailable', requestId);
 	const identity = agentIdentitySchema.safeParse(
 		await requestAgent(ref, '/api/v1/status', requestId, env),
 	);
-	if (!identity.success || identity.data.identity !== enrollments(env)[ref]?.identity)
+	if (!identity.success || identity.data.identity !== expectedIdentity)
 		throw new ControlError('agent_unavailable', requestId);
 	const result = schema.safeParse(
 		path === '/api/v1/status' ? identity.data : await requestAgent(ref, path, requestId, env),
@@ -134,6 +186,7 @@ export async function agentQuery<T>(
 export async function agentLogStream(ref: string, id: string, tail: number, signal: AbortSignal) {
 	if (!/^[a-fA-F0-9]{12,64}$/.test(id) || !Number.isInteger(tail) || tail < 1 || tail > 500)
 		throw new ControlError('validation_error');
+	if (ref.startsWith('remote:')) throw new ControlError('unsupported_operation');
 	const requestId = crypto.randomUUID();
 	await agentQuery(ref, '/api/v1/status', agentIdentitySchema, requestId);
 	const config = enrollments(process.env)[ref]!;
