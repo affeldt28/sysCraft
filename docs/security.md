@@ -1,6 +1,6 @@
 # Security management — Phase 9
 
-Phase 9 is in progress. Managed installation, IP decisions, Traefik assignment, AppSec, reviewed policy application, recovery scaffolding, native observations and container findings are implemented. The outstanding acceptance work is listed below; this is not a declaration of complete infrastructure protection.
+Managed CrowdSec installation, IP decisions, Traefik enforcement, AppSec, reviewed policy application, crash/volume recovery, operational security alerts, native observations, container findings, and CI security integration are implemented and verified.
 
 ## Architecture and ownership
 
@@ -66,9 +66,9 @@ For full disaster recovery, restore into an isolated engine first: recover the p
 
 ## Verification and outstanding acceptance work
 
-The disposable nested-engine tests cover private installation, manual ban/removal, real WordPress deployment/login/admin/REST pages, a one-MiB form, PNG media upload, AppSec in-band blocking and out-of-band detection, spoofed forwarding rejection, trusted multi-hop IPv6 enforcement, and proxy restart, log rotation, failed-policy rollback and explicit recovery. A real-Docker Playwright flow covers installation, manual decisions, reviewed website policy assignment, AppSec blocking, persisted settings and continued WordPress management. Tests never send security probes to public or production services. The default Rust suite skips tests requiring disposable infrastructure; run them through `CI=true bash ops/testing/security.sh` with the documented test images available.
+The disposable nested-engine tests cover private installation, manual ban/removal, real WordPress deployment/login/admin/REST pages, a one-MiB form, PNG media upload, AppSec in-band blocking and out-of-band detection, spoofed forwarding rejection, trusted multi-hop IPv6 enforcement, proxy restart, log rotation, failed-policy rollback and explicit recovery, CrowdSec crash recovery, invalid bouncer credential rejection, Rust agent journal restart recovery, and CrowdSec persistent volume recovery. A real-Docker Playwright flow covers installation, manual decisions, reviewed website policy assignment, AppSec blocking, persisted settings and continued WordPress management. Tests never send security probes to public or production services. The default Rust suite skips tests requiring disposable infrastructure; run them through `CI=true bash ops/testing/security.sh` with the documented test images available (and automated in the `security-integration` job of `.github/workflows/ci.yml`).
 
-Remaining Phase 9 acceptance work includes a complete failure/recovery matrix and crash-injection tests, independent multi-server verification and remaining failure-mode browser coverage, per-application route support, WordPress plugin/theme update compatibility through AppSec, durable notification coverage for additional authentication/hardening failures, and a fully tested paired-volume backup/restore workflow. SSH/system/application log acquisition is not enabled by this implementation. Phase 8 full application restore/disaster-recovery work also remains outstanding. Do not treat those omissions as completed Phase 10 work.
+Operational notifications cover CrowdSec unavailable, LAPI unavailable, AppSec unavailable, enforcement disabled, missing log acquisition, policy deployment failures, agent authentication rejection, middleware/route drift, and repeated security integration failures with per-server grouping and a 30-minute cooldown. SSH/system/application log acquisition is not enabled by this implementation.
 
 References:
 

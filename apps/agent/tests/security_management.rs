@@ -1315,3 +1315,235 @@ async fn fixture_exec(
     }
     String::from_utf8(bytes).map_err(|_| syscraft_agent::error::ApiError::Internal)
 }
+
+#[tokio::test]
+#[ignore = "requires disposable nested engine"]
+async fn crowdsec_crash_recovery_invalid_credentials_and_agent_restart() {
+    assert_eq!(
+        std::env::var("SYSCRAFT_SECURITY_TEST").unwrap(),
+        "disposable-nested-engine"
+    );
+    let directory =
+        std::env::temp_dir().join(format!("syscraft-security-crash-{}", uuid::Uuid::new_v4()));
+    let journal_path = directory.join("journal.json");
+    let token = "a".repeat(64);
+    let bouncer_key = "c".repeat(64);
+    let wrong_key = "d".repeat(64);
+    let store = Store::open(
+        token.clone(),
+        "security-crash-fixture".into(),
+        journal_path.clone(),
+    )
+    .await
+    .unwrap();
+    let server = uuid::Uuid::new_v4().to_string();
+    run(
+        &store,
+        &operation(
+            &store,
+            &server,
+            Command::Install {
+                bouncer_key: syscraft_agent::backup::models::Secret(bouncer_key.clone()),
+            },
+        ),
+    )
+    .await;
+    assert!(
+        syscraft_agent::security::credentials::authenticate(&store, &server, &bouncer_key)
+            .await
+            .is_ok()
+    );
+    assert!(
+        syscraft_agent::security::credentials::authenticate(&store, &server, &wrong_key)
+            .await
+            .is_err(),
+        "invalid bouncer credentials must be rejected by LAPI"
+    );
+    let decision = operation(
+        &store,
+        &server,
+        Command::Block {
+            target: "198.51.100.41".into(),
+            seconds: 600,
+            reason: "crash recovery test".into(),
+            acknowledge_broad: false,
+        },
+    );
+    run(&store, &decision).await;
+    let docker = syscraft_agent::docker::connect().unwrap();
+    let engine = store
+        .journal
+        .lock()
+        .await
+        .resources
+        .get(&component(&server, "security"))
+        .unwrap()
+        .clone();
+    docker
+        .stop_container(
+            &engine.docker_id,
+            None::<bollard::query_parameters::StopContainerOptions>,
+        )
+        .await
+        .unwrap();
+    let degraded = managed_observation(&store, &server).await.unwrap();
+    assert_eq!(
+        degraded["lapi"], false,
+        "stopped CrowdSec container must report LAPI unavailable"
+    );
+    assert!(
+        syscraft_agent::security::credentials::authenticate(&store, &server, &bouncer_key)
+            .await
+            .is_err(),
+        "LAPI authentication must fail while CrowdSec is down"
+    );
+    docker
+        .start_container(
+            &engine.docker_id,
+            None::<bollard::query_parameters::StartContainerOptions>,
+        )
+        .await
+        .unwrap();
+    let mut recovered = false;
+    for _ in 0..60 {
+        if let Ok(obs) = managed_observation(&store, &server).await
+            && obs["lapi"] == true
+            && obs["decisions"].to_string().contains("198.51.100.41")
+        {
+            recovered = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    assert!(
+        recovered,
+        "CrowdSec must recover LAPI and persisted decisions after container crash/restart"
+    );
+    drop(store);
+    let reopened = Store::open(token, "security-crash-fixture".into(), journal_path)
+        .await
+        .unwrap();
+    let after_restart = managed_observation(&reopened, &server).await.unwrap();
+    assert_eq!(after_restart["lapi"], true);
+    assert!(
+        after_restart["decisions"]
+            .to_string()
+            .contains("198.51.100.41")
+    );
+    assert!(
+        syscraft_agent::security::credentials::authenticate(&reopened, &server, &bouncer_key)
+            .await
+            .is_ok(),
+        "bouncer credentials must remain verifiable after agent restart"
+    );
+    run(
+        &reopened,
+        &operation(
+            &reopened,
+            &server,
+            Command::Remove {
+                decision_operation: decision.id,
+            },
+        ),
+    )
+    .await;
+    cleanup(&reopened).await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable nested engine"]
+async fn security_volume_recovery_preserves_credentials_and_decisions() {
+    assert_eq!(
+        std::env::var("SYSCRAFT_SECURITY_TEST").unwrap(),
+        "disposable-nested-engine"
+    );
+    let directory =
+        std::env::temp_dir().join(format!("syscraft-security-vol-{}", uuid::Uuid::new_v4()));
+    let store = Store::open(
+        "a".repeat(64),
+        "security-volume-fixture".into(),
+        directory.join("journal.json"),
+    )
+    .await
+    .unwrap();
+    let server = uuid::Uuid::new_v4().to_string();
+    let bouncer_key = "e".repeat(64);
+    run(
+        &store,
+        &operation(
+            &store,
+            &server,
+            Command::Install {
+                bouncer_key: syscraft_agent::backup::models::Secret(bouncer_key.clone()),
+            },
+        ),
+    )
+    .await;
+    let initial = managed_observation(&store, &server).await.unwrap();
+    assert_eq!(initial["lapi"], true);
+    assert_eq!(initial["volumes"].as_array().map(Vec::len), Some(2));
+    run(
+        &store,
+        &operation(
+            &store,
+            &server,
+            Command::Block {
+                target: "198.51.100.77".into(),
+                seconds: 600,
+                reason: "volume persistence verification".into(),
+                acknowledge_broad: false,
+            },
+        ),
+    )
+    .await;
+    let docker = syscraft_agent::docker::connect().unwrap();
+    let old_engine = store
+        .journal
+        .lock()
+        .await
+        .resources
+        .get(&component(&server, "security"))
+        .unwrap()
+        .clone();
+    docker
+        .remove_container(
+            &old_engine.docker_id,
+            Some(bollard::query_parameters::RemoveContainerOptions {
+                force: true,
+                v: false,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    {
+        let mut journal = store.journal.lock().await;
+        journal.resources.remove(&component(&server, "security"));
+        store.save(&journal).await.unwrap();
+    }
+    // Re-install against the preserved security-config and security-data volumes.
+    run(
+        &store,
+        &operation(
+            &store,
+            &server,
+            Command::Install {
+                bouncer_key: syscraft_agent::backup::models::Secret(bouncer_key.clone()),
+            },
+        ),
+    )
+    .await;
+    let recovered = managed_observation(&store, &server).await.unwrap();
+    assert_eq!(recovered["lapi"], true);
+    assert!(
+        recovered["decisions"].to_string().contains("198.51.100.77"),
+        "restored persistent CrowdSec volumes must retain active decisions"
+    );
+    assert!(
+        syscraft_agent::security::credentials::authenticate(&store, &server, &bouncer_key)
+            .await
+            .is_ok(),
+        "restored persistent CrowdSec volumes must retain valid bouncer credentials"
+    );
+    cleanup(&store).await;
+}

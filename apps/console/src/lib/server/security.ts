@@ -109,17 +109,17 @@ export async function securityOverview(requestId: string) {
 					managedError === 'unauthorized')
 			) {
 				const health = managed?.health;
-				const issues: Array<
-					| 'synchronization'
-					| 'middleware'
-					| 'configuration'
-					| 'acquisition'
-					| 'appsec'
-					| 'route'
-					| 'agent_authentication'
-				> = [];
+				const issues: Array<import('./security-notifications').SecurityIssue> = [];
 				if (!managed || !managed.lapi) issues.push('synchronization');
+				if (!managed) issues.push('crowdsec_unavailable');
+				if (managed && !managed.lapi) issues.push('lapi_unavailable');
 				if (managedError === 'unauthorized') issues.push('agent_authentication');
+				if (
+					managed?.configuration &&
+					(!managed.configuration.policy.remediation ||
+						(health && health.middleware === 'not_configured'))
+				)
+					issues.push('enforcement_disabled');
 				if (
 					health &&
 					health.middleware !== 'not_configured' &&
@@ -135,16 +135,37 @@ export async function securityOverview(requestId: string) {
 				)
 					issues.push('appsec');
 				if (health?.routes.some((route) => route.state === 'drift')) issues.push('route');
+				const unobserved: Array<import('./security-notifications').SecurityIssue> = [
+					'policy_deployment_failed',
+					'repeated_failures',
+				];
+				if (!managed)
+					unobserved.push(
+						'lapi_unavailable',
+						'enforcement_disabled',
+						'middleware',
+						'configuration',
+						'acquisition',
+						'route',
+						'appsec',
+					);
+				else if (!health)
+					unobserved.push(
+						'enforcement_disabled',
+						'middleware',
+						'configuration',
+						'acquisition',
+						'route',
+						'appsec',
+					);
+				else if (['unknown', 'connectivity_unverified'].includes(health.appsec))
+					unobserved.push('appsec');
 				try {
 					await (await import('./security-notifications')).synchronizeSecurityNotices(
 						host.id,
 						host.name,
 						issues,
-						health
-							? ['unknown', 'connectivity_unverified'].includes(health.appsec)
-								? ['appsec']
-								: []
-							: ['middleware', 'configuration', 'acquisition', 'route', 'appsec'],
+						unobserved,
 					);
 					if (managed && installation)
 						await database()

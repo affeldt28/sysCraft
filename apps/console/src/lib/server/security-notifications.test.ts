@@ -70,3 +70,47 @@ it('keeps an existing component warning when the agent cannot observe recovery',
 	expect(unknown?.active).toBe(true);
 	expect(nextSecurityNotice(null, server, 'Fixture', 'appsec', undefined)).toBeNull();
 });
+
+it('tracks CrowdSec, LAPI, enforcement, deployment failure and repeated failure alerts per server', () => {
+	const serverA = crypto.randomUUID();
+	const serverB = crypto.randomUUID();
+	const now = new Date('2026-12-01T10:00:00Z');
+	const crowdsec = nextSecurityNotice(
+		null,
+		serverA,
+		'Server A',
+		'crowdsec_unavailable',
+		true,
+		now,
+	)!;
+	const lapi = nextSecurityNotice(null, serverA, 'Server A', 'lapi_unavailable', true, now)!;
+	const disabled = nextSecurityNotice(
+		null,
+		serverB,
+		'Server B',
+		'enforcement_disabled',
+		true,
+		now,
+	)!;
+	const deployFail = nextSecurityNotice(
+		null,
+		serverA,
+		'Server A',
+		'policy_deployment_failed',
+		true,
+		now,
+	)!;
+	const repeated = nextSecurityNotice(null, serverA, 'Server A', 'repeated_failures', true, now)!;
+	expect(crowdsec.severity).toBe('critical');
+	expect(lapi.severity).toBe('critical');
+	expect(disabled.severity).toBe('warning');
+	expect(deployFail.severity).toBe('critical');
+	expect(repeated.severity).toBe('critical');
+	expect(crowdsec.id).not.toBe(disabled.id);
+	expect(crowdsec.serverId).toBe(serverA);
+	expect(disabled.serverId).toBe(serverB);
+	expect(
+		nextSecurityNotice(deployFail, serverA, 'Server A', 'policy_deployment_failed', false, now)
+			?.active,
+	).toBe(false);
+});

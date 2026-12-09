@@ -260,7 +260,7 @@ export async function commandSecurity(
 export async function applySecurityResult(
 	tx: Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0],
 	row: typeof operations.$inferSelect,
-	receipt: { status: string; result?: unknown },
+	receipt: { status: string; result?: unknown; manual_intervention?: boolean },
 ) {
 	const { z } = await import('zod');
 	const result = z
@@ -277,6 +277,49 @@ export async function applySecurityResult(
 		throw new ControlError('agent_unavailable');
 	if (result.success)
 		await tx.update(operations).set({ result: result.data }).where(eq(operations.id, row.id));
+	const deploymentOperation = [
+		'security_install',
+		'security_configure',
+		'security_rotate_key',
+		'security_recover',
+	].includes(row.type);
+	const terminalFailure =
+		['Failed', 'TimedOut'].includes(receipt.status) || Boolean(receipt.manual_intervention);
+	if (deploymentOperation && (terminalFailure || receipt.status === 'Succeeded')) {
+		const { desc } = await import('drizzle-orm');
+		const { servers } = await import('./db/schema');
+		const [host] = await tx
+			.select({ name: servers.name })
+			.from(servers)
+			.where(eq(servers.id, row.serverId));
+		if (host) {
+			let repeated = false;
+			if (terminalFailure) {
+				const recent = await tx
+					.select({ status: operations.status, manual: operations.manualIntervention })
+					.from(operations)
+					.where(
+						and(
+							eq(operations.serverId, row.serverId),
+							eq(operations.resourceType, 'security'),
+							ne(operations.id, row.id),
+						),
+					)
+					.orderBy(desc(operations.createdAt))
+					.limit(2);
+				repeated = recent.some(
+					(entry) => ['Failed', 'TimedOut'].includes(entry.status) || entry.manual,
+				);
+			}
+			await (await import('./security-notifications')).recordSecurityOperationNotice(
+				tx,
+				row.serverId,
+				host.name,
+				terminalFailure,
+				repeated,
+			);
+		}
+	}
 	if (receipt.status !== 'Succeeded' || !row.payload) return;
 	const body = (await import('./operation-security')).unseal(row.payload) as {
 		request: { spec: { request: Record<string, unknown> } };

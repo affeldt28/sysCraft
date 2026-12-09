@@ -4,8 +4,13 @@ import { z } from 'zod';
 import { database } from './db';
 import { settings } from './db/schema';
 
-const issueSchema = z.enum([
+export const securityIssueSchema = z.enum([
 	'synchronization',
+	'crowdsec_unavailable',
+	'lapi_unavailable',
+	'enforcement_disabled',
+	'policy_deployment_failed',
+	'repeated_failures',
 	'agent_authentication',
 	'middleware',
 	'configuration',
@@ -13,12 +18,13 @@ const issueSchema = z.enum([
 	'appsec',
 	'route',
 ]);
+export type SecurityIssue = z.infer<typeof securityIssueSchema>;
 const noticeSchema = z
 	.object({
 		id: z.string().max(200),
 		serverId: z.uuid(),
 		server: z.string().max(200),
-		issue: issueSchema,
+		issue: securityIssueSchema,
 		severity: z.enum(['warning', 'critical']).default('warning'),
 		title: z.string().max(200),
 		message: z.string().max(500),
@@ -31,7 +37,7 @@ const noticeSchema = z
 	})
 	.strict();
 export type SecurityNotice = z.infer<typeof noticeSchema>;
-const descriptions = {
+const descriptions: Record<SecurityIssue, readonly [string, string]> = {
 	agent_authentication: [
 		'Agent authentication rejected',
 		'The enrolled agent rejected its credential. Review operator credential rotation and the enrolled identity before retrying.',
@@ -39,6 +45,26 @@ const descriptions = {
 	synchronization: [
 		'Security synchronization unavailable',
 		'The managed security service could not be observed. Check the agent and CrowdSec before relying on dashboard status.',
+	],
+	crowdsec_unavailable: [
+		'CrowdSec engine unavailable',
+		'The managed CrowdSec service could not be reached via the enrolled agent. Enforcement may be degraded according to the configured failure policy.',
+	],
+	lapi_unavailable: [
+		'CrowdSec LAPI unavailable',
+		'The managed CrowdSec local API did not respond. Decision synchronization and remediation checks cannot be verified.',
+	],
+	enforcement_disabled: [
+		'Security enforcement disabled',
+		'Managed CrowdSec remediation is currently disabled or not loaded into Traefik. Public routes are not actively enforced by CrowdSec.',
+	],
+	policy_deployment_failed: [
+		'Security policy deployment failed',
+		'A managed CrowdSec policy or key operation failed or requires manual recovery. Inspect the operation log before retrying.',
+	],
+	repeated_failures: [
+		'Repeated security integration failures',
+		'Multiple consecutive security integration or synchronization failures were observed on this server. Investigate agent, Traefik and CrowdSec health.',
 	],
 	middleware: [
 		'Security middleware unavailable',
@@ -60,12 +86,12 @@ const descriptions = {
 		'Website security assignment changed',
 		'At least one managed website route differs from its security assignment. Review affected website policies.',
 	],
-} as const;
+};
 export function nextSecurityNotice(
 	previous: SecurityNotice | null,
 	serverId: string,
 	server: string,
-	issue: z.infer<typeof issueSchema>,
+	issue: SecurityIssue,
 	active: boolean | undefined,
 	now = new Date(),
 ): SecurityNotice | null {
@@ -81,7 +107,15 @@ export function nextSecurityNotice(
 		serverId,
 		server,
 		issue,
-		severity: ['configuration', 'route', 'agent_authentication'].includes(issue)
+		severity: [
+			'configuration',
+			'route',
+			'agent_authentication',
+			'crowdsec_unavailable',
+			'lapi_unavailable',
+			'policy_deployment_failed',
+			'repeated_failures',
+		].includes(issue)
 			? 'critical'
 			: 'warning',
 		title,
@@ -97,12 +131,19 @@ export function nextSecurityNotice(
 export async function synchronizeSecurityNotices(
 	serverId: string,
 	server: string,
-	issues: z.infer<typeof issueSchema>[],
-	unobserved: z.infer<typeof issueSchema>[] = [],
+	issues: SecurityIssue[],
+	unobserved: SecurityIssue[] = [],
 ) {
 	await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711825, hashtext(${serverId}))`);
-		for (const issue of issueSchema.options) {
+		let repeatedAvailabilityFailure = false;
+		const coreIssues: SecurityIssue[] = [
+			'synchronization',
+			'crowdsec_unavailable',
+			'lapi_unavailable',
+		];
+		for (const issue of securityIssueSchema.options) {
+			if (issue === 'repeated_failures') continue;
 			const key = `security-notice:${serverId}:${issue}`;
 			const [row] = await tx.select().from(settings).where(eq(settings.key, key));
 			const parsed = noticeSchema.safeParse(row?.value);
@@ -113,7 +154,9 @@ export async function synchronizeSecurityNotices(
 				issue,
 				unobserved.includes(issue) ? undefined : issues.includes(issue),
 			);
-			if (next)
+			if (next) {
+				if (next.active && coreIssues.includes(issue) && next.occurrences >= 3)
+					repeatedAvailabilityFailure = true;
 				await tx
 					.insert(settings)
 					.values({ key, value: next })
@@ -121,8 +164,70 @@ export async function synchronizeSecurityNotices(
 						target: settings.key,
 						set: { value: next, updatedAt: new Date() },
 					});
+			}
 		}
+		const repeatedKey = `security-notice:${serverId}:repeated_failures`;
+		const [existingRepeated] = await tx
+			.select()
+			.from(settings)
+			.where(eq(settings.key, repeatedKey));
+		const parsedRepeated = noticeSchema.safeParse(existingRepeated?.value);
+		const repeatedActive = unobserved.includes('repeated_failures')
+			? repeatedAvailabilityFailure
+				? true
+				: undefined
+			: issues.includes('repeated_failures') || repeatedAvailabilityFailure;
+		const nextRepeated = nextSecurityNotice(
+			parsedRepeated.success ? parsedRepeated.data : null,
+			serverId,
+			server,
+			'repeated_failures',
+			repeatedActive,
+		);
+		if (nextRepeated)
+			await tx
+				.insert(settings)
+				.values({ key: repeatedKey, value: nextRepeated })
+				.onConflictDoUpdate({
+					target: settings.key,
+					set: { value: nextRepeated, updatedAt: new Date() },
+				});
 	});
+}
+export async function recordSecurityOperationNotice(
+	tx: Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0],
+	serverId: string,
+	server: string,
+	failed: boolean,
+	repeated: boolean,
+	now = new Date(),
+) {
+	await tx.execute(sql`SELECT pg_advisory_xact_lock(4711825, hashtext(${serverId}))`);
+	const updates: Array<[SecurityIssue, boolean]> = [
+		['policy_deployment_failed', failed],
+		['repeated_failures', failed && repeated],
+	];
+	for (const [issue, active] of updates) {
+		const key = `security-notice:${serverId}:${issue}`;
+		const [row] = await tx.select().from(settings).where(eq(settings.key, key));
+		const parsed = noticeSchema.safeParse(row?.value);
+		const next = nextSecurityNotice(
+			parsed.success ? parsed.data : null,
+			serverId,
+			server,
+			issue,
+			active,
+			now,
+		);
+		if (next)
+			await tx
+				.insert(settings)
+				.values({ key, value: next })
+				.onConflictDoUpdate({
+					target: settings.key,
+					set: { value: next, updatedAt: now },
+				});
+	}
 }
 export async function securityNotifications() {
 	const rows = await database()

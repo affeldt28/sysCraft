@@ -103,3 +103,58 @@ it('initializes security metadata and prevents multiple installations or implici
 		await pg.close();
 	}
 }, 20000);
+
+it('isolates independent server security installations, credentials, and notifications', async () => {
+	const pg = new PGlite();
+	try {
+		const dir = new URL('../../../drizzle/', import.meta.url);
+		const journal = JSON.parse(await readFile(new URL('meta/_journal.json', dir), 'utf8')) as {
+			entries: { tag: string }[];
+		};
+		for (const entry of journal.entries)
+			await pg.exec(await readFile(new URL(`${entry.tag}.sql`, dir), 'utf8'));
+		const db = drizzle(pg);
+		const serverA = crypto.randomUUID();
+		const serverB = crypto.randomUUID();
+		const installA = crypto.randomUUID();
+		const installB = crypto.randomUUID();
+		const env = { SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'd'.repeat(64) } as NodeJS.ProcessEnv;
+		await db.insert(servers).values([
+			{ id: serverA, name: 'Edge EU', hostname: 'eu.internal', endpointRef: 'eu' },
+			{ id: serverB, name: 'Edge US', hostname: 'us.internal', endpointRef: 'us' },
+		]);
+		await db.insert(securityInstallations).values([
+			{ id: installA, serverId: serverA, ownership: 'managed', desired: true },
+			{ id: installB, serverId: serverB, ownership: 'managed', desired: true },
+		]);
+		const envA = encryptSecuritySecret(
+			{ subjectId: installA, purpose: 'traefik_bouncer', credential: 'a'.repeat(64) },
+			env,
+		);
+		const envB = encryptSecuritySecret(
+			{ subjectId: installB, purpose: 'traefik_bouncer', credential: 'b'.repeat(64) },
+			env,
+		);
+		await db.insert(securityCredentials).values([
+			{
+				id: crypto.randomUUID(),
+				installationId: installA,
+				purpose: 'traefik_bouncer',
+				envelope: envA,
+			},
+			{
+				id: crypto.randomUUID(),
+				installationId: installB,
+				purpose: 'traefik_bouncer',
+				envelope: envB,
+			},
+		]);
+		expect(decryptSecuritySecret(envA, installA, 'traefik_bouncer', env).credential).toBe(
+			'a'.repeat(64),
+		);
+		expect(() => decryptSecuritySecret(envA, installB, 'traefik_bouncer', env)).toThrow();
+		expect(() => decryptSecuritySecret(envB, installA, 'traefik_bouncer', env)).toThrow();
+	} finally {
+		await pg.close();
+	}
+}, 20000);

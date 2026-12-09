@@ -168,3 +168,16 @@ jobs:
       - name: Remove isolated worker
         if: always()
         run: sh ops/testing/ci-worker.sh stop
+
+  security-integration:
+    name: Security integration (CrowdSec & Traefik)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check canonical identity
+        run: python3 ops/brand/check_identity.py
+      - name: Run isolated CrowdSec, AppSec, failure recovery, and volume persistence tests
+        env:
+          CI: 'true'
+        run: bash ops/testing/security.sh
