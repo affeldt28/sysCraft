@@ -29,10 +29,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state_path = std::env::var("SYSCRAFT_AGENT_STATE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::path::PathBuf::from("/var/lib/syscraft/agent/operations.json"));
+    let remote_config = syscraft_agent::remote::RemoteConfig::from_env(&state_path)?;
     let store = syscraft_agent::operations::Store::open(
         config.token.clone(),
         config.identity.clone(),
-        state_path,
+        state_path.clone(),
     )
     .await?
     .with_previous_token(config.previous_token);
@@ -59,6 +60,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::UnixListener::bind(&config.socket)?;
     std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
     let security_maintenance = syscraft_agent::security::maintenance::spawn(store.clone());
+    let outbound_monitor = syscraft_agent::monitor::Monitor::start();
+    let remote_task = remote_config.map(|remote| {
+        tokio::spawn(syscraft_agent::remote::run_outbound_loop(
+            remote,
+            state_path,
+            outbound_monitor,
+        ))
+    });
     tracing::info!("agent listening on private Unix socket");
     axum::serve(
         listener,
@@ -66,6 +75,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .with_graceful_shutdown(shutdown())
     .await?;
+    if let Some(task) = remote_task {
+        task.abort();
+    }
     security_maintenance.abort();
     std::fs::remove_file(&config.socket)?;
     Ok(())

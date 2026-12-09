@@ -29,8 +29,6 @@ ipnet = "2"
 hmac = "0.12"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
-
-[dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 
