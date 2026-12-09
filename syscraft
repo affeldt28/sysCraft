@@ -37,6 +37,18 @@ case "${1:-}" in
     [ -f source-ref ] || { echo 'Updates require an installer-managed installation.' >&2; exit 1; }
     exec sh ./install.sh --update "$@"
     ;;
+  stats)
+    shift
+    repo_root="$(pwd -P)"
+    (umask 077 && mkdir -p .sysCraft/console)
+    development build development
+    development run --rm --no-deps \
+      -v "${repo_root}/.git:/workspace/.git:ro" \
+      -v "${repo_root}/docs:/workspace/docs" \
+      -v "${repo_root}/README.md:/workspace/README.md" \
+      -v "${repo_root}/apps/console/src/lib:/workspace/apps/console/src/lib" \
+      development sh -c 'bun run check:identity && exec python3 ops/stats/build_stats.py "$@"' sh "$@"
+    ;;
   check|test|build|lint|check-types|format)
     task="$1"
     shift
@@ -48,5 +60,5 @@ case "${1:-}" in
       development run --rm --no-deps development sh -c 'bun run check:identity && exec bun run "$@"' sh "$task" "$@"
     fi
     ;;
-  *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check-update|update <release-tag>|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
+  *) echo 'Usage: sh syscraft {dev|setup|up|down|logs|check-update|update <release-tag>|stats|check|test|build|lint|check-types|format}' >&2; exit 2 ;;
 esac

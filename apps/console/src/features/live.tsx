@@ -33,6 +33,7 @@ import {
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
+import { settingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
 import { GithubSettings } from './github';
@@ -710,6 +711,7 @@ export function LiveSettings() {
 				title="Application settings"
 				description="Persistent control-plane configuration."
 			/>
+			<Tabs items={settingsTabs} active="/settings" />
 			{query.data && (
 				<Card>
 					<FieldsForm

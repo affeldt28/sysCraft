@@ -224,6 +224,7 @@ Production uses PostgreSQL.
 | `sh syscraft check-types` | Check TypeScript and Rust |
 | `sh syscraft test` | Run console and Rust tests |
 | `sh syscraft check` | Check identity, formatting and JavaScript/TypeScript lint |
+| `sh syscraft stats --write` | Refresh lines-of-code and AI model build statistics |
 
 Direct Bun/Cargo commands in the guides are **container commands**. Inside the
 configured development container, `bun run --filter web db:generate` maintains the
@@ -248,6 +249,25 @@ Icon provider attribution and license notices are retained in the source catalog
 - [Reverse proxy](docs/proxy.md), [security](docs/security.md) and [backup/recovery](docs/backups.md)
 - [Architecture](docs/architecture.md), [backend setup](docs/backend-foundation.md) and [design system](docs/design-system.md)
 - [Browser screenshots and visual review](docs/brand/review/README.md)
+- [Build statistics and model attribution](docs/build-stats.md)
+
+## Build stats
+
+<!-- BEGIN:build-stats -->
+SysCraft currently comprises **60,774 lines of source code** (49,117 production + 11,657 test/verification lines across 332 source files; 72,142 tracked text lines including docs and config) over **112 commits** (~1.08B recorded tokens).
+
+- **Languages:** 34,315 TypeScript/TSX · 23,234 Rust · 3,225 Python/SQL/Shell/CSS
+
+| Model | Agent | Commits | Lines Added | Lines Removed | Tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **GPT-6.1-Sol** (`gpt-6.1-sol`) | OpenAI Codex | 43 | +97,340 | -36,469 | 470.7M |
+| **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 67 | +16,002 | -8,281 | 486.0M |
+| **Codex Auto Review** (`codex-auto-review`) | OpenAI Codex | 0 | +0 | -0 | 120.9M |
+| **Qwen 3.8 27B** (`qwen3.8:27b`) | GitHub Copilot | 0 | +0 | -0 | 981.0K |
+| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 1 | +541 | -28 | — |
+
+See [build statistics and model attribution](docs/build-stats.md) for contributors, the full language breakdown, and how to refresh these metrics with `sh syscraft stats --write`.
+<!-- END:build-stats -->
 
 ## Brand kit
 

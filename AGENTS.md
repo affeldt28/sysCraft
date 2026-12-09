@@ -102,6 +102,29 @@ Follow the guidelines in:
 - docs/brand/LLM_INSTRUCTIONS.md
 - docs/brand/tokens.css
 
+### Commit attribution and build stats
+
+When creating git commits with an AI coding agent, append a `Co-Authored-By`
+trailer using `<Agent Name> (<model-id>)` and the provider's official email
+(falling back to the official GitHub bot noreply ID when none exists):
+
+```text
+Co-Authored-By: <Agent Name> (<model-id>) <email>
+```
+
+Examples:
+
+- OpenAI Codex: `Co-Authored-By: OpenAI Codex (gpt-6.2-sol) <codex@openai.com>`
+- GitHub Copilot: `Co-Authored-By: GitHub Copilot (<model-id>) <copilot@github.com>`
+- Claude Code: `Co-Authored-By: Claude (<model-id>) <noreply@anthropic.com>`
+- Antigravity / Gemini: `Co-Authored-By: Antigravity (<model-id>) <176961590+gemini-code-assist[bot]@users.noreply.github.com>`
+
+Keep `docs/build-stats.md`, `apps/console/src/lib/build-stats.generated.json`
+and the `Build stats` section of `README.md` synchronized inside the development
+container with `sh syscraft stats --write` (and verify with
+`sh syscraft stats --check`). Never record private host paths, session
+identifiers, credentials or obsolete project names in stats files.
+
 <!-- BEGIN:turborepo-agent-rules -->
 
 # This is NOT the Turborepo you know

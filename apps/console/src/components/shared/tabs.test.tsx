@@ -44,6 +44,7 @@ it.each([
 	['/servers/example', 'metrics'],
 	['/databases', 'instances'],
 	['/backups', 'storage'],
+	['/settings', 'about'],
 ])('keeps exactly one active tab while navigating %s', async (base, child) => {
 	const router = setup(base, child),
 		user = userEvent.setup();

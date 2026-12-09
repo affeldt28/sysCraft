@@ -1,0 +1,60 @@
+{
+	"schemaVersion": 2,
+	"repositoryUrl": "https://github.com/affeldt28/syscraft",
+	"baselineCommit": "fa4b787",
+	"baselineRange": {
+		"startDate": "2026-10-17",
+		"endDate": "2026-12-09",
+		"totalCommits": 111
+	},
+	"contributorProfiles": {
+		"affeldt28": "https://github.com/affeldt28"
+	},
+	"source": "Recovered from local OpenAI Codex (merged and deduplicated across ~/.codex and ~/.codex-old) and GitHub Copilot session metadata, correlated with git commit history (excluding lockfiles and generated route trees) up to baselineCommit.",
+	"models": [
+		{
+			"id": "gpt-6.1-sol",
+			"name": "GPT-6.1-Sol",
+			"agent": "OpenAI Codex",
+			"commits": 43,
+			"linesAdded": 97340,
+			"linesRemoved": 36469,
+			"sessions": 4,
+			"turns": 73,
+			"tokens": 470686249
+		},
+		{
+			"id": "gpt-6.2-sol",
+			"name": "GPT-6.2-Sol",
+			"agent": "OpenAI Codex",
+			"commits": 67,
+			"linesAdded": 16002,
+			"linesRemoved": 8281,
+			"sessions": 6,
+			"turns": 106,
+			"tokens": 485961153
+		},
+		{
+			"id": "codex-auto-review",
+			"name": "Codex Auto Review",
+			"agent": "OpenAI Codex",
+			"commits": 0,
+			"linesAdded": 0,
+			"linesRemoved": 0,
+			"sessions": 28,
+			"turns": 1223,
+			"tokens": 120926625
+		},
+		{
+			"id": "qwen3.8:27b",
+			"name": "Qwen 3.8 27B",
+			"agent": "GitHub Copilot",
+			"commits": 0,
+			"linesAdded": 0,
+			"linesRemoved": 0,
+			"sessions": 1,
+			"turns": 1,
+			"tokens": 981029
+		}
+	]
+}
