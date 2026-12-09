@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { databaseKeyConfiguration } from '../database-keys';
 export const root = resolve(import.meta.dirname, '../..');
 export const directory = resolve(
@@ -41,7 +41,17 @@ export async function prepareDevelopment(
 	const port = Number(sourceEnv.SYSCRAFT_DEV_PORT ?? 3000);
 	if (!Number.isInteger(port) || port < 1024 || port > 65535)
 		throw new Error('SYSCRAFT_DEV_PORT must be between 1024 and 65535');
-	const socket = resolve(outputDirectory, 'agent.sock');
+	const configuredSocket = sourceEnv.SYSCRAFT_AGENT_SOCKET?.trim();
+	const socket = configuredSocket
+		? resolve(configuredSocket)
+		: resolve(outputDirectory, 'agent.sock');
+	if (
+		configuredSocket &&
+		(!isAbsolute(configuredSocket) || dirname(socket) === socket || dirname(socket) === '/')
+	)
+		throw new Error(
+			'SYSCRAFT_AGENT_SOCKET must be an absolute path inside a private directory',
+		);
 	const env = {
 		NODE_ENV: 'development',
 		SYSCRAFT_DEV_MANAGED: '1',

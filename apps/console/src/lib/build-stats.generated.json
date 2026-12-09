@@ -1,37 +1,37 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 112,
-	"totalLinesAdded": 113883,
-	"totalLinesRemoved": 44778,
+	"totalCommits": 113,
+	"totalLinesAdded": 115271,
+	"totalLinesRemoved": 44780,
 	"totalTokens": 1078555056,
 	"totalSessions": 39,
 	"totalTurns": 1403,
 	"sourceCode": {
 		"files": 332,
-		"totalLines": 60774,
-		"nonBlankLines": 59853
+		"totalLines": 60799,
+		"nonBlankLines": 59878
 	},
 	"productionCode": {
 		"files": 264,
-		"totalLines": 49117,
-		"nonBlankLines": 48388
+		"totalLines": 49127,
+		"nonBlankLines": 48398
 	},
 	"testCode": {
 		"files": 68,
-		"totalLines": 11657,
-		"nonBlankLines": 11465
+		"totalLines": 11672,
+		"nonBlankLines": 11480
 	},
 	"allTrackedText": {
 		"files": 458,
-		"totalLines": 72142,
-		"nonBlankLines": 70396
+		"totalLines": 72166,
+		"nonBlankLines": 70420
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
 			"files": 258,
-			"totalLines": 34315,
-			"nonBlankLines": 33846,
+			"totalLines": 34340,
+			"nonBlankLines": 33871,
 			"isSource": true
 		},
 		{
@@ -72,15 +72,15 @@
 		{
 			"category": "Config & Infra",
 			"files": 42,
-			"totalLines": 7920,
-			"nonBlankLines": 7709,
+			"totalLines": 7921,
+			"nonBlankLines": 7710,
 			"isSource": false
 		},
 		{
 			"category": "Markdown Docs",
 			"files": 27,
-			"totalLines": 3083,
-			"nonBlankLines": 2469,
+			"totalLines": 3081,
+			"nonBlankLines": 2467,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 112,
-			"linesAdded": 115532,
-			"linesRemoved": 44778,
+			"commits": 113,
+			"linesAdded": 116920,
+			"linesRemoved": 44780,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -149,9 +149,9 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 1,
-			"linesAdded": 541,
-			"linesRemoved": 28,
+			"commits": 2,
+			"linesAdded": 1929,
+			"linesRemoved": 30,
 			"sessions": null,
 			"turns": null,
 			"tokens": null
