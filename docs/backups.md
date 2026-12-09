@@ -211,6 +211,11 @@ After an interrupted WordPress restore, recovery removes the recorded temporary
 workspace and the verified import helper. If provisioning reached the staging
 site, its files and database are preserved for inspection.
 
+An offline WordPress backup records its temporary maintenance marker before
+stopping the application. On completion or interrupted-backup reconciliation,
+the agent resumes the recorded container and removes the matching marker.
+Maintenance markers created outside the backup are preserved.
+
 Choose **Test volume restore** on a volume snapshot to run the same archive
 validation and readback comparison inside a disposable Docker container.
 The container has no network or mounted volumes. The test removes it before
