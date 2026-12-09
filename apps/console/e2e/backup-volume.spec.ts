@@ -18,7 +18,7 @@ function docker(args: string[]) {
 test('tests an isolated volume restore and creates a verified new volume', async ({
 	page,
 }, info) => {
-	test.setTimeout(240000);
+	test.setTimeout(360000);
 	const host = 'Volume recovery fixture';
 	const repository = 'Volume recovery repository';
 	const policy = 'Volume recovery policy';
@@ -72,6 +72,10 @@ test('tests an isolated volume restore and creates a verified new volume', async
 	await page.getByRole('option', { name: `${repository} · ${host}`, exact: true }).click();
 	await page.getByRole('combobox', { name: 'Source resource', exact: true }).click();
 	await page.getByRole('option', { name: `${source} · volume`, exact: true }).click();
+	await page.getByRole('spinbutton', { name: 'Keep last', exact: true }).fill('1');
+	for (const period of ['daily', 'weekly', 'monthly', 'yearly']) {
+		await page.getByRole('spinbutton', { name: `Keep ${period}`, exact: true }).fill('0');
+	}
 	await page.getByRole('button', { name: 'Save backup policy' }).click();
 	await page.getByRole('button', { name: `Actions for ${policy}`, exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Back up now', exact: true }).click();
@@ -84,6 +88,7 @@ test('tests an isolated volume restore and creates a verified new volume', async
 		.filter({ hasText: source })
 		.getByRole('link', { name: /^[a-f0-9]{12}$/ });
 	await expect(snapshot).toBeVisible({ timeout: 60000 });
+	const originalSnapshot = (await snapshot.innerText()).trim();
 	await snapshot.click();
 
 	const verified = page.getByText('Resource restored and verified', { exact: true });
@@ -162,6 +167,35 @@ test('tests an isolated volume restore and creates a verified new volume', async
 		]),
 		'previous-data',
 	);
+	await page.goto('/backups/schedules');
+	await page.getByRole('button', { name: `Actions for ${policy}`, exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Back up now', exact: true }).click();
+	await page
+		.getByRole('textbox', { name: `Type ${policy} to confirm`, exact: true })
+		.fill(policy);
+	await page.getByRole('button', { name: 'Start backup', exact: true }).click();
+	await expect(snapshot).toHaveCount(2, { timeout: 60000 });
+	await page.goto('/backups/storage');
+	await page.getByRole('button', { name: 'Check repository', exact: true }).click();
+	await expect(page.getByRole('row').filter({ hasText: repository })).toContainText('checked', {
+		timeout: 60000,
+	});
+	const retention = page.getByRole('combobox', { name: 'Retention policy', exact: true });
+	await retention.click();
+	await page.getByRole('option', { name: policy, exact: true }).click();
+	await page.getByRole('button', { name: 'Preview retention', exact: true }).click();
+	await expect(page.getByText(`${policy} · 1 snapshots eligible`, { exact: true })).toBeVisible({
+		timeout: 60000,
+	});
+	await page
+		.getByRole('textbox', { name: `Type ${repository} to confirm`, exact: true })
+		.fill(repository);
+	await page.getByRole('button', { name: 'Forget reviewed snapshots', exact: true }).click();
+	await expect(page.getByText('Applied', { exact: true })).toBeVisible({ timeout: 60000 });
+	await page.goto('/backups/schedules');
+	await expect(snapshot).toHaveCount(1, { timeout: 60000 });
+	await expect(page.getByRole('link', { name: originalSnapshot, exact: true })).toHaveCount(0);
+	await snapshot.click();
 	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
 	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
 	await expect(page.getByRole('cell', { name: 'Failed', exact: true })).toBeVisible({
