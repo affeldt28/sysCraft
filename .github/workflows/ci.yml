@@ -27,6 +27,8 @@ jobs:
         run: sh ops/testing/ci-worker.sh run bun run build
       - name: Verify isolated Docker API operations
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun other/test-docker-operations.ts'
+      - name: Verify two-agent remote enrollment, outbound tunnel, reconnection, and fleet operations
+        run: sh ops/testing/ci-worker.sh run sh -c 'cargo build --locked -p syscraft-agent && cd apps/console && bun other/test-fleet-agents.ts'
       - name: Install verified backup test executables
         env:
           SYSCRAFT_TEST_BACKUP_TOOLS: ${{ runner.temp }}/syscraft-backup-tools

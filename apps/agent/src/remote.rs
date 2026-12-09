@@ -573,8 +573,13 @@ pub async fn run_outbound_loop(
     let hb_creds_path = config.credentials_path.clone();
     let hb_state_path = state_path.clone();
     let hb_monitor = monitor.clone();
+    let hb_interval_secs = std::env::var("SYSCRAFT_HEARTBEAT_INTERVAL_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(|v| v.clamp(1, 300))
+        .unwrap_or(30);
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        let mut interval = tokio::time::interval(Duration::from_secs(hb_interval_secs));
         loop {
             interval.tick().await;
             let snapshot = hb_creds.read().await.clone();

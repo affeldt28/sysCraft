@@ -194,15 +194,21 @@ export async function resolveOutboundCredential(
 		.db.select()
 		.from(agentCredentials)
 		.where(eq(agentCredentials.serverId, serverId));
-	if (
-		!record ||
-		record.revokedAt ||
-		record.status === 'revoked' ||
-		record.expiresAt <= new Date()
-	) {
+	const now = new Date();
+	if (!record || record.revokedAt || record.status === 'revoked' || record.expiresAt <= now) {
 		throw new ControlError('agent_unavailable');
 	}
-	const token = decryptAgentToken(record.envelope, record.serverId, record.agentIdentity, env);
+	const usePrevious =
+		record.status === 'rotating' &&
+		record.previousEnvelope &&
+		record.previousExpiresAt &&
+		record.previousExpiresAt > now;
+	const token = decryptAgentToken(
+		usePrevious ? record.previousEnvelope! : record.envelope,
+		record.serverId,
+		record.agentIdentity,
+		env,
+	);
 	return { serverId: record.serverId, identity: record.agentIdentity, token };
 }
 
