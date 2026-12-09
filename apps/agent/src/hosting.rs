@@ -937,17 +937,33 @@ async fn wordpress_overwrite_target(
     id: &str,
 ) -> Result<WebsiteRecord, ApiError> {
     let journal = store.journal.lock().await;
-    let site = journal.websites.get(id).ok_or(ApiError::NotFound)?;
+    let site = journal
+        .websites
+        .get(id)
+        .cloned()
+        .ok_or(ApiError::NotFound)?;
     if site.server_id != server
         || site.runtime.r#type != "wordpress"
         || site.deleted
         || site.restore_pending
         || site.desired != "running"
         || site.hostnames.is_empty()
+        || journal
+            .websites
+            .values()
+            .any(|other| !other.deleted && other.recovery_backend.as_deref() == Some(id))
     {
         return Err(ApiError::Conflict);
     }
-    Ok(site.clone())
+    drop(journal);
+    let backend = site.recovery_backend.as_deref().unwrap_or(id);
+    let app = own(store, &component(backend, "wordpress"), "container").await?;
+    if app.project_id != backend
+        || verify(&connect()?, &app, store).await?["State"]["Running"] != true
+    {
+        return Err(ApiError::Conflict);
+    }
+    Ok(site)
 }
 
 async fn activate_wordpress_restore(
