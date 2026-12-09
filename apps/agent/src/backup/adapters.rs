@@ -210,9 +210,14 @@ struct Quiesced {
 }
 impl Quiesced {
     async fn finish_stop(&self, container: &Owned) -> std::result::Result<(), ApiError> {
+        // The daemon may take the full 30-second shutdown grace period.
+        let docker = self
+            .docker
+            .clone()
+            .with_timeout(std::time::Duration::from_secs(40));
         let stopped = tokio::time::timeout(
             std::time::Duration::from_secs(45),
-            self.docker.stop_container(
+            docker.stop_container(
                 &container.docker_id,
                 Some(StopContainerOptions {
                     t: Some(30),
