@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MariaSchemaObjects {
+    pub tables: i64,
+    pub views: i64,
+    pub triggers: i64,
+    pub routines: i64,
+    pub events: i64,
+}
+
 /// The catalog layout corresponding to a recorded PostgreSQL cutover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostgresCutoverState {

@@ -3,11 +3,43 @@ use crate::{
     DatabaseError,
     client::Client,
     credentials::Password,
-    models::{Engine, Permissions, PostgresCutoverState},
+    models::{Engine, MariaSchemaObjects, Permissions, PostgresCutoverState},
     validation::Identifier,
 };
 use sqlx::{Connection, Row};
 impl Client {
+    pub async fn maria_schema_objects(
+        &mut self,
+        database: &Identifier,
+    ) -> Result<MariaSchemaObjects, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let (tables, views, triggers, routines, events) = sqlx::query_as(
+            "SELECT
+                (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'),
+                (SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ?),
+                (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?),
+                (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?),
+                (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?)",
+        )
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        Ok(MariaSchemaObjects {
+            tables,
+            views,
+            triggers,
+            routines,
+            events,
+        })
+    }
+
     pub async fn maria_empty_schema(
         &mut self,
         database: &Identifier,

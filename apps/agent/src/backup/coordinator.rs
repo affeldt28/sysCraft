@@ -239,6 +239,11 @@ pub async fn execute(
         if manifest.resource_type == "database" && manifest.metadata["engine"] == "mariadb" {
             summary["routines"] = manifest.metadata["routines"].clone();
             summary["events"] = manifest.metadata["events"].clone();
+            if let Some(objects) = manifest.metadata.get("maria_objects") {
+                summary["views"] = json!(objects["views"].as_i64().is_some_and(|count| count > 0));
+                summary["triggers"] =
+                    json!(objects["triggers"].as_i64().is_some_and(|count| count > 0));
+            }
         }
         if manifest.resource_type == "website" {
             summary["wordpress_runtime"] = manifest.metadata["website"]["runtime"].clone();

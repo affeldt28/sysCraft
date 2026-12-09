@@ -698,6 +698,11 @@ async fn capture_database(
     .await?;
     let version = client.health().await?.version;
     let (routines, events) = client.backup_capabilities(&name).await?;
+    let maria_objects = if engine == Engine::Mariadb {
+        Some(client.maria_schema_objects(&name).await?)
+    } else {
+        None
+    };
     let reader = Identifier::new(engine, &format!("backup_{}", op.id.replace('-', "")))?;
     let password = Password::generate()?;
     client.create_backup_reader(&reader, &password).await?;
@@ -747,7 +752,12 @@ if events{argv.push("--events".into());}argv.extend(["--".into(),name.as_str().i
   Ok::<_,ApiError>((json!({"engine":engine,"engine_version":version,"database_name":name.as_str(),"routines":routines,"events":events,"dump_format":if engine==Engine::Postgres{"postgres_custom"}else{"mariadb_sql"}}),bytes))
  }.await;
     cleanup.cleanup().await?;
-    result
+    result.map(|(mut metadata, bytes)| {
+        if let Some(objects) = maria_objects {
+            metadata["maria_objects"] = json!(objects);
+        }
+        (metadata, bytes)
+    })
 }
 async fn upload_secret(
     docker: &Docker,
@@ -1402,6 +1412,13 @@ pub(super) async fn restore_database(
             )
             .await?;
             let policy = Permissions::preset(engine, PermissionPreset::ApplicationOwner);
+            if let Some(recorded) = manifest.metadata.get("maria_objects") {
+                let expected: syscraft_database::models::MariaSchemaObjects =
+                    serde_json::from_value(recorded.clone()).map_err(|_| BackupError::Integrity)?;
+                if restored.maria_schema_objects(&name).await? != expected {
+                    return Err(BackupError::Integrity.into());
+                }
+            }
             if !restored
                 .verify_maria_restore_scope(&name, &account_name, &policy)
                 .await?

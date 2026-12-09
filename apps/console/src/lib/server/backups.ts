@@ -367,6 +367,17 @@ export async function commandRepository(
 	ensureWorker();
 	return publicOperation(row);
 }
+function supportsDatabaseOverwrite(metadata: Record<string, unknown>) {
+	return (
+		metadata.engine === 'postgres' ||
+		(metadata.engine === 'mariadb' &&
+			!metadata.routines &&
+			!metadata.events &&
+			!metadata.views &&
+			!metadata.triggers)
+	);
+}
+
 export async function requestRestore(value: z.infer<typeof backupRestoreSchema>, actor: string) {
 	await administrator(actor);
 	const input = backupRestoreSchema.parse(value);
@@ -408,7 +419,7 @@ export async function requestRestore(value: z.infer<typeof backupRestoreSchema>,
 			const engine = snapshot.metadata.engine;
 			if (engine !== 'postgres' && engine !== 'mariadb')
 				throw new ControlError('validation_error');
-			if (engine === 'mariadb' && (snapshot.metadata.routines || snapshot.metadata.events))
+			if (!supportsDatabaseOverwrite(snapshot.metadata))
 				throw new ControlError('validation_error');
 			const name = databaseIdentifierSchema(engine).parse(input.targetName);
 			const [database] = await tx
@@ -823,9 +834,7 @@ export async function backupOverview() {
 			websiteRestoreAvailable:
 				row.resourceType === 'website' && Boolean(metadata.wordpress_runtime),
 			databaseOverwriteAvailable:
-				row.resourceType === 'database' &&
-				(metadata.engine === 'postgres' ||
-					(metadata.engine === 'mariadb' && !metadata.routines && !metadata.events)),
+				row.resourceType === 'database' && supportsDatabaseOverwrite(metadata),
 			engine:
 				metadata.engine === 'mariadb' || metadata.engine === 'postgres'
 					? metadata.engine
