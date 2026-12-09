@@ -112,6 +112,8 @@ pub struct RecoveryState {
     pub maria_exchange: Option<MariaExchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wordpress_exchange: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wordpress_maintenance: Option<WordpressMaintenance>,
     #[serde(default)]
     pub workspace: Option<String>,
     #[serde(default)]
@@ -121,6 +123,12 @@ pub struct RecoveryState {
     pub stopped: Vec<crate::operations::Owned>,
     pub helpers: Vec<crate::operations::Owned>,
     pub readers: std::collections::BTreeMap<String, (String, String)>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct WordpressMaintenance {
+    pub application: crate::operations::Owned,
+    pub timestamp: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

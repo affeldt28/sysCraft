@@ -142,6 +142,14 @@ test(
 				.filter({ hasText: 'Browser WordPress' })
 				.getByRole('link', { name: /^[a-f0-9]{12}$/ });
 			await expect(snapshot).toBeVisible({ timeout: 120000 });
+			execFileSync('docker', [
+				'exec',
+				container,
+				'test',
+				'!',
+				'-e',
+				'/var/www/html/.maintenance',
+			]);
 			writeMarker('live-file-after-snapshot');
 			await expect.poll(readMarker).toBe('live-file-after-snapshot');
 			await snapshot.click();

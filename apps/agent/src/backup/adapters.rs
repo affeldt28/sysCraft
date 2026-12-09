@@ -453,6 +453,64 @@ async fn capture_volume(
     }
     Ok((guard, bytes))
 }
+
+const CREATE_WORDPRESS_MAINTENANCE: &str = r#"set -C; umask 022; printf '%s' "$2" > "$1""#;
+const CLEAR_WORDPRESS_MAINTENANCE: &str = r#"
+if [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -eq "${#2}" ] &&
+   [ "$(head -c 1024 -- "$1")" = "$2" ]; then
+    rm -- "$1"
+fi
+"#;
+
+async fn set_wordpress_backup_maintenance(
+    store: &Store,
+    op: &Operation,
+    marker: &super::models::WordpressMaintenance,
+    enable: bool,
+) -> std::result::Result<(), ApiError> {
+    let docker = crate::docker::connect()?;
+    let app = own(store, &marker.application.resource_id, "container").await?;
+    if app.docker_id != marker.application.docker_id
+        || app.resource_id != component(&app.project_id, "wordpress")
+        || verify(&docker, &app, store).await?["State"]["Running"] != true
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let content = format!(
+        "<?php $upgrading = {}; /* backup {} */",
+        marker.timestamp, op.id
+    );
+    let script = if enable {
+        CREATE_WORDPRESS_MAINTENANCE
+    } else {
+        CLEAR_WORDPRESS_MAINTENANCE
+    };
+    docker_stream::command_to_file(
+        &docker,
+        &app.docker_id,
+        vec![
+            "sh".into(),
+            "-ec".into(),
+            script.into(),
+            "syscraft".into(),
+            "/var/www/html/.maintenance".into(),
+            content,
+        ],
+        vec![],
+        None,
+        None,
+        1024,
+    )
+    .await?;
+    if !enable {
+        let mut journal = store.journal.lock().await;
+        if let Some(state) = journal.backup_recovery.get_mut(&op.id) {
+            state.wordpress_maintenance = None;
+        }
+        store.save(&journal).await?;
+    }
+    Ok(())
+}
 /// Docker wraps volume contents in one directory. Strip it, validating every entry and link.
 fn normalize_archive(source: &Path, target: &Path, maximum: u64) -> super::Result<()> {
     use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt, path::Component};
@@ -772,18 +830,51 @@ pub async fn capture(
             {
                 return Err(ApiError::Forbidden);
             }
-            let (mut guard, volume_bytes) = capture_volume(
+            let maintenance = if consistency == "offline" {
+                let application =
+                    own(store, &component(&backend_id, "wordpress"), "container").await?;
+                let docker = crate::docker::connect()?;
+                if verify(&docker, &application, store).await?["State"]["Running"] == true {
+                    let marker = super::models::WordpressMaintenance {
+                        application,
+                        timestamp: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_err(|_| ApiError::Internal)?
+                            .as_secs(),
+                    };
+                    {
+                        let mut journal = store.journal.lock().await;
+                        journal
+                            .backup_recovery
+                            .entry(op.id.clone())
+                            .or_default()
+                            .wordpress_maintenance = Some(marker.clone());
+                        store.save(&journal).await?;
+                    }
+                    set_wordpress_backup_maintenance(store, op, &marker, true).await?;
+                    Some(marker)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let captured = Box::pin(capture_volume(
                 store,
                 op,
                 session,
                 &component(&backend_id, "files"),
                 consistency == "offline",
                 &payload,
-            )
-            .await?;
-            let (mut meta, db_bytes) =
-                capture_database(store, op, session, database, &payload).await?;
+            ))
+            .await;
+            let (mut guard, volume_bytes) = captured?;
+            let database_capture = capture_database(store, op, session, database, &payload).await;
             guard.resume().await?;
+            if let Some(marker) = &maintenance {
+                set_wordpress_backup_maintenance(store, op, marker, false).await?;
+            }
+            let (mut meta, db_bytes) = database_capture?;
             meta["website"] = json!({"runtime":backend.runtime,"hostnames":site.hostnames});
             (
                 meta,
@@ -2482,7 +2573,10 @@ pub(crate) async fn recover_volume_exchange(
     let Some(checkpoint) = recovery.volume_exchange else {
         return Ok(None);
     };
-    if !recovery.helpers.is_empty() || !recovery.stopped.is_empty() || !recovery.readers.is_empty()
+    if !recovery.helpers.is_empty()
+        || !recovery.stopped.is_empty()
+        || !recovery.readers.is_empty()
+        || recovery.wordpress_maintenance.is_some()
     {
         return Err(ApiError::Conflict);
     }
@@ -3025,7 +3119,10 @@ pub async fn recover_interrupted(
     if let Some(workspace) = &recovery.workspace {
         super::repository::remove_recorded_workspace(&super::coordinator::root(), workspace)?;
     }
-    if !recovery.helpers.is_empty() || !recovery.stopped.is_empty() || !recovery.readers.is_empty()
+    if !recovery.helpers.is_empty()
+        || !recovery.stopped.is_empty()
+        || !recovery.readers.is_empty()
+        || recovery.wordpress_maintenance.is_some()
     {
         let docker = crate::docker::connect()?;
         remove_recorded_helpers(store, op, &docker, &recovery.helpers).await?;
@@ -3036,6 +3133,27 @@ pub async fn recover_interrupted(
             containers: recovery.stopped,
         };
         guard.resume().await?;
+        if let Some(marker) = &recovery.wordpress_maintenance {
+            let Request::Backup {
+                source: Source::Website { website_id, .. },
+                ..
+            } = &spec.request
+            else {
+                return Err(ApiError::Forbidden);
+            };
+            {
+                let journal = store.journal.lock().await;
+                let site = journal
+                    .websites
+                    .get(website_id)
+                    .ok_or(ApiError::Forbidden)?;
+                let backend = site.recovery_backend.as_deref().unwrap_or(website_id);
+                if marker.application.project_id != backend {
+                    return Err(ApiError::Forbidden);
+                }
+            }
+            set_wordpress_backup_maintenance(store, op, marker, false).await?;
+        }
         if !recovery.readers.is_empty() {
             let source = match &spec.request {
                 Request::Backup {
@@ -3171,6 +3289,39 @@ pub async fn recover_interrupted(
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn wordpress_maintenance_cleanup_preserves_other_markers() {
+        let directory =
+            std::env::temp_dir().join(format!("syscraft-maintenance-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join(".maintenance");
+        let marker = "<?php $upgrading = 123; /* backup fixture */";
+        let run = |script: &str| {
+            std::process::Command::new("sh")
+                .args(["-ec", script, "syscraft"])
+                .arg(&path)
+                .arg(marker)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(run(CREATE_WORDPRESS_MAINTENANCE));
+        assert!(!run(CREATE_WORDPRESS_MAINTENANCE));
+        assert!(run(CLEAR_WORDPRESS_MAINTENANCE));
+        assert!(!path.exists());
+        std::fs::write(&path, format!("{marker}\n")).unwrap();
+        assert!(run(CLEAR_WORDPRESS_MAINTENANCE));
+        assert!(path.exists());
+        let unrelated = directory.join("unrelated");
+        std::fs::write(&unrelated, marker).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&unrelated, &path).unwrap();
+        assert!(run(CLEAR_WORDPRESS_MAINTENANCE));
+        assert!(path.is_symlink() && unrelated.exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
