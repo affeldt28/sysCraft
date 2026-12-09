@@ -8,6 +8,11 @@ pub struct MariaSchemaObjects {
     pub routines: i64,
     pub events: i64,
 }
+impl MariaSchemaObjects {
+    pub fn requires_logical_cutover(&self) -> bool {
+        self.views != 0 || self.triggers != 0 || self.routines != 0 || self.events != 0
+    }
+}
 
 /// The catalog layout corresponding to a recorded PostgreSQL cutover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

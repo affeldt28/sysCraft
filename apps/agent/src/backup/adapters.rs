@@ -1340,21 +1340,15 @@ pub(super) async fn restore_database(
         let hostname = crate::hosting::label_name(&target_spec.instance_id, "database-instance");
         let outcome = async {
             let (argv, environment) = if maria {
-                let config = format!(
-                    "[client]\nuser={account}\npassword={}\nhost={hostname}\nprotocol=tcp\n",
-                    target_spec.password.0
-                );
-                upload_secret(&docker, &container.owned.docker_id, config.as_bytes()).await?;
                 (
-                    vec![
-                        "mariadb".into(),
-                        "--defaults-extra-file=/run/syscraft-backup.cnf".into(),
-                        "--batch".into(),
-                        "--sandbox".into(),
-                        "--local-infile=0".into(),
-                        "--skip-reconnect".into(),
-                        format!("--database={}", target_spec.name),
-                    ],
+                    prepare_maria_import(
+                        &container,
+                        &hostname,
+                        &account,
+                        &target_spec.password.0,
+                        &target_spec.name,
+                    )
+                    .await?,
                     vec![],
                 )
             } else {
@@ -1412,13 +1406,7 @@ pub(super) async fn restore_database(
             )
             .await?;
             let policy = Permissions::preset(engine, PermissionPreset::ApplicationOwner);
-            if let Some(recorded) = manifest.metadata.get("maria_objects") {
-                let expected: syscraft_database::models::MariaSchemaObjects =
-                    serde_json::from_value(recorded.clone()).map_err(|_| BackupError::Integrity)?;
-                if restored.maria_schema_objects(&name).await? != expected {
-                    return Err(BackupError::Integrity.into());
-                }
-            }
+            verify_maria_objects(&mut restored, &name, manifest).await?;
             if !restored
                 .verify_maria_restore_scope(&name, &account_name, &policy)
                 .await?
@@ -1570,6 +1558,9 @@ async fn cutover_maria_restore(
     }
     super::coordinator::stage(store, op, "exchanging_mariadb_tables", 85).await?;
     admin.create_database(&rollback, None).await?;
+    if monitor.maria_account_has_sessions(&account).await? {
+        return Err(ApiError::Conflict);
+    }
     admin
         .exchange_maria_tables(&mut monitor, &live_name, &stage_name, &rollback)
         .await?;
@@ -2698,6 +2689,47 @@ async fn verify_volume_archive(
 
 type VolumeEntry = (u8, u32, u64, u64, Vec<u8>);
 
+async fn prepare_maria_import(
+    container: &Helper,
+    hostname: &str,
+    account: &str,
+    password: &str,
+    database: &str,
+) -> std::result::Result<Vec<String>, ApiError> {
+    let configuration =
+        format!("[client]\nuser={account}\npassword={password}\nhost={hostname}\nprotocol=tcp\n");
+    upload_secret(
+        &container.docker,
+        &container.owned.docker_id,
+        configuration.as_bytes(),
+    )
+    .await?;
+    Ok(vec![
+        "mariadb".into(),
+        "--defaults-extra-file=/run/syscraft-backup.cnf".into(),
+        "--batch".into(),
+        "--sandbox".into(),
+        "--local-infile=0".into(),
+        "--skip-reconnect".into(),
+        format!("--database={database}"),
+    ])
+}
+
+async fn verify_maria_objects(
+    catalog: &mut Client,
+    database: &Identifier,
+    manifest: &Manifest,
+) -> std::result::Result<(), ApiError> {
+    if let Some(recorded) = manifest.metadata.get("maria_objects") {
+        let expected: syscraft_database::models::MariaSchemaObjects =
+            serde_json::from_value(recorded.clone()).map_err(|_| BackupError::Integrity)?;
+        if catalog.maria_schema_objects(database).await? != expected {
+            return Err(BackupError::Integrity.into());
+        }
+    }
+    Ok(())
+}
+
 async fn scoped_maria_dump(
     session: &Session,
     directory: &Path,
@@ -2762,25 +2794,20 @@ pub(crate) async fn populate_wordpress(
     .await?;
     let imported = async {
         let hostname = crate::database_websites::hostname(binding);
-        let config = format!(
-            "[client]\nuser={account}\npassword={}\nhost={hostname}\nprotocol=tcp\n",
-            spec.secrets.database_password,
-        );
-        upload_secret(&docker, &container.owned.docker_id, config.as_bytes()).await?;
+        let command = prepare_maria_import(
+            &container,
+            &hostname,
+            &account,
+            &spec.secrets.database_password,
+            &database,
+        )
+        .await?;
         tokio::time::timeout(
             std::time::Duration::from_secs(session.limits.timeout_seconds),
             docker_stream::command_to_file(
                 &docker,
                 &container.owned.docker_id,
-                vec![
-                    "mariadb".into(),
-                    "--defaults-extra-file=/run/syscraft-backup.cnf".into(),
-                    "--batch".into(),
-                    "--sandbox".into(),
-                    "--local-infile=0".into(),
-                    "--skip-reconnect".into(),
-                    format!("--database={database}"),
-                ],
+                command,
                 vec![],
                 None,
                 Some(&import_file),
@@ -2803,6 +2830,7 @@ pub(crate) async fn populate_wordpress(
         &name,
     )
     .await?;
+    verify_maria_objects(&mut catalog, &name, &manifest).await?;
     if !catalog
         .verify_disabled_events(&name, manifest.metadata["events"] == true)
         .await?

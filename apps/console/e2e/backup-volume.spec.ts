@@ -192,10 +192,22 @@ test('tests an isolated volume restore and creates a verified new volume', async
 		.fill(repository);
 	await page.getByRole('button', { name: 'Forget reviewed snapshots', exact: true }).click();
 	await expect(page.getByText('Applied', { exact: true })).toBeVisible({ timeout: 60000 });
+	await page
+		.getByRole('textbox', { name: `Type ${repository} to approve pruning`, exact: true })
+		.fill(repository);
+	await page.getByRole('button', { name: 'Prune repository', exact: true }).click();
+	const prune = page.getByRole('progressbar', { name: 'backup_repository_prune progress' });
+	await expect(prune.locator('..').getByText('Succeeded · 100%', { exact: true })).toBeVisible({
+		timeout: 60000,
+	});
 	await page.goto('/backups/schedules');
 	await expect(snapshot).toHaveCount(1, { timeout: 60000 });
 	await expect(page.getByRole('link', { name: originalSnapshot, exact: true })).toHaveCount(0);
 	await snapshot.click();
+	await page.getByRole('button', { name: 'Verify snapshot files', exact: true }).click();
+	await expect(page.getByText('Files restored and verified', { exact: true })).toBeVisible({
+		timeout: 60000,
+	});
 	await page.getByRole('textbox', { name: 'New volume name' }).fill(target);
 	await page.getByRole('button', { name: 'Queue volume restore', exact: true }).click();
 	await expect(page.getByRole('cell', { name: 'Failed', exact: true })).toBeVisible({

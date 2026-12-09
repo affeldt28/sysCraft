@@ -8,6 +8,34 @@ use crate::{
 };
 use sqlx::{Connection, Row};
 impl Client {
+    /// Detect sessions authenticated as the application, including sessions
+    /// that can issue qualified queries while using another default schema.
+    pub async fn maria_account_has_sessions(
+        &mut self,
+        account: &Identifier,
+    ) -> Result<bool, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        let (observable, connected): (bool, bool) = sqlx::query_as(
+            "SELECT
+                EXISTS(SELECT 1 FROM information_schema.USER_PRIVILEGES
+                  WHERE PRIVILEGE_TYPE = 'PROCESS' AND GRANTEE = CONCAT(
+                    QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', 1)), '@',
+                    QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1))
+                  )),
+                EXISTS(SELECT 1 FROM information_schema.PROCESSLIST WHERE USER = ?)",
+        )
+        .bind(account.as_str())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)?;
+        if !observable {
+            return Err(DatabaseError::Permission);
+        }
+        Ok(connected)
+    }
+
     pub async fn maria_schema_objects(
         &mut self,
         database: &Identifier,
