@@ -1614,6 +1614,42 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             )
             .await?;
             let url = origin(&spec.hostnames[0], routing_http_port, false);
+            let archived_home = wp(
+                &docker,
+                store,
+                op,
+                spec,
+                vec!["option".into(), "get".into(), "home".into()],
+                None,
+            )
+            .await?;
+            let archived_home = archived_home.trim();
+            let parsed = url::Url::parse(archived_home).map_err(|_| ApiError::Conflict)?;
+            if !matches!(parsed.scheme(), "http" | "https")
+                || !parsed.host_str().is_some_and(hostname)
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
+                return Err(ApiError::Conflict);
+            }
+            if archived_home != url {
+                wp(
+                    &docker,
+                    store,
+                    op,
+                    spec,
+                    vec![
+                        "search-replace".into(),
+                        archived_home.into(),
+                        url.clone(),
+                        "--skip-columns=guid".into(),
+                    ],
+                    None,
+                )
+                .await?;
+            }
             for option in ["home", "siteurl"] {
                 wp(
                     &docker,
