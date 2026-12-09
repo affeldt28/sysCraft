@@ -137,6 +137,7 @@ export type ContainerLogs = z.infer<typeof containerLogsSchema>;
 
 export * from './backups';
 export * from './databases';
+export * from './fleet';
 export * from './operations';
 export * from './proxy';
 export * from './security';

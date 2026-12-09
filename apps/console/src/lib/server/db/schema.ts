@@ -78,13 +78,38 @@ export const servers = pgTable(
 		name: text('name').notNull(),
 		hostname: text('hostname').notNull(),
 		endpointRef: text('endpoint_ref').notNull(),
+		transportMode: text('transport_mode').notNull().default('static'),
+		agentIdentity: text('agent_identity'),
+		protocolVersion: text('protocol_version'),
 		status: text('status').notNull().default('Unavailable'),
+		connectionState: text('connection_state').notNull().default('Unknown'),
+		capabilities: jsonb('capabilities').$type<
+			import('@syscraft/api-contract').AgentCapabilities | null
+		>(),
 		agentVersion: text('agent_version'),
 		lastConnectedAt: time('last_connected_at'),
+		lastHeartbeatAt: time('last_heartbeat_at'),
+		dockerAvailable: boolean('docker_available'),
+		cpuCores: integer('cpu_cores'),
+		memoryTotalBytes: doublePrecision('memory_total_bytes'),
+		memoryAvailableBytes: doublePrecision('memory_available_bytes'),
+		diskTotalBytes: doublePrecision('disk_total_bytes'),
+		diskAvailableBytes: doublePrecision('disk_available_bytes'),
+		runningContainers: integer('running_containers'),
 		createdAt: time('created_at').notNull().defaultNow(),
 		updatedAt: time('updated_at').notNull().defaultNow(),
 	},
-	(table) => [uniqueIndex('servers_endpoint_unique').on(table.endpointRef)],
+	(table) => [
+		uniqueIndex('servers_endpoint_unique').on(table.endpointRef),
+		uniqueIndex('servers_agent_identity_unique')
+			.on(table.agentIdentity)
+			.where(sql`${table.agentIdentity} IS NOT NULL`),
+		check('servers_transport_mode', sql`${table.transportMode} IN ('static','outbound')`),
+		check(
+			'servers_connection_state',
+			sql`${table.connectionState} IN ('Online','Offline','Degraded','Stale','Unknown')`,
+		),
+	],
 );
 export const snapshots = pgTable(
 	'server_snapshots',
@@ -832,5 +857,194 @@ export const securityEvents = pgTable(
 			sql`${t.kind} IN ('detection','appsec_detection','manual_decision')`,
 		),
 		check('security_event_decision_count', sql`${t.decisionCount} BETWEEN 0 AND 1000`),
+	],
+);
+
+// Phase 10: Fleet groups, labels, secure agent enrollment, credentials, placement, and fleet operations.
+export const serverGroups = pgTable('server_groups', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull().unique(),
+	description: text('description').notNull().default(''),
+	createdBy: text('created_by').references(() => user.id),
+	createdAt: time('created_at').notNull().defaultNow(),
+	updatedAt: time('updated_at').notNull().defaultNow(),
+});
+
+export const serverGroupMembers = pgTable(
+	'server_group_members',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => serverGroups.id, { onDelete: 'restrict' }),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id, { onDelete: 'cascade' }),
+		assignedAt: time('assigned_at').notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.groupId, t.serverId] })],
+);
+
+export const serverLabels = pgTable(
+	'server_labels',
+	{
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id, { onDelete: 'cascade' }),
+		key: text('key').notNull(),
+		value: text('value').notNull(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.serverId, t.key] }),
+		index('server_labels_key_value').on(t.key, t.value),
+	],
+);
+
+export const agentEnrollments = pgTable(
+	'agent_enrollments',
+	{
+		id: text('id').primaryKey(),
+		tokenHash: text('token_hash').notNull().unique(),
+		serverName: text('server_name').notNull(),
+		expectedHostname: text('expected_hostname'),
+		groupId: text('group_id').references(() => serverGroups.id, { onDelete: 'set null' }),
+		labels: jsonb('labels').$type<Record<string, string>>().notNull().default({}),
+		scopes: jsonb('scopes').$type<string[]>().notNull().default(['enroll']),
+		reEnrollServerId: text('re_enroll_server_id').references(() => servers.id, {
+			onDelete: 'cascade',
+		}),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		expiresAt: time('expires_at').notNull(),
+		usedAt: time('used_at'),
+		revokedAt: time('revoked_at'),
+		serverId: text('server_id').references(() => servers.id, { onDelete: 'set null' }),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [index('agent_enrollments_expires').on(t.expiresAt)],
+);
+
+export const agentCredentials = pgTable(
+	'agent_credentials',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.unique()
+			.references(() => servers.id, { onDelete: 'cascade' }),
+		agentIdentity: text('agent_identity').notNull().unique(),
+		tokenFingerprint: text('token_fingerprint').notNull(),
+		envelope: text('envelope').notNull(),
+		previousEnvelope: text('previous_envelope'),
+		previousExpiresAt: time('previous_expires_at'),
+		status: text('status').notNull().default('active'),
+		issuedAt: time('issued_at').notNull().defaultNow(),
+		expiresAt: time('expires_at').notNull(),
+		rotatedAt: time('rotated_at'),
+		revokedAt: time('revoked_at'),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		check(
+			'agent_credential_status',
+			sql`${t.status} IN ('active','rotating','revoked','expired')`,
+		),
+		index('agent_credentials_expires').on(t.expiresAt),
+	],
+);
+
+export const placementReservations = pgTable(
+	'placement_reservations',
+	{
+		id: text('id').primaryKey(),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id, { onDelete: 'cascade' }),
+		workloadType: text('workload_type').notNull(),
+		workloadName: text('workload_name').notNull(),
+		cpuCores: doublePrecision('cpu_cores').notNull(),
+		memoryMib: integer('memory_mib').notNull(),
+		storageMib: integer('storage_mib').notNull().default(0),
+		status: text('status').notNull().default('reserved'),
+		operationId: text('operation_id').references(() => operations.id, { onDelete: 'set null' }),
+		requestedBy: text('requested_by')
+			.notNull()
+			.references(() => user.id),
+		expiresAt: time('expires_at').notNull(),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		index('placement_reservations_server_active').on(t.serverId, t.status, t.expiresAt),
+		check(
+			'placement_reservation_workload',
+			sql`${t.workloadType} IN ('wordpress','database','container')`,
+		),
+		check(
+			'placement_reservation_status',
+			sql`${t.status} IN ('reserved','committed','released','expired')`,
+		),
+	],
+);
+
+export const fleetOperations = pgTable(
+	'fleet_operations',
+	{
+		id: text('id').primaryKey(),
+		type: text('type').notNull(),
+		status: text('status').notNull().default('Pending'),
+		concurrencyLimit: integer('concurrency_limit').notNull().default(2),
+		rolloutStrategy: text('rollout_strategy').notNull().default('staggered'),
+		parameters: jsonb('parameters').$type<Record<string, unknown>>().notNull().default({}),
+		requestedBy: text('requested_by')
+			.notNull()
+			.references(() => user.id),
+		idempotencyKey: text('idempotency_key').notNull().unique(),
+		createdAt: time('created_at').notNull().defaultNow(),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+	},
+	(t) => [
+		check(
+			'fleet_operation_type',
+			sql`${t.type} IN ('reconcile_status','rotate_credentials','agent_update','security_sync','proxy_check')`,
+		),
+		check(
+			'fleet_operation_status',
+			sql`${t.status} IN ('Pending','Running','Succeeded','PartiallyFailed','Failed','Cancelled')`,
+		),
+		check(
+			'fleet_operation_strategy',
+			sql`${t.rolloutStrategy} IN ('staggered','canary','parallel')`,
+		),
+	],
+);
+
+export const fleetOperationTargets = pgTable(
+	'fleet_operation_targets',
+	{
+		id: text('id').primaryKey(),
+		fleetOperationId: text('fleet_operation_id')
+			.notNull()
+			.references(() => fleetOperations.id, { onDelete: 'cascade' }),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id, { onDelete: 'cascade' }),
+		operationId: text('operation_id').references(() => operations.id, { onDelete: 'set null' }),
+		orderIndex: integer('order_index').notNull().default(0),
+		status: text('status').notNull().default('Pending'),
+		errorCode: text('error_code'),
+		safeMessage: text('safe_message'),
+		result: jsonb('result').$type<Record<string, unknown>>(),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+	},
+	(t) => [
+		unique('fleet_operation_target_unique').on(t.fleetOperationId, t.serverId),
+		check(
+			'fleet_operation_target_status',
+			sql`${t.status} IN ('Pending','Running','Succeeded','Failed','Cancelled','Skipped')`,
+		),
 	],
 );

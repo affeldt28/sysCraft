@@ -1,5 +1,5 @@
 {
-	"id": "4650c924-cb37-475e-a680-febe345d224f",
+	"id": "2a420c25-5329-4a16-910d-8609e9981cab",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -107,6 +107,327 @@
 			},
 			"compositePrimaryKeys": {},
 			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.agent_credentials": {
+			"name": "agent_credentials",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"agent_identity": {
+					"name": "agent_identity",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"token_fingerprint": {
+					"name": "token_fingerprint",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"envelope": {
+					"name": "envelope",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"previous_envelope": {
+					"name": "previous_envelope",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"previous_expires_at": {
+					"name": "previous_expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'active'"
+				},
+				"issued_at": {
+					"name": "issued_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"rotated_at": {
+					"name": "rotated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"revoked_at": {
+					"name": "revoked_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"agent_credentials_expires": {
+					"name": "agent_credentials_expires",
+					"columns": [
+						{
+							"expression": "expires_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"agent_credentials_server_id_servers_id_fk": {
+					"name": "agent_credentials_server_id_servers_id_fk",
+					"tableFrom": "agent_credentials",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"agent_credentials_server_id_unique": {
+					"name": "agent_credentials_server_id_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"server_id"
+					]
+				},
+				"agent_credentials_agent_identity_unique": {
+					"name": "agent_credentials_agent_identity_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"agent_identity"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"agent_credential_status": {
+					"name": "agent_credential_status",
+					"value": "\"agent_credentials\".\"status\" IN ('active','rotating','revoked','expired')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.agent_enrollments": {
+			"name": "agent_enrollments",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"token_hash": {
+					"name": "token_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"server_name": {
+					"name": "server_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"expected_hostname": {
+					"name": "expected_hostname",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"group_id": {
+					"name": "group_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"labels": {
+					"name": "labels",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'{}'::jsonb"
+				},
+				"scopes": {
+					"name": "scopes",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[\"enroll\"]'::jsonb"
+				},
+				"re_enroll_server_id": {
+					"name": "re_enroll_server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_by": {
+					"name": "created_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"used_at": {
+					"name": "used_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"revoked_at": {
+					"name": "revoked_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"agent_enrollments_expires": {
+					"name": "agent_enrollments_expires",
+					"columns": [
+						{
+							"expression": "expires_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"agent_enrollments_group_id_server_groups_id_fk": {
+					"name": "agent_enrollments_group_id_server_groups_id_fk",
+					"tableFrom": "agent_enrollments",
+					"tableTo": "server_groups",
+					"columnsFrom": [
+						"group_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				},
+				"agent_enrollments_re_enroll_server_id_servers_id_fk": {
+					"name": "agent_enrollments_re_enroll_server_id_servers_id_fk",
+					"tableFrom": "agent_enrollments",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"re_enroll_server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"agent_enrollments_created_by_user_id_fk": {
+					"name": "agent_enrollments_created_by_user_id_fk",
+					"tableFrom": "agent_enrollments",
+					"tableTo": "user",
+					"columnsFrom": [
+						"created_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"agent_enrollments_server_id_servers_id_fk": {
+					"name": "agent_enrollments_server_id_servers_id_fk",
+					"tableFrom": "agent_enrollments",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"agent_enrollments_token_hash_unique": {
+					"name": "agent_enrollments_token_hash_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"token_hash"
+					]
+				}
+			},
 			"policies": {},
 			"checkConstraints": {},
 			"isRLSEnabled": false
@@ -2322,6 +2643,260 @@
 			"checkConstraints": {},
 			"isRLSEnabled": false
 		},
+		"public.fleet_operation_targets": {
+			"name": "fleet_operation_targets",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"fleet_operation_id": {
+					"name": "fleet_operation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"operation_id": {
+					"name": "operation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"order_index": {
+					"name": "order_index",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"default": 0
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Pending'"
+				},
+				"error_code": {
+					"name": "error_code",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"safe_message": {
+					"name": "safe_message",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"result": {
+					"name": "result",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"completed_at": {
+					"name": "completed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"fleet_operation_targets_fleet_operation_id_fleet_operations_id_fk": {
+					"name": "fleet_operation_targets_fleet_operation_id_fleet_operations_id_fk",
+					"tableFrom": "fleet_operation_targets",
+					"tableTo": "fleet_operations",
+					"columnsFrom": [
+						"fleet_operation_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"fleet_operation_targets_server_id_servers_id_fk": {
+					"name": "fleet_operation_targets_server_id_servers_id_fk",
+					"tableFrom": "fleet_operation_targets",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"fleet_operation_targets_operation_id_infrastructure_operations_id_fk": {
+					"name": "fleet_operation_targets_operation_id_infrastructure_operations_id_fk",
+					"tableFrom": "fleet_operation_targets",
+					"tableTo": "infrastructure_operations",
+					"columnsFrom": [
+						"operation_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"fleet_operation_target_unique": {
+					"name": "fleet_operation_target_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"fleet_operation_id",
+						"server_id"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"fleet_operation_target_status": {
+					"name": "fleet_operation_target_status",
+					"value": "\"fleet_operation_targets\".\"status\" IN ('Pending','Running','Succeeded','Failed','Cancelled','Skipped')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.fleet_operations": {
+			"name": "fleet_operations",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"type": {
+					"name": "type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Pending'"
+				},
+				"concurrency_limit": {
+					"name": "concurrency_limit",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"default": 2
+				},
+				"rollout_strategy": {
+					"name": "rollout_strategy",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'staggered'"
+				},
+				"parameters": {
+					"name": "parameters",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'{}'::jsonb"
+				},
+				"requested_by": {
+					"name": "requested_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"idempotency_key": {
+					"name": "idempotency_key",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"completed_at": {
+					"name": "completed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"fleet_operations_requested_by_user_id_fk": {
+					"name": "fleet_operations_requested_by_user_id_fk",
+					"tableFrom": "fleet_operations",
+					"tableTo": "user",
+					"columnsFrom": [
+						"requested_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"fleet_operations_idempotency_key_unique": {
+					"name": "fleet_operations_idempotency_key_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"idempotency_key"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"fleet_operation_type": {
+					"name": "fleet_operation_type",
+					"value": "\"fleet_operations\".\"type\" IN ('reconcile_status','rotate_credentials','agent_update','security_sync','proxy_check')"
+				},
+				"fleet_operation_status": {
+					"name": "fleet_operation_status",
+					"value": "\"fleet_operations\".\"status\" IN ('Pending','Running','Succeeded','PartiallyFailed','Failed','Cancelled')"
+				},
+				"fleet_operation_strategy": {
+					"name": "fleet_operation_strategy",
+					"value": "\"fleet_operations\".\"rollout_strategy\" IN ('staggered','canary','parallel')"
+				}
+			},
+			"isRLSEnabled": false
+		},
 		"public.hosting_infrastructure": {
 			"name": "hosting_infrastructure",
 			"schema": "",
@@ -2780,6 +3355,178 @@
 			},
 			"policies": {},
 			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.placement_reservations": {
+			"name": "placement_reservations",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"workload_type": {
+					"name": "workload_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"workload_name": {
+					"name": "workload_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"cpu_cores": {
+					"name": "cpu_cores",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"memory_mib": {
+					"name": "memory_mib",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"storage_mib": {
+					"name": "storage_mib",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"default": 0
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'reserved'"
+				},
+				"operation_id": {
+					"name": "operation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"requested_by": {
+					"name": "requested_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"placement_reservations_server_active": {
+					"name": "placement_reservations_server_active",
+					"columns": [
+						{
+							"expression": "server_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "status",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "expires_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"placement_reservations_server_id_servers_id_fk": {
+					"name": "placement_reservations_server_id_servers_id_fk",
+					"tableFrom": "placement_reservations",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"placement_reservations_operation_id_infrastructure_operations_id_fk": {
+					"name": "placement_reservations_operation_id_infrastructure_operations_id_fk",
+					"tableFrom": "placement_reservations",
+					"tableTo": "infrastructure_operations",
+					"columnsFrom": [
+						"operation_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				},
+				"placement_reservations_requested_by_user_id_fk": {
+					"name": "placement_reservations_requested_by_user_id_fk",
+					"tableFrom": "placement_reservations",
+					"tableTo": "user",
+					"columnsFrom": [
+						"requested_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"placement_reservation_workload": {
+					"name": "placement_reservation_workload",
+					"value": "\"placement_reservations\".\"workload_type\" IN ('wordpress','database','container')"
+				},
+				"placement_reservation_status": {
+					"name": "placement_reservation_status",
+					"value": "\"placement_reservations\".\"status\" IN ('reserved','committed','released','expired')"
+				}
+			},
 			"isRLSEnabled": false
 		},
 		"public.rate_limit": {
@@ -3247,6 +3994,229 @@
 			},
 			"isRLSEnabled": false
 		},
+		"public.server_group_members": {
+			"name": "server_group_members",
+			"schema": "",
+			"columns": {
+				"group_id": {
+					"name": "group_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"assigned_at": {
+					"name": "assigned_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"server_group_members_group_id_server_groups_id_fk": {
+					"name": "server_group_members_group_id_server_groups_id_fk",
+					"tableFrom": "server_group_members",
+					"tableTo": "server_groups",
+					"columnsFrom": [
+						"group_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "restrict",
+					"onUpdate": "no action"
+				},
+				"server_group_members_server_id_servers_id_fk": {
+					"name": "server_group_members_server_id_servers_id_fk",
+					"tableFrom": "server_group_members",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {
+				"server_group_members_group_id_server_id_pk": {
+					"name": "server_group_members_group_id_server_id_pk",
+					"columns": [
+						"group_id",
+						"server_id"
+					]
+				}
+			},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.server_groups": {
+			"name": "server_groups",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"description": {
+					"name": "description",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "''"
+				},
+				"created_by": {
+					"name": "created_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"server_groups_created_by_user_id_fk": {
+					"name": "server_groups_created_by_user_id_fk",
+					"tableFrom": "server_groups",
+					"tableTo": "user",
+					"columnsFrom": [
+						"created_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"server_groups_name_unique": {
+					"name": "server_groups_name_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"name"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.server_labels": {
+			"name": "server_labels",
+			"schema": "",
+			"columns": {
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"key": {
+					"name": "key",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"value": {
+					"name": "value",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"server_labels_key_value": {
+					"name": "server_labels_key_value",
+					"columns": [
+						{
+							"expression": "key",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "value",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"server_labels_server_id_servers_id_fk": {
+					"name": "server_labels_server_id_servers_id_fk",
+					"tableFrom": "server_labels",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {
+				"server_labels_server_id_key_pk": {
+					"name": "server_labels_server_id_key_pk",
+					"columns": [
+						"server_id",
+						"key"
+					]
+				}
+			},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
 		"public.servers": {
 			"name": "servers",
 			"schema": "",
@@ -3275,12 +4245,44 @@
 					"primaryKey": false,
 					"notNull": true
 				},
+				"transport_mode": {
+					"name": "transport_mode",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'static'"
+				},
+				"agent_identity": {
+					"name": "agent_identity",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"protocol_version": {
+					"name": "protocol_version",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"status": {
 					"name": "status",
 					"type": "text",
 					"primaryKey": false,
 					"notNull": true,
 					"default": "'Unavailable'"
+				},
+				"connection_state": {
+					"name": "connection_state",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Unknown'"
+				},
+				"capabilities": {
+					"name": "capabilities",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
 				},
 				"agent_version": {
 					"name": "agent_version",
@@ -3291,6 +4293,54 @@
 				"last_connected_at": {
 					"name": "last_connected_at",
 					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"last_heartbeat_at": {
+					"name": "last_heartbeat_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"docker_available": {
+					"name": "docker_available",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"cpu_cores": {
+					"name": "cpu_cores",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"memory_total_bytes": {
+					"name": "memory_total_bytes",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"memory_available_bytes": {
+					"name": "memory_available_bytes",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"disk_total_bytes": {
+					"name": "disk_total_bytes",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"disk_available_bytes": {
+					"name": "disk_available_bytes",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"running_containers": {
+					"name": "running_containers",
+					"type": "integer",
 					"primaryKey": false,
 					"notNull": false
 				},
@@ -3324,13 +4374,38 @@
 					"concurrently": false,
 					"method": "btree",
 					"with": {}
+				},
+				"servers_agent_identity_unique": {
+					"name": "servers_agent_identity_unique",
+					"columns": [
+						{
+							"expression": "agent_identity",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"servers\".\"agent_identity\" IS NOT NULL",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
 				}
 			},
 			"foreignKeys": {},
 			"compositePrimaryKeys": {},
 			"uniqueConstraints": {},
 			"policies": {},
-			"checkConstraints": {},
+			"checkConstraints": {
+				"servers_transport_mode": {
+					"name": "servers_transport_mode",
+					"value": "\"servers\".\"transport_mode\" IN ('static','outbound')"
+				},
+				"servers_connection_state": {
+					"name": "servers_connection_state",
+					"value": "\"servers\".\"connection_state\" IN ('Online','Offline','Degraded','Stale','Unknown')"
+				}
+			},
 			"isRLSEnabled": false
 		},
 		"public.session": {

@@ -22,6 +22,10 @@ pub enum ApiError {
     Validation,
     #[error("Docker is unavailable")]
     DockerUnavailable,
+    #[error("infrastructure service is unavailable")]
+    InfrastructureUnavailable,
+    #[error("operation is not supported by this agent")]
+    UnsupportedOperation,
     #[error("agent is sampling initial metrics")]
     AgentUnavailable,
     #[error("request timed out")]
@@ -53,6 +57,11 @@ impl IntoResponse for ApiError {
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::Validation => (StatusCode::BAD_REQUEST, "validation_error"),
             Self::DockerUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable"),
+            Self::InfrastructureUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "infrastructure_unavailable",
+            ),
+            Self::UnsupportedOperation => (StatusCode::NOT_IMPLEMENTED, "unsupported_operation"),
             Self::AgentUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable"),
             Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, "request_timeout"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),

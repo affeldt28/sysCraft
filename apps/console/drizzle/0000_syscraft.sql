@@ -14,6 +14,43 @@ CREATE TABLE "account" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "agent_credentials" (
+	"id" text PRIMARY KEY NOT NULL,
+	"server_id" text NOT NULL,
+	"agent_identity" text NOT NULL,
+	"token_fingerprint" text NOT NULL,
+	"envelope" text NOT NULL,
+	"previous_envelope" text,
+	"previous_expires_at" timestamp with time zone,
+	"status" text DEFAULT 'active' NOT NULL,
+	"issued_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"rotated_at" timestamp with time zone,
+	"revoked_at" timestamp with time zone,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agent_credentials_server_id_unique" UNIQUE("server_id"),
+	CONSTRAINT "agent_credentials_agent_identity_unique" UNIQUE("agent_identity"),
+	CONSTRAINT "agent_credential_status" CHECK ("agent_credentials"."status" IN ('active','rotating','revoked','expired'))
+);
+--> statement-breakpoint
+CREATE TABLE "agent_enrollments" (
+	"id" text PRIMARY KEY NOT NULL,
+	"token_hash" text NOT NULL,
+	"server_name" text NOT NULL,
+	"expected_hostname" text,
+	"group_id" text,
+	"labels" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"scopes" jsonb DEFAULT '["enroll"]'::jsonb NOT NULL,
+	"re_enroll_server_id" text,
+	"created_by" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"used_at" timestamp with time zone,
+	"revoked_at" timestamp with time zone,
+	"server_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agent_enrollments_token_hash_unique" UNIQUE("token_hash")
+);
+--> statement-breakpoint
 CREATE TABLE "audit_events" (
 	"id" text PRIMARY KEY NOT NULL,
 	"actor" text NOT NULL,
@@ -239,6 +276,40 @@ CREATE TABLE "docker_resources" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "fleet_operation_targets" (
+	"id" text PRIMARY KEY NOT NULL,
+	"fleet_operation_id" text NOT NULL,
+	"server_id" text NOT NULL,
+	"operation_id" text,
+	"order_index" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'Pending' NOT NULL,
+	"error_code" text,
+	"safe_message" text,
+	"result" jsonb,
+	"started_at" timestamp with time zone,
+	"completed_at" timestamp with time zone,
+	CONSTRAINT "fleet_operation_target_unique" UNIQUE("fleet_operation_id","server_id"),
+	CONSTRAINT "fleet_operation_target_status" CHECK ("fleet_operation_targets"."status" IN ('Pending','Running','Succeeded','Failed','Cancelled','Skipped'))
+);
+--> statement-breakpoint
+CREATE TABLE "fleet_operations" (
+	"id" text PRIMARY KEY NOT NULL,
+	"type" text NOT NULL,
+	"status" text DEFAULT 'Pending' NOT NULL,
+	"concurrency_limit" integer DEFAULT 2 NOT NULL,
+	"rollout_strategy" text DEFAULT 'staggered' NOT NULL,
+	"parameters" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"requested_by" text NOT NULL,
+	"idempotency_key" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"started_at" timestamp with time zone,
+	"completed_at" timestamp with time zone,
+	CONSTRAINT "fleet_operations_idempotency_key_unique" UNIQUE("idempotency_key"),
+	CONSTRAINT "fleet_operation_type" CHECK ("fleet_operations"."type" IN ('reconcile_status','rotate_credentials','agent_update','security_sync','proxy_check')),
+	CONSTRAINT "fleet_operation_status" CHECK ("fleet_operations"."status" IN ('Pending','Running','Succeeded','PartiallyFailed','Failed','Cancelled')),
+	CONSTRAINT "fleet_operation_strategy" CHECK ("fleet_operations"."rollout_strategy" IN ('staggered','canary','parallel'))
+);
+--> statement-breakpoint
 CREATE TABLE "hosting_infrastructure" (
 	"server_id" text PRIMARY KEY NOT NULL,
 	"encrypted_secrets" text NOT NULL,
@@ -286,6 +357,24 @@ CREATE TABLE "infrastructure_operations" (
 	"started_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
 	CONSTRAINT "infrastructure_operations_idempotency_key_unique" UNIQUE("idempotency_key")
+);
+--> statement-breakpoint
+CREATE TABLE "placement_reservations" (
+	"id" text PRIMARY KEY NOT NULL,
+	"server_id" text NOT NULL,
+	"workload_type" text NOT NULL,
+	"workload_name" text NOT NULL,
+	"cpu_cores" double precision NOT NULL,
+	"memory_mib" integer NOT NULL,
+	"storage_mib" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'reserved' NOT NULL,
+	"operation_id" text,
+	"requested_by" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "placement_reservation_workload" CHECK ("placement_reservations"."workload_type" IN ('wordpress','database','container')),
+	CONSTRAINT "placement_reservation_status" CHECK ("placement_reservations"."status" IN ('reserved','committed','released','expired'))
 );
 --> statement-breakpoint
 CREATE TABLE "rate_limit" (
@@ -352,16 +441,56 @@ CREATE TABLE "security_policies" (
 	CONSTRAINT "security_policy_revision" CHECK ("security_policies"."revision" > 0)
 );
 --> statement-breakpoint
+CREATE TABLE "server_group_members" (
+	"group_id" text NOT NULL,
+	"server_id" text NOT NULL,
+	"assigned_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "server_group_members_group_id_server_id_pk" PRIMARY KEY("group_id","server_id")
+);
+--> statement-breakpoint
+CREATE TABLE "server_groups" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"created_by" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "server_groups_name_unique" UNIQUE("name")
+);
+--> statement-breakpoint
+CREATE TABLE "server_labels" (
+	"server_id" text NOT NULL,
+	"key" text NOT NULL,
+	"value" text NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "server_labels_server_id_key_pk" PRIMARY KEY("server_id","key")
+);
+--> statement-breakpoint
 CREATE TABLE "servers" (
 	"id" text PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
 	"hostname" text NOT NULL,
 	"endpoint_ref" text NOT NULL,
+	"transport_mode" text DEFAULT 'static' NOT NULL,
+	"agent_identity" text,
+	"protocol_version" text,
 	"status" text DEFAULT 'Unavailable' NOT NULL,
+	"connection_state" text DEFAULT 'Unknown' NOT NULL,
+	"capabilities" jsonb,
 	"agent_version" text,
 	"last_connected_at" timestamp with time zone,
+	"last_heartbeat_at" timestamp with time zone,
+	"docker_available" boolean,
+	"cpu_cores" integer,
+	"memory_total_bytes" double precision,
+	"memory_available_bytes" double precision,
+	"disk_total_bytes" double precision,
+	"disk_available_bytes" double precision,
+	"running_containers" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "servers_transport_mode" CHECK ("servers"."transport_mode" IN ('static','outbound')),
+	CONSTRAINT "servers_connection_state" CHECK ("servers"."connection_state" IN ('Online','Offline','Degraded','Stale','Unknown'))
 );
 --> statement-breakpoint
 CREATE TABLE "session" (
@@ -459,6 +588,10 @@ CREATE TABLE "websites" (
 	CONSTRAINT "websites_creation_key_unique" UNIQUE("creation_key")
 );
 --> statement-breakpoint
+CREATE INDEX "agent_credentials_expires" ON "agent_credentials" USING btree ("expires_at");
+--> statement-breakpoint
+CREATE INDEX "agent_enrollments_expires" ON "agent_enrollments" USING btree ("expires_at");
+--> statement-breakpoint
 CREATE INDEX "audit_timestamp" ON "audit_events" USING btree ("timestamp");
 --> statement-breakpoint
 CREATE INDEX "backup_policy_due" ON "backup_policies" USING btree ("enabled","next_run_at");
@@ -493,9 +626,15 @@ CREATE INDEX "operations_queue" ON "infrastructure_operations" USING btree ("sta
 --> statement-breakpoint
 CREATE INDEX "operations_resource" ON "infrastructure_operations" USING btree ("resource_id");
 --> statement-breakpoint
+CREATE INDEX "placement_reservations_server_active" ON "placement_reservations" USING btree ("server_id","status","expires_at");
+--> statement-breakpoint
 CREATE INDEX "security_events_server_time" ON "security_events" USING btree ("server_id","occurred_at");
 --> statement-breakpoint
+CREATE INDEX "server_labels_key_value" ON "server_labels" USING btree ("key","value");
+--> statement-breakpoint
 CREATE UNIQUE INDEX "servers_endpoint_unique" ON "servers" USING btree ("endpoint_ref");
+--> statement-breakpoint
+CREATE UNIQUE INDEX "servers_agent_identity_unique" ON "servers" USING btree ("agent_identity") WHERE "servers"."agent_identity" IS NOT NULL;
 --> statement-breakpoint
 CREATE UNIQUE INDEX "snapshots_server_time" ON "server_snapshots" USING btree ("server_id","timestamp");
 --> statement-breakpoint
@@ -504,6 +643,16 @@ CREATE INDEX "snapshots_timestamp" ON "server_snapshots" USING btree ("timestamp
 CREATE UNIQUE INDEX "websites_id_server_unique" ON "websites" USING btree ("id","server_id");
 --> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "agent_credentials" ADD CONSTRAINT "agent_credentials_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "agent_enrollments" ADD CONSTRAINT "agent_enrollments_group_id_server_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."server_groups"("id") ON DELETE set null ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "agent_enrollments" ADD CONSTRAINT "agent_enrollments_re_enroll_server_id_servers_id_fk" FOREIGN KEY ("re_enroll_server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "agent_enrollments" ADD CONSTRAINT "agent_enrollments_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "agent_enrollments" ADD CONSTRAINT "agent_enrollments_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "backup_destinations" ADD CONSTRAINT "backup_destinations_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
@@ -591,6 +740,14 @@ ALTER TABLE "database_users" ADD CONSTRAINT "database_users_instance_id_engine_d
 --> statement-breakpoint
 ALTER TABLE "docker_resources" ADD CONSTRAINT "docker_resources_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
+ALTER TABLE "fleet_operation_targets" ADD CONSTRAINT "fleet_operation_targets_fleet_operation_id_fleet_operations_id_fk" FOREIGN KEY ("fleet_operation_id") REFERENCES "public"."fleet_operations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "fleet_operation_targets" ADD CONSTRAINT "fleet_operation_targets_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "fleet_operation_targets" ADD CONSTRAINT "fleet_operation_targets_operation_id_infrastructure_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."infrastructure_operations"("id") ON DELETE set null ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "fleet_operations" ADD CONSTRAINT "fleet_operations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
 ALTER TABLE "hosting_infrastructure" ADD CONSTRAINT "hosting_infrastructure_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_databases_owner_id_instance_id_engine_database_users_id_instance_id_engine_fk" FOREIGN KEY ("owner_id","instance_id","engine") REFERENCES "public"."database_users"("id","instance_id","engine") ON DELETE no action ON UPDATE no action;
@@ -603,6 +760,12 @@ ALTER TABLE "infrastructure_operations" ADD CONSTRAINT "infrastructure_operation
 --> statement-breakpoint
 ALTER TABLE "infrastructure_operations" ADD CONSTRAINT "infrastructure_operations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
+ALTER TABLE "placement_reservations" ADD CONSTRAINT "placement_reservations_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "placement_reservations" ADD CONSTRAINT "placement_reservations_operation_id_infrastructure_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."infrastructure_operations"("id") ON DELETE set null ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "placement_reservations" ADD CONSTRAINT "placement_reservations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
 ALTER TABLE "security_credentials" ADD CONSTRAINT "security_credentials_installation_id_security_installations_id_fk" FOREIGN KEY ("installation_id") REFERENCES "public"."security_installations"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "security_events" ADD CONSTRAINT "security_events_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
@@ -612,6 +775,14 @@ ALTER TABLE "security_installations" ADD CONSTRAINT "security_installations_serv
 ALTER TABLE "security_policies" ADD CONSTRAINT "security_policies_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "security_policies" ADD CONSTRAINT "security_policies_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "server_group_members" ADD CONSTRAINT "server_group_members_group_id_server_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."server_groups"("id") ON DELETE restrict ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "server_group_members" ADD CONSTRAINT "server_group_members_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "server_groups" ADD CONSTRAINT "server_groups_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "server_labels" ADD CONSTRAINT "server_labels_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint

@@ -8,6 +8,9 @@ export const errorCodes = [
 	'not_found',
 	'agent_unavailable',
 	'docker_unavailable',
+	'infrastructure_unavailable',
+	'unsupported_operation',
+	'partial_failure',
 	'request_timeout',
 	'internal_error',
 ] as const;
@@ -38,6 +41,9 @@ export const statuses: Record<ErrorCode, number> = {
 	not_found: 404,
 	agent_unavailable: 503,
 	docker_unavailable: 503,
+	infrastructure_unavailable: 503,
+	unsupported_operation: 501,
+	partial_failure: 207,
 	request_timeout: 504,
 	internal_error: 500,
 };
