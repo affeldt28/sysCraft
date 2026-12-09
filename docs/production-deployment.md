@@ -83,3 +83,8 @@ shutdown checks against a privileged, disposable Docker-in-Docker daemon. It
 publishes no host ports and uses temporary Docker volumes rather than the host's
 `/var/lib/syscraft`. Downloads use a local source archive; image builds are checked
 separately before the installation flow. All test code runs in containers.
+
+For multi-server deployments, see [fleet management](fleet-management.md) for
+agent-initiated outbound enrollment (`SYSCRAFT_CONTROL_PLANE_URL`, `SYSCRAFT_ENROLLMENT_TOKEN`),
+signed agent release verification (`SYSCRAFT_AGENT_RELEASE_SIGNING_KEY`), and the
+method-restricted private mTLS nginx gateway (`ops/agent-gateway.nginx.conf`).
