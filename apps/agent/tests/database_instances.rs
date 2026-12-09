@@ -309,7 +309,7 @@ async fn verify_wordpress_snapshot(
         "access_key":null,"secret_key":null});
     let binding = spec.managed_database.as_ref().unwrap();
     backup_request(store, &repo, &config, json!({"command":"initialize"})).await;
-    let (captured, _) = backup_request(
+    let (captured, capture_body) = backup_request(
         store,
         &repo,
         &config,
@@ -323,6 +323,104 @@ async fn verify_wordpress_snapshot(
         }),
     )
     .await;
+    let docker = bollard::Docker::connect_with_local_defaults().unwrap();
+    let application = store.journal.lock().await.resources
+        [&syscraft_agent::hosting::component(&site.resource_id, "wordpress")]
+        .clone();
+    let marker = "<?php $upgrading = 123;";
+    let content = format!("{marker} /* backup {} */", captured.id);
+    syscraft_agent::backup::docker_stream::command_to_file(
+        &docker,
+        &application.docker_id,
+        vec![
+            "sh".into(),
+            "-ec".into(),
+            "printf '%s' \"$1\" > /var/www/html/.maintenance".into(),
+            "syscraft".into(),
+            content,
+        ],
+        vec![],
+        None,
+        None,
+        1024,
+    )
+    .await
+    .unwrap();
+    docker
+        .stop_container(
+            &application.docker_id,
+            Some(bollard::query_parameters::StopContainerOptions {
+                t: Some(0),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    {
+        let mut journal = store.journal.lock().await;
+        let operation = journal.operations.get_mut(&captured.id).unwrap();
+        operation.status = "Interrupted".into();
+        operation.manual_intervention = true;
+        let recovery = journal
+            .backup_recovery
+            .entry(captured.id.clone())
+            .or_default();
+        recovery.stopped.push(application.clone());
+        recovery.wordpress_maintenance =
+            Some(syscraft_agent::backup::models::WordpressMaintenance {
+                application: application.clone(),
+                timestamp: 123,
+            });
+        store.save(&journal).await.unwrap();
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        loop {
+            let restored = Box::pin(syscraft_agent::mutations::submit(
+                store.clone(),
+                &capture_body,
+            ))
+            .await
+            .unwrap();
+            if restored.status != "Running" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .unwrap();
+    syscraft_agent::backup::docker_stream::command_to_file(
+        &docker,
+        &application.docker_id,
+        vec![
+            "test".into(),
+            "!".into(),
+            "-e".into(),
+            "/var/www/html/.maintenance".into(),
+        ],
+        vec![],
+        None,
+        None,
+        1024,
+    )
+    .await
+    .unwrap();
+    eprintln!("Verified WordPress maintenance marker cleanup after interrupted capture");
+    {
+        let mut journal = store.journal.lock().await;
+        // The snapshot already existed before the synthetic interruption.
+        // Restore the fixture's original receipt after exercising cleanup.
+        assert!(
+            journal.backup_recovery[&captured.id]
+                .wordpress_maintenance
+                .is_none()
+        );
+        journal
+            .operations
+            .insert(captured.id.clone(), captured.clone());
+        journal.backup_recovery.remove(&captured.id);
+        store.save(&journal).await.unwrap();
+    }
     let captured = captured.result.unwrap();
     assert_eq!(
         captured["manifest"]["wordpress_runtime"],
@@ -849,14 +947,14 @@ async fn verify_logical_restore(
                 ]
             };
             let test_environment = || vec![format!("MYSQL_PWD={}", instance.admin_password)];
-            let tables = format!(
-                "CREATE TABLE {}.proof (id INT); INSERT INTO {}.proof VALUES (1);
-                 CREATE TABLE {}.proof (id INT); INSERT INTO {}.proof VALUES (2);",
-                live.quoted(engine),
-                live.quoted(engine),
-                staged.quoted(engine),
-                staged.quoted(engine),
-            );
+            let tables = [(&live, 1), (&staged, 2)].into_iter().map(|(database, row)| {
+                let schema = database.quoted(engine);
+                format!(
+                    "CREATE TABLE {schema}.proof (id INT PRIMARY KEY);
+                     CREATE TABLE {schema}.child (id INT REFERENCES {schema}.proof(id));
+                     INSERT INTO {schema}.proof VALUES ({row}); INSERT INTO {schema}.child VALUES ({row});"
+                )
+            }).collect::<Vec<_>>().join(" ");
             command_to_file(
                 docker,
                 container,
@@ -868,6 +966,11 @@ async fn verify_logical_restore(
             )
             .await
             .unwrap();
+            let other = Identifier::new(engine, name).unwrap().quoted(engine);
+            let cross_schema = format!("CREATE TABLE {other}.external_child (id INT REFERENCES {}.proof(id))", live.quoted(engine));
+            command_to_file(docker, container, command(cross_schema), test_environment(), None, None, 65536).await.unwrap();
+            assert!(admin.exchange_maria_tables(&mut monitor, &live, &staged, &rollback).await.is_err());
+            command_to_file(docker, container, command(format!("DROP TABLE {other}.external_child")), test_environment(), None, None, 65536).await.unwrap();
             let attached = Client::connect_database(
                 engine,
                 &endpoint,
@@ -904,9 +1007,14 @@ async fn verify_logical_restore(
             let result_path =
                 std::env::temp_dir().join(format!("syscraft-maria-{}", uuid::Uuid::new_v4()));
             let select = format!(
-                "SELECT id FROM {}.proof; SELECT id FROM {}.proof;",
+                "SELECT id FROM {}.proof; SELECT id FROM {}.proof;
+                 SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+                 WHERE TABLE_SCHEMA IN ('{}','{}') AND TABLE_NAME = 'child'
+                   AND REFERENCED_TABLE_SCHEMA = TABLE_SCHEMA AND REFERENCED_TABLE_NAME = 'proof';",
                 live.quoted(engine),
                 rollback.quoted(engine),
+                live.as_str(),
+                rollback.as_str(),
             );
             command_to_file(
                 docker,
@@ -919,7 +1027,7 @@ async fn verify_logical_restore(
             )
             .await
             .unwrap();
-            assert_eq!(std::fs::read_to_string(&result_path).unwrap(), "2\n1\n");
+            assert_eq!(std::fs::read_to_string(&result_path).unwrap(), "2\n1\n2\n");
             std::fs::remove_file(result_path).unwrap();
             for database in [&live, &staged, &rollback] {
                 admin.delete_database(database).await.unwrap();

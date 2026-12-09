@@ -71,8 +71,8 @@ Logical restore requires matching engine versions.
 For eligible MariaDB snapshots, **Overwrite an existing MariaDB database**
 requires a detached application and a single managed application account with
 database-scoped grants. Both the snapshot and target must contain only InnoDB
-tables without foreign keys. The agent stages and verifies the import, exchanges
-the tables in one statement, and records the original tables in a separate
+tables with foreign keys confined to their own schema. The agent stages and
+verifies the import, exchanges the tables in one statement, and records them in a separate
 rollback schema on the same instance. Restore as a new database remains
 available for snapshots containing routines, events, triggers, or views.
 

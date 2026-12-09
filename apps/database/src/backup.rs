@@ -117,6 +117,7 @@ impl Client {
                      OR EXISTS(SELECT 1 FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?)
                      OR EXISTS(SELECT 1 FROM information_schema.KEY_COLUMN_USAGE
                                WHERE REFERENCED_TABLE_NAME IS NOT NULL
+                                 AND TABLE_SCHEMA <> REFERENCED_TABLE_SCHEMA
                                  AND (TABLE_SCHEMA = ? OR REFERENCED_TABLE_SCHEMA = ?))",
             )
             .bind(database.as_str())

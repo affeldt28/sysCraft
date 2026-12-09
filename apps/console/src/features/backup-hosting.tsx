@@ -969,7 +969,7 @@ export function BackupHosting({
 							title={`Overwrite an existing ${detailed.engine === 'mariadb' ? 'MariaDB' : 'PostgreSQL'} database`}
 							description={
 								detailed.engine === 'mariadb'
-									? 'Disconnect applications before restoring. Both databases must contain only InnoDB tables without foreign keys. SysCraft keeps the previous tables in a rollback schema.'
+									? 'Disconnect applications before restoring. Both databases must contain only InnoDB tables, with foreign keys confined to their own schema. SysCraft keeps the previous tables in a rollback schema.'
 									: 'Disconnect applications from the target before restoring. SysCraft keeps the previous database under a separate rollback name.'
 							}
 							fields={[
