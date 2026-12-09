@@ -1444,18 +1444,19 @@ async fn cutover_maria_restore(
     if original_tables.is_empty() && staged_tables.is_empty() {
         return Err(ApiError::Conflict);
     }
+    let checkpoint = super::models::MariaExchange {
+        rollback: rollback.as_str().into(),
+        original_tables,
+        staged_tables,
+        verified_tables,
+    };
     {
         let mut journal = store.journal.lock().await;
         journal
             .backup_recovery
             .entry(op.id.clone())
             .or_default()
-            .maria_exchange = Some(super::models::MariaExchange {
-            rollback: rollback.as_str().into(),
-            original_tables: original_tables.clone(),
-            staged_tables: staged_tables.clone(),
-            verified_tables,
-        });
+            .maria_exchange = Some(checkpoint.clone());
         store.save(&journal).await?;
     }
     super::coordinator::stage(store, op, "exchanging_mariadb_tables", 85).await?;
@@ -1463,11 +1464,36 @@ async fn cutover_maria_restore(
     admin
         .exchange_maria_tables(&mut monitor, &live_name, &stage_name, &rollback)
         .await?;
-    if monitor.maria_table_identities(&live_name).await? != staged_tables
-        || monitor.maria_table_identities(&rollback).await? != original_tables
+    if monitor.maria_table_identities(&live_name).await? != checkpoint.staged_tables
+        || monitor.maria_table_identities(&rollback).await? != checkpoint.original_tables
     {
         return Err(BackupError::Integrity.into());
     }
+    finish_maria_restore(
+        store,
+        staging,
+        live,
+        endpoint,
+        (account, policy),
+        &checkpoint,
+        &mut admin,
+    )
+    .await
+}
+
+async fn finish_maria_restore(
+    store: &Store,
+    staging: &DatabaseRestoreTarget,
+    live: &DatabaseOverwriteTarget,
+    endpoint: &syscraft_database::client::Target,
+    (account, policy): (Identifier, syscraft_database::models::Permissions),
+    checkpoint: &super::models::MariaExchange,
+    admin: &mut Client,
+) -> std::result::Result<Value, ApiError> {
+    let engine = Engine::Mariadb;
+    let stage_name = Identifier::new(engine, &staging.name)?;
+    let live_name = Identifier::new(engine, &live.name)?;
+    let rollback = Identifier::new(engine, &checkpoint.rollback)?;
     let restored = Client::verify_restored_database(
         engine,
         endpoint,
@@ -1476,13 +1502,23 @@ async fn cutover_maria_restore(
         &live_name,
     )
     .await?;
-    if restored.len() != verified_tables {
+    if restored.len() != checkpoint.verified_tables {
         return Err(BackupError::Integrity.into());
     }
-    admin
-        .maria_permissions(&rollback, &account, "%", true, &policy)
-        .await?;
-    admin.delete_database(&stage_name).await?;
+    if !admin
+        .verify_maria_restore_scope(&rollback, &account, &policy)
+        .await?
+    {
+        admin
+            .maria_permissions(&rollback, &account, "%", true, &policy)
+            .await?;
+    }
+    if admin.database_exists(&stage_name).await? {
+        if !admin.maria_empty_schema(&stage_name).await? {
+            return Err(ApiError::Conflict);
+        }
+        admin.delete_database(&stage_name).await?;
+    }
     let mut journal = store.journal.lock().await;
     let instance = journal
         .databases
@@ -1503,8 +1539,82 @@ async fn cutover_maria_restore(
         "restored_resource_id": live.database_id,
         "rollback_database": rollback.as_str(),
         "rollback_resource_id": staging.database_id,
-        "verified_tables": verified_tables,
+        "verified_tables": checkpoint.verified_tables,
     }))
+}
+
+pub(crate) async fn recover_maria_exchange(
+    store: &Store,
+    op: &Operation,
+    spec: &super::coordinator::Spec,
+) -> std::result::Result<Option<Value>, ApiError> {
+    let super::coordinator::Request::RestoreDatabase {
+        target: staging, ..
+    } = &spec.request
+    else {
+        return Ok(None);
+    };
+    let Some(live) = &staging.overwrite else {
+        return Ok(None);
+    };
+    let recovery = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&op.id)
+        .cloned()
+        .unwrap_or_default();
+    let Some(checkpoint) = recovery.maria_exchange else {
+        return Ok(None);
+    };
+    spec.validate(op)?;
+    let engine = Engine::Mariadb;
+    if staging.instance.configuration.engine != engine
+        || checkpoint.rollback != format!("rollback_{}", op.id.replace('-', ""))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let account = maria_restore_account(store, staging, live).await?;
+    let docker = crate::docker::connect()?;
+    let (_, endpoint, _) = target(&docker, store, &staging.instance_id, engine).await?;
+    let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+    let mut admin = Client::connect(
+        engine,
+        &endpoint,
+        &service_user(&staging.instance_id, false),
+        &Password::new(staging.instance.admin_password.clone())?,
+    )
+    .await?;
+    let mut monitor = Client::connect(
+        engine,
+        &endpoint,
+        &service_user(&staging.instance_id, true),
+        &Password::new(staging.instance.monitor_password.clone())?,
+    )
+    .await?;
+    let live_name = Identifier::new(engine, &live.name)?;
+    let rollback = Identifier::new(engine, &checkpoint.rollback)?;
+    if !admin.database_exists(&rollback).await?
+        || monitor.maria_table_identities(&live_name).await? != checkpoint.staged_tables
+        || monitor.maria_table_identities(&rollback).await? != checkpoint.original_tables
+    {
+        return Err(ApiError::Conflict);
+    }
+    let result = finish_maria_restore(
+        store,
+        staging,
+        live,
+        &endpoint,
+        account,
+        &checkpoint,
+        &mut admin,
+    )
+    .await?;
+    if let Some(workspace) = recovery.workspace {
+        super::repository::remove_recorded_workspace(&super::coordinator::root(), &workspace)?;
+    }
+    Ok(Some(result))
 }
 
 async fn cutover_postgres_restore(

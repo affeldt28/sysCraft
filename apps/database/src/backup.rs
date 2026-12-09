@@ -8,6 +8,28 @@ use crate::{
 };
 use sqlx::{Connection, Row};
 impl Client {
+    pub async fn maria_empty_schema(
+        &mut self,
+        database: &Identifier,
+    ) -> Result<bool, DatabaseError> {
+        let Self::Mariadb(connection) = self else {
+            return Err(DatabaseError::EngineMismatch);
+        };
+        sqlx::query_scalar(
+            "SELECT NOT (
+                EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?)
+                OR EXISTS(SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?)
+                OR EXISTS(SELECT 1 FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?)
+            )",
+        )
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .bind(database.as_str())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(DatabaseError::from)
+    }
+
     /// Read native InnoDB table identities for MariaDB cutover recovery.
     /// The caller connects with the managed monitor's PROCESS privilege.
     pub async fn maria_table_identities(

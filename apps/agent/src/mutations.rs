@@ -1015,6 +1015,13 @@ async fn reconcile(
         tokio::spawn(async move {
             let recovered = tokio::time::timeout(std::time::Duration::from_secs(120), async {
                 if let Some(spec) = backup {
+                    if let Some(result) = Box::pin(crate::backup::adapters::recover_maria_exchange(
+                        &store, &op, &spec,
+                    ))
+                    .await?
+                    {
+                        return Ok((false, Some(result)));
+                    }
                     if let Some(result) = Box::pin(
                         crate::backup::adapters::recover_postgres_exchange(&store, &op, &spec),
                     )

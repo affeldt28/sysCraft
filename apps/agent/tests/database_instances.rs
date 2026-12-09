@@ -948,7 +948,7 @@ async fn verify_logical_restore(
             let stage_id = uuid::Uuid::new_v4().to_string();
             let stage_account = syscraft_agent::hosting::component(&stage_id, "restore-account");
             let stage_password = Password::generate().unwrap();
-            let (overwrite, _) = backup_request(store, &repo, &config, json!({
+            let (overwrite, overwrite_body) = backup_request(store, &repo, &config, json!({
                 "command":"restore_database","snapshot_id":table_snapshot.result.unwrap()["snapshot"]["id"],
                 "resource_id":source,"policy_id":policy,"target":{
                     "instance_id":instance_id,"database_id":stage_id,"account_id":stage_account,
@@ -961,6 +961,37 @@ async fn verify_logical_restore(
             assert_eq!(result["rollback_resource_id"], stage_id);
             let rollback = result["rollback_database"].as_str().unwrap();
             let live_user = Identifier::new(engine, username).unwrap();
+            let mut monitor = Client::connect(
+                engine,
+                &endpoint,
+                &syscraft_agent::databases::service_user(instance_id, true),
+                &Password::new(instance.monitor_password.clone()).unwrap(),
+            ).await.unwrap();
+            let original_tables = monitor.maria_table_identities(&Identifier::new(engine, rollback).unwrap()).await.unwrap();
+            let staged_tables = monitor.maria_table_identities(&Identifier::new(engine, name).unwrap()).await.unwrap();
+            {
+                let mut journal = store.journal.lock().await;
+                let interrupted = journal.operations.get_mut(&overwrite.id).unwrap();
+                interrupted.status = "Interrupted".into();
+                interrupted.manual_intervention = true;
+                interrupted.result = Some(json!({"steps":["exchanging_mariadb_tables"]}));
+                journal.backup_recovery.entry(overwrite.id.clone()).or_default().maria_exchange =
+                    Some(syscraft_agent::backup::models::MariaExchange {
+                        rollback: rollback.into(), original_tables, staged_tables, verified_tables: 1,
+                    });
+                store.save(&journal).await.unwrap();
+            }
+            let reconciled = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                loop {
+                    let state = Box::pin(submit(store.clone(), &overwrite_body)).await.unwrap();
+                    if state.status != "Running" {
+                        break state;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            }).await.unwrap();
+            assert_eq!(reconciled.status, "Succeeded", "{reconciled:?}");
+            assert_eq!(reconciled.result.unwrap(), result);
             for (database, rows) in [(name, 2), (rollback, 3)] {
                 let signature = Client::verify_restored_database(
                     engine, &endpoint, &live_user, &password,
