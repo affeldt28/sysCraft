@@ -743,17 +743,25 @@ pub async fn capture(
             website_id,
             database,
         } => {
-            let site = store
-                .journal
-                .lock()
-                .await
-                .websites
-                .get(website_id)
-                .cloned()
-                .ok_or(ApiError::Forbidden)?;
+            let (site, backend_id, backend) = {
+                let journal = store.journal.lock().await;
+                let site = journal
+                    .websites
+                    .get(website_id)
+                    .ok_or(ApiError::Forbidden)?;
+                let backend_id = site.recovery_backend.as_deref().unwrap_or(website_id);
+                let backend = journal
+                    .websites
+                    .get(backend_id)
+                    .ok_or(ApiError::Forbidden)?;
+                (site.clone(), backend_id.to_owned(), backend.clone())
+            };
             if site.deleted
-                || site.runtime.r#type != "wordpress"
-                || site.managed_database.as_ref().is_none_or(|b| {
+                || backend.deleted
+                || backend.restore_pending
+                || backend.server_id != site.server_id
+                || backend.runtime.r#type != "wordpress"
+                || backend.managed_database.as_ref().is_none_or(|b| {
                     b.instance_id != database.instance_id || b.database_id != database.database_id
                 })
             {
@@ -763,7 +771,7 @@ pub async fn capture(
                 store,
                 op,
                 session,
-                &component(website_id, "files"),
+                &component(&backend_id, "files"),
                 consistency == "offline",
                 &payload,
             )
@@ -771,7 +779,7 @@ pub async fn capture(
             let (mut meta, db_bytes) =
                 capture_database(store, op, session, database, &payload).await?;
             guard.resume().await?;
-            meta["website"] = json!({"runtime":site.runtime,"hostnames":site.hostnames});
+            meta["website"] = json!({"runtime":backend.runtime,"hostnames":site.hostnames});
             (
                 meta,
                 volume_bytes + db_bytes,

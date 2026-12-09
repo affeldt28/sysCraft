@@ -1298,11 +1298,27 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 					isNull(schema.websites.deletedAt),
 				),
 			);
+		if (!site) throw new ControlError('not_found');
+		const [restored] = await tx
+			.select({ backendId: operations.resourceId })
+			.from(backupRestores)
+			.innerJoin(operations, eq(backupRestores.operationId, operations.id))
+			.where(
+				and(
+					eq(backupRestores.targetResourceId, site.id),
+					eq(backupRestores.mode, 'overwrite'),
+					eq(backupRestores.status, 'Succeeded'),
+					eq(operations.type, 'website_deploy'),
+					eq(operations.serverId, site.serverId),
+				),
+			)
+			.orderBy(desc(backupRestores.completedAt))
+			.limit(1);
 		const [link] = await tx
 			.select()
 			.from(schema.databaseAssociations)
-			.where(eq(schema.databaseAssociations.websiteId, policy.resourceId));
-		if (!site || !link) throw new ControlError('database_instance_required');
+			.where(eq(schema.databaseAssociations.websiteId, restored?.backendId ?? site.id));
+		if (!link) throw new ControlError('database_instance_required');
 		return { type: 'website', website_id: site.id, database: await logical(link.databaseId) };
 	}
 	if (policy.resourceType === 'volume') {
