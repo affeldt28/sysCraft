@@ -36,6 +36,12 @@ import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
 import { settingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
+import {
+	FleetManagementPanels,
+	FleetSummaryMetrics,
+	RemoteEnrollmentPanel,
+	ServerFleetSettings,
+} from './fleet';
 import { GithubSettings } from './github';
 
 const pct = (value: number | null | undefined) =>
@@ -156,6 +162,9 @@ export function LiveDashboard() {
 							detail="Managed operations enabled"
 						/>
 					</div>
+					<div className="mt-5">
+						<FleetSummaryMetrics />
+					</div>
 					{rows.length === 0 && (
 						<Empty
 							title="No servers registered"
@@ -214,6 +223,7 @@ export function LiveServers() {
 				</Button>
 			</PageHeader>
 			<State query={query} />
+			<FleetSummaryMetrics />
 			{query.data && (
 				<DataTable
 					rows={query.data.servers.map((row) => ({
@@ -245,6 +255,9 @@ export function LiveServers() {
 					]}
 				/>
 			)}
+			<div className="mt-6">
+				<FleetManagementPanels />
+			</div>
 		</>
 	);
 }
@@ -266,7 +279,7 @@ export function RegisterServer() {
 			) : query.error ? (
 				<p role="alert">Unable to load enrolled connections.</p>
 			) : (
-				<Card>
+				<Card title="Register operator-enrolled connection">
 					<FieldsForm
 						fields={[
 							{ name: 'name', label: 'Display name', required: true },
@@ -292,6 +305,9 @@ export function RegisterServer() {
 					/>
 				</Card>
 			)}
+			<div className="mt-6">
+				<RemoteEnrollmentPanel />
+			</div>
 		</>
 	);
 }
@@ -332,13 +348,17 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 						</p>
 					)}
 					{tab === 'settings' ? (
-						<Card title="Connection configuration">
-							<p>{data.server.hostname}</p>
-							<p className="text-sm text-muted-foreground">
-								Connection credentials and transport settings are managed by the
-								operator’s enrollment configuration.
-							</p>
-						</Card>
+						<>
+							<Card title="Connection configuration">
+								<p>{data.server.hostname}</p>
+								<p className="text-sm text-muted-foreground">
+									Operator-enrolled transport settings use protected deployment
+									configuration; remote agent enrollment, labels, groups, and
+									credential lifecycle are managed below.
+								</p>
+							</Card>
+							<ServerFleetSettings serverId={id} />
+						</>
 					) : tab === 'services' ? (
 						<Card title="Allowlisted system services">
 							<p>Service discovery: {data.services.status}</p>
