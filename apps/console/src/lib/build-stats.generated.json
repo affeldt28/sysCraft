@@ -1,44 +1,44 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 113,
-	"totalLinesAdded": 115271,
-	"totalLinesRemoved": 44780,
+	"totalCommits": 121,
+	"totalLinesAdded": 122727,
+	"totalLinesRemoved": 44921,
 	"totalTokens": 1078555056,
 	"totalSessions": 39,
 	"totalTurns": 1403,
 	"sourceCode": {
-		"files": 332,
-		"totalLines": 60799,
-		"nonBlankLines": 59878
+		"files": 345,
+		"totalLines": 66900,
+		"nonBlankLines": 65670
 	},
 	"productionCode": {
-		"files": 264,
-		"totalLines": 49127,
-		"nonBlankLines": 48398
+		"files": 275,
+		"totalLines": 54582,
+		"nonBlankLines": 53578
 	},
 	"testCode": {
-		"files": 68,
-		"totalLines": 11672,
-		"nonBlankLines": 11480
+		"files": 70,
+		"totalLines": 12318,
+		"nonBlankLines": 12092
 	},
 	"allTrackedText": {
-		"files": 458,
-		"totalLines": 72166,
-		"nonBlankLines": 70420
+		"files": 472,
+		"totalLines": 79455,
+		"nonBlankLines": 77376
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 258,
-			"totalLines": 34340,
-			"nonBlankLines": 33871,
+			"files": 270,
+			"totalLines": 39403,
+			"nonBlankLines": 38664,
 			"isSource": true
 		},
 		{
 			"category": "Rust",
-			"files": 53,
-			"totalLines": 23234,
-			"nonBlankLines": 22984,
+			"files": 54,
+			"totalLines": 24101,
+			"nonBlankLines": 23812,
 			"isSource": true
 		},
 		{
@@ -51,8 +51,8 @@
 		{
 			"category": "SQL",
 			"files": 1,
-			"totalLines": 628,
-			"nonBlankLines": 628,
+			"totalLines": 799,
+			"nonBlankLines": 799,
 			"isSource": true
 		},
 		{
@@ -72,15 +72,15 @@
 		{
 			"category": "Config & Infra",
 			"files": 42,
-			"totalLines": 7921,
-			"nonBlankLines": 7710,
+			"totalLines": 9038,
+			"nonBlankLines": 8823,
 			"isSource": false
 		},
 		{
 			"category": "Markdown Docs",
-			"files": 27,
-			"totalLines": 3081,
-			"nonBlankLines": 2467,
+			"files": 28,
+			"totalLines": 3152,
+			"nonBlankLines": 2518,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 113,
-			"linesAdded": 116920,
-			"linesRemoved": 44780,
+			"commits": 121,
+			"linesAdded": 124376,
+			"linesRemoved": 44921,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -149,9 +149,9 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 2,
-			"linesAdded": 1929,
-			"linesRemoved": 30,
+			"commits": 10,
+			"linesAdded": 9385,
+			"linesRemoved": 171,
 			"sessions": null,
 			"turns": null,
 			"tokens": null
