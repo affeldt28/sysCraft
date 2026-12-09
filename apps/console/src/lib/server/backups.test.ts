@@ -119,6 +119,7 @@ import { closeDatabase, database, initializeDatabase } from './db';
 import {
 	auditEvents,
 	backupRepositories,
+	backupRestores,
 	backupRuns,
 	backupSecrets,
 	backupSnapshots,
@@ -285,6 +286,27 @@ it('authorizes repository operations, protects credentials, deduplicates admissi
 				'administrator',
 			),
 		).rejects.toMatchObject({ code: 'validation_error' });
+		await db
+			.update(backupRestores)
+			.set({ status: 'Running' })
+			.where(eq(backupRestores.operationId, restore.id));
+		await expect(
+			commandRepository(
+				{
+					idempotencyKey: crypto.randomUUID(),
+					repositoryId: job.resourceId,
+					command: 'retention_apply',
+					policyId: policy.id,
+					previewId: review?.id,
+					confirmName: 'Private backups',
+				},
+				'administrator',
+			),
+		).rejects.toMatchObject({ code: 'conflict' });
+		await db
+			.update(backupRestores)
+			.set({ status: 'Succeeded' })
+			.where(eq(backupRestores.operationId, restore.id));
 		await commandRepository(
 			{
 				idempotencyKey: crypto.randomUUID(),

@@ -349,6 +349,19 @@ export async function commandRepository(
 					policy.updatedAt > review.createdAt
 				)
 					throw new ControlError('conflict');
+				const [activeRestore] = await tx
+					.select({ id: backupRestores.id })
+					.from(backupRestores)
+					.innerJoin(backupSnapshots, eq(backupRestores.snapshotId, backupSnapshots.id))
+					.where(
+						and(
+							eq(backupSnapshots.repositoryId, repo.id),
+							inArray(backupSnapshots.resticId, review.snapshotIds),
+							sql`${backupRestores.status} IN ('Pending','Running')`,
+						),
+					)
+					.limit(1);
+				if (activeRestore) throw new ControlError('conflict');
 				reviewId = review.id;
 				request.approved = review.snapshotIds;
 			}
