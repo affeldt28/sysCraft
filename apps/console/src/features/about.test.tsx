@@ -40,10 +40,11 @@ describe('AboutPage', () => {
 		expect(screen.getByRole('link', { name: /affeldt28/ })).toBeTruthy();
 		expect(screen.getByText('GPT-6.1-Sol')).toBeTruthy();
 		expect(screen.getByText('GPT-6.2-Sol')).toBeTruthy();
-		expect(screen.getByText('Codex Auto Review')).toBeTruthy();
-		expect(screen.getByText('Qwen 3.8 27B')).toBeTruthy();
-		expect(screen.getByText('+97,340')).toBeTruthy();
-		expect(screen.getByText('-36,469')).toBeTruthy();
+		expect(screen.getByText('Gemini 4 Neon')).toBeTruthy();
+		expect(screen.queryByText('Codex Auto Review')).toBeNull();
+		expect(screen.queryByText('Qwen 3.8 27B')).toBeNull();
+		expect(screen.getAllByText(/^\+[0-9,]+$/).length).toBeGreaterThan(0);
+		expect(screen.getAllByText(/^-[0-9,]+$/).length).toBeGreaterThan(0);
 		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
 		expect(screen.getByText('Rust')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'About' }).getAttribute('aria-current')).toBe(

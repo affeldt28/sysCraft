@@ -89,8 +89,6 @@ TEST_PATH_RE = re.compile(
 MODEL_DISPLAY_NAMES = {
     "gpt-6.1-sol": "GPT-6.1-Sol",
     "gpt-6.2-sol": "GPT-6.2-Sol",
-    "codex-auto-review": "Codex Auto Review",
-    "qwen3.8:27b": "Qwen 3.8 27B",
     "gemini-4-neon": "Gemini 4 Neon",
 }
 
@@ -139,9 +137,9 @@ class RepoStats:
     total_commits: int = 0
     first_commit_date: str = ""
     last_commit_date: str = ""
-    unattributed_post_baseline_commits: int = 0
-    unattributed_post_baseline_added: int = 0
-    unattributed_post_baseline_removed: int = 0
+    unattributed_commits: int = 0
+    unattributed_added: int = 0
+    unattributed_removed: int = 0
     contributors: list[ContributorRecord] = field(default_factory=list)
     models: list[ModelRecord] = field(default_factory=list)
     git_available: bool = False
@@ -240,7 +238,7 @@ def count_lines(path: Path) -> tuple[int, int] | None:
     return len(lines), non_blank
 
 
-def parse_post_baseline_commits(log_out: str) -> list[tuple[list[str], str, int, int]]:
+def parse_commit_attribution(log_out: str) -> list[tuple[list[str], str, int, int]]:
     results: list[tuple[list[str], str, int, int]] = []
     for raw_commit in log_out.split("\x1e"):
         if not raw_commit.strip():
@@ -325,34 +323,17 @@ def parse_contributors(log_out: str, profiles: dict[str, str]) -> list[Contribut
 
 
 def load_models_and_git(stats: RepoStats) -> None:
-    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-    if baseline.get("repositoryUrl"):
-        stats.repository_url = str(baseline["repositoryUrl"])
-    profiles = {str(k): str(v) for k, v in (baseline.get("contributorProfiles") or {}).items()}
-    baseline_commit = baseline.get("baselineCommit", "")
-    baseline_range = baseline.get("baselineRange", {})
-    stats.total_commits = int(baseline_range.get("totalCommits", 0))
-    stats.first_commit_date = str(baseline_range.get("startDate", ""))
-    stats.last_commit_date = str(baseline_range.get("endDate", ""))
+    metadata = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    if metadata.get("repositoryUrl"):
+        stats.repository_url = str(metadata["repositoryUrl"])
+    profiles = {str(k): str(v) for k, v in (metadata.get("contributorProfiles") or {}).items()}
+
+    usage_by_key: dict[str, dict[str, object]] = {}
+    for entry in metadata.get("models", []):
+        key = str(entry["id"]).strip().lower()
+        usage_by_key[key] = entry
 
     models_by_key: dict[str, ModelRecord] = {}
-    ordered_keys: list[str] = []
-
-    for entry in baseline.get("models", []):
-        key = entry["id"].strip().lower()
-        rec = ModelRecord(
-            model_id=entry["id"],
-            name=entry["name"],
-            agent=entry["agent"],
-            commits=int(entry.get("commits", 0)),
-            lines_added=int(entry.get("linesAdded", 0)),
-            lines_removed=int(entry.get("linesRemoved", 0)),
-            sessions=entry.get("sessions"),
-            turns=entry.get("turns"),
-            tokens=entry.get("tokens"),
-        )
-        models_by_key[key] = rec
-        ordered_keys.append(key)
 
     head_count = run_git(["rev-list", "--count", "HEAD"])
     if head_count is not None:
@@ -369,40 +350,49 @@ def load_models_and_git(stats: RepoStats) -> None:
         if contrib_out:
             stats.contributors = parse_contributors(contrib_out, profiles)
 
-        if baseline_commit and run_git(["cat-file", "-e", f"{baseline_commit}^{{commit}}"]) is not None:
-            log_out = run_git(["log", f"{baseline_commit}..HEAD", "--numstat", "--format=%x1e%H%x1f%B%x1f"])
-            if log_out:
-                for commit_models, commit_agent, added, removed in parse_post_baseline_commits(log_out):
-                    if not commit_models:
-                        stats.unattributed_post_baseline_commits += 1
-                        stats.unattributed_post_baseline_added += added
-                        stats.unattributed_post_baseline_removed += removed
+        log_out = run_git(["log", "HEAD", "--numstat", "--format=%x1e%H%x1f%B%x1f"])
+        if log_out:
+            for commit_models, commit_agent, added, removed in parse_commit_attribution(log_out):
+                if not commit_models:
+                    stats.unattributed_commits += 1
+                    stats.unattributed_added += added
+                    stats.unattributed_removed += removed
+                    continue
+
+                seen_in_commit: set[str] = set()
+                for idx, model_val in enumerate(commit_models):
+                    norm = model_val.strip().lower()
+                    if norm in seen_in_commit:
                         continue
+                    seen_in_commit.add(norm)
+                    if norm not in models_by_key:
+                        meta = usage_by_key.get(norm, {})
+                        display_name = str(meta.get("name") or MODEL_DISPLAY_NAMES.get(norm, model_val.strip()))
+                        agent_name = str(meta.get("agent") or commit_agent or "Coding Agent")
+                        sessions = meta.get("sessions")
+                        turns = meta.get("turns")
+                        tokens = meta.get("tokens")
+                        models_by_key[norm] = ModelRecord(
+                            model_id=str(meta.get("id") or model_val.strip()),
+                            name=display_name,
+                            agent=agent_name,
+                            commits=0,
+                            lines_added=0,
+                            lines_removed=0,
+                            sessions=int(sessions) if isinstance(sessions, int) else None,
+                            turns=int(turns) if isinstance(turns, int) else None,
+                            tokens=int(tokens) if isinstance(tokens, int) else None,
+                        )
+                    rec = models_by_key[norm]
+                    rec.commits += 1
+                    if idx == 0:
+                        rec.lines_added += added
+                        rec.lines_removed += removed
 
-                    seen_in_commit: set[str] = set()
-                    for idx, model_val in enumerate(commit_models):
-                        norm = model_val.strip().lower()
-                        if norm in seen_in_commit:
-                            continue
-                        seen_in_commit.add(norm)
-                        if norm not in models_by_key:
-                            display_name = MODEL_DISPLAY_NAMES.get(norm, model_val.strip())
-                            models_by_key[norm] = ModelRecord(
-                                model_id=model_val.strip(),
-                                name=display_name,
-                                agent=commit_agent or "Coding Agent",
-                                commits=0,
-                                lines_added=0,
-                                lines_removed=0,
-                            )
-                            ordered_keys.append(norm)
-                        rec = models_by_key[norm]
-                        rec.commits += 1
-                        if idx == 0:
-                            rec.lines_added += added
-                            rec.lines_removed += removed
-
-    stats.models = [models_by_key[k] for k in ordered_keys]
+    stats.models = sorted(
+        (m for m in models_by_key.values() if m.commits > 0),
+        key=lambda m: (-m.commits, -m.lines_added, m.model_id.lower()),
+    )
 
 
 def collect_stats() -> RepoStats:
@@ -458,8 +448,8 @@ def render_console_json(stats: RepoStats) -> str:
     total_tokens = sum(m.tokens for m in stats.models if m.tokens is not None)
     total_sessions = sum(m.sessions for m in stats.models if m.sessions is not None)
     total_turns = sum(m.turns for m in stats.models if m.turns is not None)
-    total_added = sum(m.lines_added for m in stats.models) + stats.unattributed_post_baseline_added
-    total_removed = sum(m.lines_removed for m in stats.models) + stats.unattributed_post_baseline_removed
+    total_added = sum(m.lines_added for m in stats.models) + stats.unattributed_added
+    total_removed = sum(m.lines_removed for m in stats.models) + stats.unattributed_removed
 
     languages = []
     for category in LANGUAGE_ORDER:
@@ -502,15 +492,15 @@ def render_console_json(stats: RepoStats) -> str:
         for m in stats.models
     ]
 
-    if stats.unattributed_post_baseline_commits:
+    if stats.unattributed_commits:
         models.append(
             {
                 "id": "direct",
                 "name": "Unspecified / Human",
                 "agent": "Direct commit",
-                "commits": stats.unattributed_post_baseline_commits,
-                "linesAdded": stats.unattributed_post_baseline_added,
-                "linesRemoved": stats.unattributed_post_baseline_removed,
+                "commits": stats.unattributed_commits,
+                "linesAdded": stats.unattributed_added,
+                "linesRemoved": stats.unattributed_removed,
                 "sessions": None,
                 "turns": None,
                 "tokens": None,
@@ -577,10 +567,10 @@ def render_readme_snippet(stats: RepoStats) -> str:
             f"+{m.lines_added:,} | -{m.lines_removed:,} | {format_tokens(m.tokens)} |"
         )
 
-    if stats.unattributed_post_baseline_commits:
+    if stats.unattributed_commits:
         lines.append(
-            f"| Unspecified / Human | Direct commit | {stats.unattributed_post_baseline_commits:,} | "
-            f"+{stats.unattributed_post_baseline_added:,} | -{stats.unattributed_post_baseline_removed:,} | — |"
+            f"| Unspecified / Human | Direct commit | {stats.unattributed_commits:,} | "
+            f"+{stats.unattributed_added:,} | -{stats.unattributed_removed:,} | — |"
         )
 
     lines.extend(
@@ -598,8 +588,8 @@ def render_report(stats: RepoStats) -> str:
     total_tokens = sum(m.tokens for m in stats.models if m.tokens is not None)
     total_sessions = sum(m.sessions for m in stats.models if m.sessions is not None)
     total_turns = sum(m.turns for m in stats.models if m.turns is not None)
-    total_added = sum(m.lines_added for m in stats.models) + stats.unattributed_post_baseline_added
-    total_removed = sum(m.lines_removed for m in stats.models) + stats.unattributed_post_baseline_removed
+    total_added = sum(m.lines_added for m in stats.models) + stats.unattributed_added
+    total_removed = sum(m.lines_removed for m in stats.models) + stats.unattributed_removed
 
     lines = [
         "# Build Statistics & Model Attribution",
@@ -667,26 +657,26 @@ def render_report(stats: RepoStats) -> str:
             f"+{m.lines_added:,} | -{m.lines_removed:,} | {sessions_str} | {turns_str} | {tokens_str} |"
         )
 
-    if stats.unattributed_post_baseline_commits:
+    if stats.unattributed_commits:
         lines.append(
-            f"| Unspecified / Human | Direct commit | {stats.unattributed_post_baseline_commits:,} | "
-            f"+{stats.unattributed_post_baseline_added:,} | -{stats.unattributed_post_baseline_removed:,} | — | — | — |"
+            f"| Unspecified / Human | Direct commit | {stats.unattributed_commits:,} | "
+            f"+{stats.unattributed_added:,} | -{stats.unattributed_removed:,} | — | — | — |"
         )
 
     lines.extend(
         [
             "",
-            "> **Terminology:** A **session** is one chat thread opened with a coding agent in this project; a **turn** is one prompt-and-response cycle (or automated review pass) within a session. Lines added/removed exclude lockfiles and generated files.",
+            "> **Terminology:** A **session** is one chat thread opened with a coding agent in this project; a **turn** is one prompt-and-response cycle within a session. Lines added/removed exclude lockfiles and generated files.",
             "",
             "## Methodology & Ongoing Tracking",
             "",
-            "1. **Historical baseline (`docs/build-stats-baseline.json`):** The first 111 commits did not contain git trailers; their model attribution, line diffs, and token counts were recovered from local OpenAI Codex and GitHub Copilot session logs and correlated against git history.",
-            "2. **Ongoing attribution (git trailers):** Every commit after the baseline is attributed automatically (including commits, lines added, and lines removed) from `Co-Authored-By` trailers defined in `AGENTS.md`:",
+            "1. **Git trailer attribution:** Commits, lines added, and lines removed per model are computed directly from `git log HEAD` using `Co-Authored-By` trailers defined in `AGENTS.md`:",
             "",
             "   ```text",
             "   Co-Authored-By: <Agent Name> (<model-id>) <noreply@provider-domain>",
             "   ```",
             "",
+            "2. **Usage metadata (`docs/build-stats-baseline.json`):** Stores repository/contributor links and optional non-git usage telemetry (sessions, turns, and recorded token counts) keyed by model ID. Models with zero commits are omitted.",
             "3. **Refreshing this report:** Run inside the development container:",
             "",
             "   ```sh",

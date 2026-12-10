@@ -1,37 +1,37 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 121,
-	"totalLinesAdded": 122727,
-	"totalLinesRemoved": 44921,
-	"totalTokens": 1078555056,
-	"totalSessions": 39,
-	"totalTurns": 1403,
+	"totalCommits": 123,
+	"totalLinesAdded": 124505,
+	"totalLinesRemoved": 45086,
+	"totalTokens": 956647402,
+	"totalSessions": 10,
+	"totalTurns": 179,
 	"sourceCode": {
 		"files": 345,
-		"totalLines": 66900,
-		"nonBlankLines": 65670
+		"totalLines": 66892,
+		"nonBlankLines": 65662
 	},
 	"productionCode": {
 		"files": 275,
-		"totalLines": 54582,
-		"nonBlankLines": 53578
+		"totalLines": 54573,
+		"nonBlankLines": 53569
 	},
 	"testCode": {
 		"files": 70,
-		"totalLines": 12318,
-		"nonBlankLines": 12092
+		"totalLines": 12319,
+		"nonBlankLines": 12093
 	},
 	"allTrackedText": {
 		"files": 472,
-		"totalLines": 79455,
-		"nonBlankLines": 77376
+		"totalLines": 79419,
+		"nonBlankLines": 77340
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
 			"files": 270,
-			"totalLines": 39403,
-			"nonBlankLines": 38664,
+			"totalLines": 39405,
+			"nonBlankLines": 38666,
 			"isSource": true
 		},
 		{
@@ -44,8 +44,8 @@
 		{
 			"category": "Python",
 			"files": 8,
-			"totalLines": 1717,
-			"nonBlankLines": 1532,
+			"totalLines": 1707,
+			"nonBlankLines": 1522,
 			"isSource": true
 		},
 		{
@@ -72,15 +72,15 @@
 		{
 			"category": "Config & Infra",
 			"files": 42,
-			"totalLines": 9038,
-			"nonBlankLines": 8823,
+			"totalLines": 9012,
+			"nonBlankLines": 8797,
 			"isSource": false
 		},
 		{
 			"category": "Markdown Docs",
 			"files": 28,
-			"totalLines": 3152,
-			"nonBlankLines": 2518,
+			"totalLines": 3150,
+			"nonBlankLines": 2516,
 			"isSource": false
 		},
 		{
@@ -94,64 +94,53 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 121,
-			"linesAdded": 124376,
-			"linesRemoved": 44921,
+			"commits": 123,
+			"linesAdded": 124505,
+			"linesRemoved": 45086,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
 	"models": [
 		{
-			"id": "gpt-6.1-sol",
-			"name": "GPT-6.1-Sol",
-			"agent": "OpenAI Codex",
-			"commits": 43,
-			"linesAdded": 97340,
-			"linesRemoved": 36469,
-			"sessions": 4,
-			"turns": 73,
-			"tokens": 470686249
-		},
-		{
 			"id": "gpt-6.2-sol",
 			"name": "GPT-6.2-Sol",
 			"agent": "OpenAI Codex",
-			"commits": 67,
-			"linesAdded": 16002,
-			"linesRemoved": 8281,
+			"commits": 65,
+			"linesAdded": 15966,
+			"linesRemoved": 8280,
 			"sessions": 6,
 			"turns": 106,
 			"tokens": 485961153
 		},
 		{
-			"id": "codex-auto-review",
-			"name": "Codex Auto Review",
+			"id": "gpt-6.1-sol",
+			"name": "GPT-6.1-Sol",
 			"agent": "OpenAI Codex",
-			"commits": 0,
-			"linesAdded": 0,
-			"linesRemoved": 0,
-			"sessions": 28,
-			"turns": 1223,
-			"tokens": 120926625
-		},
-		{
-			"id": "qwen3.8:27b",
-			"name": "Qwen 3.8 27B",
-			"agent": "GitHub Copilot",
-			"commits": 0,
-			"linesAdded": 0,
-			"linesRemoved": 0,
-			"sessions": 1,
-			"turns": 1,
-			"tokens": 981029
+			"commits": 41,
+			"linesAdded": 96899,
+			"linesRemoved": 36429,
+			"sessions": 4,
+			"turns": 73,
+			"tokens": 470686249
 		},
 		{
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 10,
-			"linesAdded": 9385,
-			"linesRemoved": 171,
+			"commits": 14,
+			"linesAdded": 9550,
+			"linesRemoved": 337,
+			"sessions": null,
+			"turns": null,
+			"tokens": null
+		},
+		{
+			"id": "direct",
+			"name": "Unspecified / Human",
+			"agent": "Direct commit",
+			"commits": 3,
+			"linesAdded": 2090,
+			"linesRemoved": 40,
 			"sessions": null,
 			"turns": null,
 			"tokens": null

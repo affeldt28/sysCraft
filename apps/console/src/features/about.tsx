@@ -26,6 +26,7 @@ export const settingsTabs = [
 
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
+	const aiModelCount = stats.models.filter((model) => model.id !== 'direct').length;
 	return (
 		<>
 			<PageHeader
@@ -76,7 +77,7 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 				<Metric
 					label="Recorded AI tokens"
 					value={formatTokens(stats.totalTokens)}
-					detail={`${formatCount(stats.models.length)} models · ${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
+					detail={`${formatCount(aiModelCount)} models · ${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
 				/>
 			</div>
 			<Card
@@ -139,7 +140,7 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 			</Card>
 			<Card
 				title="AI models used"
-				description="Models recovered from local coding-agent session logs and ongoing git commit trailers."
+				description="Commit and line attribution derived from git trailers, paired with optional recorded session and token usage."
 			>
 				<Table>
 					<TableHeader>
