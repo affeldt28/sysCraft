@@ -840,6 +840,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					'overview',
 					'domains',
 					'wordpress',
+					'staging',
 					'security',
 					'settings',
 					'logs',
@@ -849,6 +850,16 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
 				}))}
 			/>
+			{site.environmentKind === 'staging' && site.sourceWebsiteId && (
+				<Card title="Staging environment">
+					<p className="mb-2 text-sm text-muted-foreground">
+						Isolated staging environment linked to production site.
+					</p>
+					<NavLink href={`/websites/${site.sourceWebsiteId}/staging/${id}`}>
+						Manage staging sync & promotion
+					</NavLink>
+				</Card>
+			)}
 			{query.error && (
 				<p role="alert">
 					Observation unavailable: {query.error.message}. Cached values may be stale.
