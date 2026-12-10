@@ -1,8 +1,18 @@
-use syscraft_agent::{config::Config, routes::router_with_store};
+use syscraft_agent::config::Config;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "syscraft-agent {} (protocol={} target={} sha={})",
+            env!("CARGO_PKG_VERSION"),
+            syscraft_agent::remote::PROTOCOL_VERSION,
+            env!("SYSCRAFT_BUILD_TARGET"),
+            env!("SYSCRAFT_GIT_SHA")
+        );
+        return Ok(());
+    }
     match dotenvy::from_filename(".env") {
         Ok(_) => {}
         Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -60,30 +70,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::UnixListener::bind(&config.socket)?;
     std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
     let security_maintenance = syscraft_agent::security::maintenance::spawn(store.clone());
-    let outbound_monitor = syscraft_agent::monitor::Monitor::start();
+    let shared_monitor = syscraft_agent::monitor::Monitor::start();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let remote_task = remote_config.map(|remote| {
         tokio::spawn(syscraft_agent::remote::run_outbound_loop(
             remote,
-            state_path,
-            outbound_monitor,
+            store.clone(),
+            shared_monitor.clone(),
+            shutdown_rx,
         ))
     });
     tracing::info!("agent listening on private Unix socket");
     axum::serve(
         listener,
-        router_with_store(config.token, config.identity, store),
+        syscraft_agent::routes::router_with_store_and_monitor(
+            config.token,
+            config.identity,
+            store.clone(),
+            shared_monitor,
+        ),
     )
-    .with_graceful_shutdown(shutdown())
+    .with_graceful_shutdown(shutdown(shutdown_tx))
     .await?;
-    if let Some(task) = remote_task {
-        task.abort();
+    if let Some(mut task) = remote_task {
+        if tokio::time::timeout(std::time::Duration::from_secs(5), &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+        }
     }
     security_maintenance.abort();
-    std::fs::remove_file(&config.socket)?;
+    let _ = std::fs::remove_file(&config.socket);
     Ok(())
 }
 
-async fn shutdown() {
+async fn shutdown(shutdown_tx: tokio::sync::watch::Sender<bool>) {
     let interrupt = async {
         tokio::signal::ctrl_c()
             .await
@@ -99,5 +121,6 @@ async fn shutdown() {
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
     tokio::select! { () = interrupt => {}, () = terminate => {} }
+    let _ = shutdown_tx.send(true);
     tracing::info!("agent shutting down");
 }

@@ -149,6 +149,51 @@ pub struct Journal {
     pub websites: BTreeMap<String, crate::hosting::WebsiteRecord>,
     pub resources: BTreeMap<String, Owned>,
     pub operations: BTreeMap<String, Receipt>,
+    #[serde(default)]
+    pub operation_order: Vec<String>,
+}
+impl Journal {
+    pub fn record_operation(&mut self, receipt: Receipt) {
+        let id = receipt.id.clone();
+        self.operations.insert(id.clone(), receipt);
+        if !self.operation_order.iter().any(|existing| existing == &id) {
+            self.operation_order.push(id);
+        }
+    }
+
+    /// Retain all active, manual-intervention, or rollback-referenced operations,
+    /// and cap historical terminal receipts to `max_terminal` newest entries.
+    pub fn compact(&mut self, max_terminal: usize) {
+        self.operation_order
+            .retain(|id| self.operations.contains_key(id));
+        for id in self.operations.keys() {
+            if !self.operation_order.iter().any(|existing| existing == id) {
+                self.operation_order.push(id.clone());
+            }
+        }
+        let mut terminal_ids = Vec::new();
+        for id in &self.operation_order {
+            let Some(receipt) = self.operations.get(id) else {
+                continue;
+            };
+            let is_terminal = matches!(receipt.status.as_str(), "Succeeded" | "Failed");
+            let is_protected = !is_terminal
+                || receipt.manual_intervention
+                || self.backup_recovery.contains_key(id)
+                || self.security_key_rotation.values().any(|v| v == id);
+            if !is_protected {
+                terminal_ids.push(id.clone());
+            }
+        }
+        if terminal_ids.len() > max_terminal {
+            let excess = terminal_ids.len() - max_terminal;
+            for remove_id in terminal_ids.into_iter().take(excess) {
+                self.operations.remove(&remove_id);
+            }
+            self.operation_order
+                .retain(|id| self.operations.contains_key(id));
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Store {
@@ -214,23 +259,47 @@ impl Store {
         self.previous_token = previous.map(Arc::new);
         self
     }
+    /// Share the locked journal handle while updating authentication credentials.
+    pub fn with_credentials(
+        &self,
+        token: String,
+        identity: String,
+        previous: Option<crate::auth::PreviousToken>,
+    ) -> Self {
+        Self {
+            _lock: self._lock.clone(),
+            journal: self.journal.clone(),
+            path: self.path.clone(),
+            token: Arc::new(token),
+            previous_token: previous.map(Arc::new),
+            identity,
+        }
+    }
     pub async fn save(&self, journal: &Journal) -> Result<(), ApiError> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         let path = self.path.clone().ok_or(ApiError::Forbidden)?;
         let bytes = serde_json::to_vec(journal).map_err(|_| ApiError::Internal)?;
         tokio::task::spawn_blocking(move || {
+            let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+            if std::fs::symlink_metadata(parent)?.file_type().is_symlink() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "refusing symlinked state directory",
+                ));
+            }
             let temp = path.with_extension("tmp");
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
                 .truncate(true)
                 .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW)
                 .open(&temp)?;
             file.write_all(&bytes)?;
             file.sync_all()?;
             std::fs::rename(temp, &path)?;
-            std::fs::File::open(path.parent().unwrap())?.sync_all()
+            std::fs::File::open(parent)?.sync_all()
         })
         .await
         .map_err(|_| ApiError::Internal)?
@@ -491,5 +560,53 @@ mod tests {
                 .verify(&expires, &signature, b"{}")
                 .is_err()
         );
+    }
+    #[tokio::test]
+    async fn shared_store_credentials_keep_lock_and_journal_compaction_preserves_protected_entries()
+    {
+        let dir = std::env::temp_dir().join(format!("syscraft-store-test-{}", uuid::Uuid::new_v4()));
+        let state = dir.join("operations.json");
+        let base = Store::open("a".repeat(64), "id-1".into(), state.clone())
+            .await
+            .unwrap();
+        let rotated = base.with_credentials("b".repeat(64), "id-2".into(), None);
+        {
+            let mut journal = rotated.journal.lock().await;
+            for i in 0..10 {
+                journal.record_operation(Receipt {
+                    operation_kind: None,
+                    id: format!("op-done-{i}"),
+                    resource_id: "r".into(),
+                    status: "Succeeded".into(),
+                    progress: 100,
+                    code: None,
+                    docker_id: None,
+                    digest: None,
+                    manual_intervention: false,
+                    fingerprint: "f".into(),
+                    result: None,
+                });
+            }
+            journal.record_operation(Receipt {
+                operation_kind: None,
+                id: "op-interrupted".into(),
+                resource_id: "r".into(),
+                status: "Interrupted".into(),
+                progress: 10,
+                code: None,
+                docker_id: None,
+                digest: None,
+                manual_intervention: true,
+                fingerprint: "f".into(),
+                result: None,
+            });
+            journal.compact(3);
+            assert!(journal.operations.contains_key("op-interrupted"));
+            assert!(journal.operations.contains_key("op-done-9"));
+            assert!(!journal.operations.contains_key("op-done-0"));
+            rotated.save(&journal).await.unwrap();
+        }
+        assert!(state.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,16 +1,25 @@
 import '@tanstack/react-start/server-only';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { sql } from 'drizzle-orm';
 import { drizzle as postgresDrizzle } from 'drizzle-orm/node-postgres';
 import { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { Pool } from 'pg';
 import * as schema from './schema';
 
+function configuredPoolMax(): number {
+	const raw = Number(process.env.SYSCRAFT_DB_POOL_MAX ?? 16);
+	if (!Number.isFinite(raw)) return 16;
+	return Math.min(64, Math.max(4, Math.trunc(raw)));
+}
+
 export function createDatabase(connectionString: string) {
 	const pool = new Pool({
 		connectionString,
-		max: 8,
+		max: configuredPoolMax(),
+		idleTimeoutMillis: 30_000,
 		connectionTimeoutMillis: 5000,
 		statement_timeout: 10000,
 	});
@@ -66,6 +75,36 @@ export async function initializeDatabase() {
 			.onConflictDoNothing();
 	})();
 	await value.ready;
+}
+
+export function expectedMigrationCount(): number {
+	for (const candidate of [
+		resolve(process.cwd(), 'drizzle/meta/_journal.json'),
+		resolve(process.cwd(), 'apps/console/drizzle/meta/_journal.json'),
+	]) {
+		try {
+			const raw = JSON.parse(readFileSync(candidate, 'utf8')) as { entries?: unknown[] };
+			if (Array.isArray(raw.entries) && raw.entries.length > 0) return raw.entries.length;
+		} catch {
+			// Try next path candidate.
+		}
+	}
+	return 1;
+}
+
+export async function checkMigrationState(): Promise<{
+	applied: number;
+	expected: number;
+	ok: boolean;
+}> {
+	const expected = expectedMigrationCount();
+	const value = database();
+	const result = await value.db.execute(
+		sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
+	);
+	const rows = (result as { rows?: Array<{ count?: unknown }> }).rows ?? [];
+	const applied = Number(rows[0]?.count ?? 0);
+	return { applied, expected, ok: applied >= expected };
 }
 
 export async function closeDatabase() {

@@ -78,11 +78,20 @@ export async function checkRelease(
 
 const globals = globalThis as typeof globalThis & {
 	__sysCraftReleaseChecksStarted?: boolean;
+	__sysCraftReleaseChecksTimer?: ReturnType<typeof setInterval>;
 	__sysCraftAvailableRelease?: Release | null;
 };
 
 export function availableRelease() {
 	return globals.__sysCraftAvailableRelease ?? null;
+}
+
+export function stopReleaseChecks() {
+	if (globals.__sysCraftReleaseChecksTimer) {
+		clearInterval(globals.__sysCraftReleaseChecksTimer);
+		delete globals.__sysCraftReleaseChecksTimer;
+	}
+	globals.__sysCraftReleaseChecksStarted = false;
 }
 
 export function startReleaseChecks() {
@@ -98,7 +107,8 @@ export function startReleaseChecks() {
 					process.stderr.write(`SysCraft release check failed: ${error}\n`);
 				}
 			};
-			setInterval(() => void check(), interval).unref();
+			globals.__sysCraftReleaseChecksTimer = setInterval(() => void check(), interval);
+			globals.__sysCraftReleaseChecksTimer.unref();
 			return check();
 		})
 		.catch((error) =>

@@ -33,16 +33,25 @@ pub fn router_with_store(
     identity: String,
     operations: crate::operations::Store,
 ) -> Router {
+    router_with_store_and_monitor(token, identity, operations, crate::monitor::Monitor::start())
+}
+pub fn router_with_store_and_monitor(
+    token: String,
+    identity: String,
+    operations: crate::operations::Store,
+    monitor: crate::monitor::Monitor,
+) -> Router {
     let authentication = crate::auth::TokenAuthentication {
         current: Arc::new(token),
         previous: operations.previous_token.clone(),
     };
     let state = AppState {
-        monitor: crate::monitor::Monitor::start(),
+        monitor,
         identity,
-        operations,
+        operations: operations.clone(),
     };
     let readiness = state.monitor.clone();
+    let readiness_store = operations;
     let protected = Router::new()
         .route("/api/v1/status", get(status))
         .route(
@@ -93,15 +102,34 @@ pub fn router_with_store(
         .route(
             "/ready",
             get(move || {
-                let ready = readiness.read("info").is_some();
+                let monitor = readiness.clone();
+                let store = readiness_store.clone();
                 async move {
+                    let monitor_ready = monitor.read("info").is_some();
+                    let journal_ops = store.journal.lock().await.operations.len();
+                    let docker_status = if crate::docker::connect().is_ok() {
+                        "healthy"
+                    } else {
+                        "degraded"
+                    };
                     (
-                        if ready {
+                        if monitor_ready {
                             axum::http::StatusCode::OK
                         } else {
                             axum::http::StatusCode::SERVICE_UNAVAILABLE
                         },
-                        Json(serde_json::json!({"status":if ready {"ready"}else{"sampling"}})),
+                        Json(serde_json::json!({
+                            "status": if monitor_ready { "ready" } else { "sampling" },
+                            "version": env!("CARGO_PKG_VERSION"),
+                            "checks": {
+                                "monitor": if monitor_ready { "ok" } else { "sampling" },
+                                "journal": "ok",
+                                "journal_operations": journal_ops,
+                            },
+                            "dependencies": {
+                                "docker": docker_status,
+                            }
+                        })),
                     )
                 }
             }),
@@ -206,18 +234,32 @@ async fn observe(request: Request, next: Next) -> Response {
         .map(String::from)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let start = std::time::Instant::now();
-    let operation = request
-        .uri()
-        .path()
+    let path = request.uri().path().to_string();
+    let operation = path
         .split('/')
         .take(5)
         .collect::<Vec<_>>()
         .join("/");
-    let mut response =
-        match tokio::time::timeout(std::time::Duration::from_secs(8), next.run(request)).await {
+    let is_sse = path.ends_with("/logs/follow");
+    let timeout_secs = if path.starts_with("/api/v1/security") || path.starts_with("/api/v1/websites")
+    {
+        25
+    } else {
+        10
+    };
+    let mut response = if is_sse {
+        next.run(request).await
+    } else {
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(timeout_secs),
+            next.run(request),
+        )
+        .await
+        {
             Ok(response) => response,
             Err(_) => axum::response::IntoResponse::into_response(ApiError::Timeout),
-        };
+        }
+    };
     response
         .headers_mut()
         .insert("x-request-id", id.parse().unwrap());

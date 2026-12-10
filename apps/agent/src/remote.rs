@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderName, HeaderValue, Method, Request},
 };
 use hmac::{Hmac, Mac};
-use http_body_util::BodyExt;
+use http_body_util::{BodyExt, Limited};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::{
@@ -455,28 +455,22 @@ pub async fn dispatch_local_request(
     match router.oneshot(req).await {
         Ok(response) => {
             let status = response.status().as_u16();
-            match response.into_body().collect().await {
+            match Limited::new(response.into_body(), MAX_TUNNEL_REPLY_BYTES)
+                .collect()
+                .await
+            {
                 Ok(collected) => {
                     let bytes = collected.to_bytes();
-                    if bytes.len() > MAX_TUNNEL_REPLY_BYTES {
-                        TunnelReplyEnvelope {
-                            call_id: envelope.call_id,
-                            status: 502,
-                            body: r#"{"error":{"code":"internal_error","message":"response too large"}}"#
-                                .into(),
-                        }
-                    } else {
-                        TunnelReplyEnvelope {
-                            call_id: envelope.call_id,
-                            status,
-                            body: String::from_utf8_lossy(&bytes).into_owned(),
-                        }
+                    TunnelReplyEnvelope {
+                        call_id: envelope.call_id,
+                        status,
+                        body: String::from_utf8_lossy(&bytes).into_owned(),
                     }
                 }
                 Err(_) => TunnelReplyEnvelope {
                     call_id: envelope.call_id,
                     status: 502,
-                    body: r#"{"error":{"code":"internal_error","message":"failed reading body"}}"#
+                    body: r#"{"error":{"code":"internal_error","message":"failed reading or oversized response body"}}"#
                         .into(),
                 },
             }
@@ -492,8 +486,9 @@ pub async fn dispatch_local_request(
 
 pub async fn run_outbound_loop(
     config: RemoteConfig,
-    state_path: PathBuf,
+    store: crate::operations::Store,
     monitor: crate::monitor::Monitor,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let client = match build_http_client(&config) {
         Ok(c) => c,
@@ -541,7 +536,10 @@ pub async fn run_outbound_loop(
                     let delay = backoff_delay(attempt);
                     attempt = attempt.saturating_add(1);
                     tracing::warn!(error = %err, retry_secs = delay.as_secs(), "agent enrollment failed; retrying");
-                    tokio::time::sleep(delay).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(delay) => {}
+                        _ = shutdown_rx.changed() => return,
+                    }
                 }
             }
         }
@@ -553,48 +551,73 @@ pub async fn run_outbound_loop(
     };
 
     let creds = Arc::new(RwLock::new(initial_creds.clone()));
-    let make_router = |c: &PersistedCredentials, sp: &PathBuf| {
-        let token = c.token.clone();
-        let identity = c.identity.clone();
-        let path = sp.clone();
-        async move {
-            let store = crate::operations::Store::open(token.clone(), identity.clone(), path)
-                .await
-                .unwrap_or_else(|_| crate::operations::Store::new(token.clone(), identity.clone()));
-            crate::routes::router_with_store(token, identity, store)
-        }
+    let make_router = |c: &PersistedCredentials| {
+        let scoped = store.with_credentials(c.token.clone(), c.identity.clone(), None);
+        crate::routes::router_with_store_and_monitor(
+            c.token.clone(),
+            c.identity.clone(),
+            scoped,
+            monitor.clone(),
+        )
     };
-    let router = Arc::new(RwLock::new(make_router(&initial_creds, &state_path).await));
+    let router = Arc::new(RwLock::new(make_router(&initial_creds)));
 
     let hb_client = client.clone();
     let hb_url = config.control_plane_url.clone();
     let hb_creds = creds.clone();
     let hb_router = router.clone();
     let hb_creds_path = config.credentials_path.clone();
-    let hb_state_path = state_path.clone();
+    let hb_store = store.clone();
     let hb_monitor = monitor.clone();
+    let mut hb_shutdown = shutdown_rx.clone();
     let hb_interval_secs = std::env::var("SYSCRAFT_HEARTBEAT_INTERVAL_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .map(|v| v.clamp(1, 300))
         .unwrap_or(30);
-    tokio::spawn(async move {
+    let hb_handle = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(hb_interval_secs));
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                _ = hb_shutdown.changed() => break,
+            }
             let snapshot = hb_creds.read().await.clone();
             match send_heartbeat(&hb_client, &hb_url, &snapshot, &hb_monitor).await {
                 Ok(resp) => {
+                    if resp.server_protocol_version != PROTOCOL_VERSION {
+                        tracing::warn!(
+                            server_protocol = %resp.server_protocol_version,
+                            agent_protocol = PROTOCOL_VERSION,
+                            "control plane protocol version mismatch"
+                        );
+                    }
                     if let Some(rotated) = resp.rotated_credential {
                         let mut updated = snapshot.clone();
                         updated.token = rotated.token;
                         if let Some(exp) = rotated.expires_at {
                             updated.expires_at = exp;
                         }
-                        if updated.save(&hb_creds_path).is_ok() {
-                            *hb_creds.write().await = updated.clone();
-                            *hb_router.write().await = make_router(&updated, &hb_state_path).await;
-                            tracing::info!("applied rotated agent credential");
+                        match updated.save(&hb_creds_path) {
+                            Ok(()) => {
+                                let scoped = hb_store.with_credentials(
+                                    updated.token.clone(),
+                                    updated.identity.clone(),
+                                    None,
+                                );
+                                *hb_creds.write().await = updated.clone();
+                                *hb_router.write().await =
+                                    crate::routes::router_with_store_and_monitor(
+                                        updated.token.clone(),
+                                        updated.identity.clone(),
+                                        scoped,
+                                        hb_monitor.clone(),
+                                    );
+                                tracing::info!("applied rotated agent credential");
+                            }
+                            Err(err) => {
+                                tracing::error!(error = %err, "failed persisting rotated agent credential");
+                            }
                         }
                     }
                 }
@@ -607,6 +630,9 @@ pub async fn run_outbound_loop(
 
     let mut attempt = 0_u32;
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         let snapshot = creds.read().await.clone();
         let path = "/api/agent/tunnel";
         let timestamp = unix_timestamp_secs().to_string();
@@ -620,23 +646,26 @@ pub async fn run_outbound_loop(
         );
         let endpoint = match config.control_plane_url.join(path) {
             Ok(url) => url,
-            Err(_) => return,
+            Err(_) => break,
         };
-        match client
-            .get(endpoint.clone())
-            .header("authorization", format!("Bearer {}", snapshot.token))
-            .header("x-syscraft-agent-id", &snapshot.identity)
-            .header("x-syscraft-timestamp", &timestamp)
-            .header("x-syscraft-signature", &signature)
-            .send()
-            .await
-        {
+        let poll_result = tokio::select! {
+            res = client
+                .get(endpoint.clone())
+                .header("authorization", format!("Bearer {}", snapshot.token))
+                .header("x-syscraft-agent-id", &snapshot.identity)
+                .header("x-syscraft-timestamp", &timestamp)
+                .header("x-syscraft-signature", &signature)
+                .send() => res,
+            _ = shutdown_rx.changed() => break,
+        };
+        match poll_result {
             Ok(resp) if resp.status().as_u16() == 204 => {
                 attempt = 0;
             }
             Ok(resp) if resp.status().is_success() => {
                 attempt = 0;
                 if let Ok(envelope) = resp.json::<TunnelRequestEnvelope>().await {
+                    let call_id = envelope.call_id.clone();
                     let active_router = router.read().await.clone();
                     let reply = dispatch_local_request(active_router, envelope).await;
                     if let Ok(reply_text) = serde_json::to_string(&reply) {
@@ -649,7 +678,7 @@ pub async fn run_outbound_loop(
                             &reply_ts,
                             &reply_text,
                         );
-                        let _ = client
+                        match client
                             .post(endpoint)
                             .header("authorization", format!("Bearer {}", snapshot.token))
                             .header("x-syscraft-agent-id", &snapshot.identity)
@@ -658,7 +687,16 @@ pub async fn run_outbound_loop(
                             .header("content-type", "application/json")
                             .body(reply_text)
                             .send()
-                            .await;
+                            .await
+                        {
+                            Ok(r) if r.status().is_success() => {}
+                            Ok(r) => {
+                                tracing::warn!(call_id = %call_id, status = r.status().as_u16(), "tunnel reply rejected by control plane");
+                            }
+                            Err(err) => {
+                                tracing::warn!(call_id = %call_id, error = %err, "failed delivering tunnel reply");
+                            }
+                        }
                     }
                 }
             }
@@ -670,7 +708,10 @@ pub async fn run_outbound_loop(
                     retry_secs = delay.as_secs(),
                     "outbound tunnel poll rejected; backing off"
                 );
-                tokio::time::sleep(delay).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = shutdown_rx.changed() => break,
+                }
             }
             Err(err) => {
                 let delay = backoff_delay(attempt);
@@ -680,10 +721,15 @@ pub async fn run_outbound_loop(
                     retry_secs = delay.as_secs(),
                     "outbound tunnel poll failed; backing off"
                 );
-                tokio::time::sleep(delay).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = shutdown_rx.changed() => break,
+                }
             }
         }
     }
+    hb_handle.abort();
+    let _ = hb_handle.await;
 }
 
 #[cfg(test)]
@@ -841,5 +887,46 @@ mod tests {
         assert_eq!(hb.rotated_credential.unwrap().token, "d".repeat(64));
         assert!(state.lock().await.2);
         handle.abort();
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_tunnel_response_and_shares_store_lock() {
+        use axum::routing::get;
+        let dir =
+            std::env::temp_dir().join(format!("syscraft-tunnel-cap-{}", uuid::Uuid::new_v4()));
+        let state = dir.join("operations.json");
+        let base_store = crate::operations::Store::open("e".repeat(64), "id-base".into(), state)
+            .await
+            .unwrap();
+        let tunnel_store = base_store.with_credentials("f".repeat(64), "id-tunnel".into(), None);
+        assert!(tunnel_store.path.is_some());
+        {
+            let guard = tunnel_store.journal.lock().await;
+            tunnel_store.save(&guard).await.unwrap();
+        }
+
+        let big_body = "x".repeat(MAX_TUNNEL_REPLY_BYTES + 128);
+        let router = Router::new().route(
+            "/api/v1/status",
+            get(move || {
+                let body = big_body.clone();
+                async move { body }
+            }),
+        );
+        let reply = dispatch_local_request(
+            router,
+            TunnelRequestEnvelope {
+                call_id: uuid::Uuid::new_v4().to_string(),
+                method: "GET".into(),
+                path: "/api/v1/status".into(),
+                headers: BTreeMap::new(),
+                body: None,
+                issued_at: unix_timestamp_secs(),
+            },
+        )
+        .await;
+        assert_eq!(reply.status, 502);
+        assert!(reply.body.contains("oversized"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

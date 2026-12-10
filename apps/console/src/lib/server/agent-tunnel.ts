@@ -129,6 +129,12 @@ export function disconnectAgentSession(serverId: string) {
 	existing.inflight.clear();
 }
 
+export function disconnectAllAgentSessions() {
+	for (const serverId of [...sessions().keys()]) {
+		disconnectAgentSession(serverId);
+	}
+}
+
 export function isAgentConnected(serverId: string, maxIdleMs = 90_000): boolean {
 	const session = sessions().get(serverId);
 	return Boolean(session && Date.now() - session.lastSeenAt <= maxIdleMs);

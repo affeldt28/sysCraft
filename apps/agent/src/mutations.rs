@@ -822,7 +822,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         fingerprint: hash,
         result: None,
     };
-    journal.operations.insert(op.id.clone(), receipt.clone());
+    journal.record_operation(receipt.clone());
     store.save(&journal).await?;
     drop(journal);
     tokio::spawn(async move {
@@ -951,6 +951,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
         } else {
             None
         };
+        journal.compact(500);
         if store.save(&journal).await.is_err() {
             if let Some(previous) =
                 cleared_security_recovery.and_then(|id| journal.operations.get_mut(&id))
@@ -1211,7 +1212,7 @@ async fn reconcile(
         receipt.manual_intervention = true;
     }
     let mut journal = store.journal.lock().await;
-    journal.operations.insert(op.id.clone(), receipt.clone());
+    journal.record_operation(receipt.clone());
     store.save(&journal).await?;
     Ok(receipt)
 }

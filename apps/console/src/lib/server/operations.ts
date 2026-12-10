@@ -250,6 +250,16 @@ export function ensureWorker() {
 		/* Nothing remains to release before a stream is acquired. */
 	});
 }
+export async function stopWorker(timeoutMs = 10_000) {
+	if (globals.__sysCraftWorker) {
+		clearInterval(globals.__sysCraftWorker);
+		delete globals.__sysCraftWorker;
+	}
+	const deadline = Date.now() + timeoutMs;
+	while (globals.__sysCraftWorkerBusy && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
 export async function tick() {
 	if (globals.__sysCraftWorkerBusy) return;
 	globals.__sysCraftWorkerBusy = true;

@@ -157,8 +157,12 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         "restart": spec.runtime.restart_policy, "edge_network": label_name(&spec.server_id, "base"),
         "known": known,
     });
+    let runner_path = std::env::var("SYSCRAFT_GITHUB_RUNNER")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "/workspace/ops/github/runner.py".into());
     let mut child = tokio::process::Command::new("python3")
-        .arg("/workspace/ops/github/runner.py")
+        .arg(&runner_path)
         .env("SYSCRAFT_CONTAINER", "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -172,14 +176,29 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         .await
         .map_err(|_| ApiError::Internal)?;
     drop(stdin);
-    let output = child
-        .wait_with_output()
-        .await
-        .map_err(|_| ApiError::Internal)?;
-    if output.stdout.len() > 131072 {
-        return Err(ApiError::Conflict);
-    }
-    let result: Value = serde_json::from_slice(&output.stdout).map_err(|_| ApiError::Conflict)?;
+    let mut stdout = child.stdout.take().ok_or(ApiError::Internal)?;
+    let (exit_status, output_bytes) = tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        use tokio::io::AsyncReadExt;
+        let mut buf = Vec::new();
+        let mut chunk = [0_u8; 8192];
+        loop {
+            let n = stdout.read(&mut chunk).await.map_err(|_| ApiError::Internal)?;
+            if n == 0 {
+                break;
+            }
+            if buf.len() + n > 131072 {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(ApiError::Conflict);
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let status = child.wait().await.map_err(|_| ApiError::Internal)?;
+        Ok((status, buf))
+    })
+    .await
+    .map_err(|_| ApiError::Timeout)??;
+    let result: Value = serde_json::from_slice(&output_bytes).map_err(|_| ApiError::Conflict)?;
     let mut owned_resources = Vec::new();
     for item in result["resources"].as_array().ok_or(ApiError::Conflict)? {
         let role = item["role"].as_str().ok_or(ApiError::Conflict)?;
@@ -196,7 +215,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     }
     {
         let mut journal = store.journal.lock().await;
-        if (spec.command == "delete" && output.status.success()) || result.get("roles").is_some() {
+        if (spec.command == "delete" && exit_status.success()) || result.get("roles").is_some() {
             journal
                 .resources
                 .retain(|_, r| r.project_id != op.resource_id);
@@ -212,7 +231,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     .filter_map(|s| s.as_str().map(String::from))
                     .collect();
             }
-            if output.status.success() {
+            if exit_status.success() {
                 site.runtime = spec.runtime.clone();
                 if ["deploy", "configure"].contains(&spec.command.as_str()) {
                     site.deployment =
@@ -226,7 +245,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }
         store.save(&journal).await?;
     }
-    if !output.status.success() {
+    if !exit_status.success() {
         return Err(ApiError::Conflict);
     }
     if ["deploy", "configure"].contains(&spec.command.as_str()) {

@@ -488,6 +488,21 @@ pub(crate) async fn exec(
     env: Vec<String>,
     stdin: Option<String>,
 ) -> Result<String, ApiError> {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        exec_inner(docker, id, argv, env, stdin),
+    )
+    .await
+    .map_err(|_| ApiError::Timeout)?
+}
+
+async fn exec_inner(
+    docker: &Docker,
+    id: &str,
+    argv: Vec<String>,
+    env: Vec<String>,
+    stdin: Option<String>,
+) -> Result<String, ApiError> {
     let created = docker
         .create_exec(
             id,
