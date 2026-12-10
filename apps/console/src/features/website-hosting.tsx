@@ -812,24 +812,51 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 		);
 	}
 	const wp = observation?.wordpress;
+	const gitConfig = site.runtime.git;
 	const list = (kind: 'plugins' | 'themes') =>
 		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
+	const tabNames = gitConfig
+		? ['overview', 'domains', 'deployments', 'settings', 'logs', 'activity']
+		: [
+				'overview',
+				'domains',
+				'wordpress',
+				'staging',
+				'security',
+				'settings',
+				'logs',
+				'activity',
+			];
 	return (
 		<>
 			<PageHeader
 				title={site.name}
-				description={`${site.primaryDomain} · WordPress · ${site.observedState}`}
+				description={`${site.primaryDomain} · ${
+					gitConfig
+						? site.runtime.type === 'git-static'
+							? 'Git static site'
+							: 'Git container app'
+						: 'WordPress'
+				} · ${site.observedState}`}
 				children={
 					<div className="flex gap-2">
-						<NavLink href={`/websites/${id}/clone`}>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={site.observedState === 'deleted'}
-							>
-								Clone
-							</Button>
-						</NavLink>
+						{gitConfig ? (
+							<NavLink href={`/websites/${id}/deployments`}>
+								<Button type="button" variant="outline">
+									Deployments
+								</Button>
+							</NavLink>
+						) : (
+							<NavLink href={`/websites/${id}/clone`}>
+								<Button
+									type="button"
+									variant="outline"
+									disabled={site.observedState === 'deleted'}
+								>
+									Clone
+								</Button>
+							</NavLink>
+						)}
 						{(['start', 'stop', 'restart'] as const).map((action) => (
 							<Button
 								key={action}
@@ -845,16 +872,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			/>
 			<Tabs
 				active={`/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`}
-				items={[
-					'overview',
-					'domains',
-					'wordpress',
-					'staging',
-					'security',
-					'settings',
-					'logs',
-					'activity',
-				].map((v) => ({
+				items={tabNames.map((v) => ({
 					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
 					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
 				}))}
@@ -911,10 +929,23 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						<p>
 							Status: {site.observedState} · Provisioning: {site.provisioningStatus}
 						</p>
-						<p>
-							PHP {site.runtime.php.version} · {site.runtime.memory_mib} MiB ·{' '}
-							{site.runtime.cpu_cores} CPU cores
-						</p>
+						{gitConfig ? (
+							<>
+								<p>
+									Strategy: {gitConfig.buildStrategy} · Port {gitConfig.port} ·{' '}
+									{site.runtime.memory_mib} MiB · {site.runtime.cpu_cores} CPU
+									cores
+								</p>
+								<p className="text-xs text-muted-foreground break-all">
+									{gitConfig.repositoryUrl} ({gitConfig.tag ?? gitConfig.branch})
+								</p>
+							</>
+						) : (
+							<p>
+								PHP {site.runtime.php.version} · {site.runtime.memory_mib} MiB ·{' '}
+								{site.runtime.cpu_cores} CPU cores
+							</p>
+						)}
 						<p>
 							Health:{' '}
 							{observation?.healthy == null

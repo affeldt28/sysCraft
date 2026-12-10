@@ -14,6 +14,7 @@ import {
 	Settings,
 	Shield,
 	SlidersHorizontal,
+	Terminal,
 } from '@/components/ui/icons';
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
 import { useSecurityNotifications } from '@/features/security-notifications';
@@ -43,24 +44,36 @@ import {
 	SidebarTrigger,
 } from './ui/sidebar';
 
-const navigation = [
-	{ label: 'Overview', href: '/', icon: LayoutDashboard },
-	{ label: 'Websites & Domains', href: '/websites', icon: Globe },
-	{ label: 'Databases', href: '/databases', icon: Database },
-	{ label: 'Backups', href: '/backups', icon: Archive },
-	{ label: 'Containers', href: '/containers', icon: Box },
-	{ label: 'Servers', href: '/servers', icon: Server },
-	{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
-	{ label: 'Security', href: '/security', icon: Shield },
-	{ label: 'Activity', href: '/activity', icon: Activity },
-	{ label: 'Notifications', href: '/notifications', icon: Bell },
-	{ label: 'Settings', href: '/settings', icon: Settings },
-];
 const navigationGroups = [
-	{ label: 'Hosting', items: navigation.slice(0, 4) },
-	{ label: 'Server management', items: navigation.slice(4, 8) },
-	{ label: 'Administration', items: navigation.slice(8) },
+	{
+		label: 'Hosting',
+		items: [
+			{ label: 'Overview', href: '/', icon: LayoutDashboard },
+			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
+			{ label: 'Deployments', href: '/deployments', icon: Terminal },
+			{ label: 'Databases', href: '/databases', icon: Database },
+			{ label: 'Backups', href: '/backups', icon: Archive },
+		],
+	},
+	{
+		label: 'Server management',
+		items: [
+			{ label: 'Containers', href: '/containers', icon: Box },
+			{ label: 'Servers', href: '/servers', icon: Server },
+			{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
+			{ label: 'Security', href: '/security', icon: Shield },
+		],
+	},
+	{
+		label: 'Administration',
+		items: [
+			{ label: 'Activity', href: '/activity', icon: Activity },
+			{ label: 'Notifications', href: '/notifications', icon: Bell },
+			{ label: 'Settings', href: '/settings', icon: Settings },
+		],
+	},
 ];
+const navigation = navigationGroups.flatMap((group) => group.items);
 
 export function AppShell({ children }: { children: ReactNode }) {
 	const { user } = useRuntime();
