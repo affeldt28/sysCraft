@@ -401,7 +401,7 @@ export function CreateHostedWebsite() {
 			/>
 		</Field>
 	);
-	if (deploymentType !== 'wordpress')
+	if (deploymentType === 'github-static' || deploymentType === 'github-compose')
 		return (
 			<CreateGithubWebsite
 				type={deploymentType}

@@ -1058,3 +1058,57 @@ export const fleetOperationTargets = pgTable(
 		),
 	],
 );
+
+export const gitCredentials = pgTable(
+	'git_credentials',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		authType: text('auth_type').notNull(),
+		username: text('username'),
+		fingerprint: text('fingerprint').notNull(),
+		envelope: text('envelope').notNull(),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		deletedAt: time('deleted_at'),
+	},
+	(t) => [check('git_credential_auth_type', sql`${t.authType} IN ('https_token','ssh_key')`)],
+);
+
+export const websiteDeployments = pgTable(
+	'website_deployments',
+	{
+		id: text('id').primaryKey(),
+		websiteId: text('website_id')
+			.notNull()
+			.references(() => websites.id, { onDelete: 'cascade' }),
+		operationId: text('operation_id').references(() => operations.id, { onDelete: 'set null' }),
+		repositoryUrl: text('repository_url').notNull(),
+		branch: text('branch').notNull(),
+		tag: text('tag'),
+		commitSha: text('commit_sha'),
+		imageTag: text('image_tag'),
+		imageDigest: text('image_digest'),
+		buildStrategy: text('build_strategy').notNull(),
+		buildStatus: text('build_status').notNull().default('Pending'),
+		deploymentStatus: text('deployment_status').notNull().default('Pending'),
+		actor: text('actor')
+			.notNull()
+			.references(() => user.id),
+		logExcerpt: text('log_excerpt'),
+		configSnapshot: jsonb('config_snapshot').$type<Record<string, unknown>>().notNull(),
+		rollbackOfDeploymentId: text('rollback_of_deployment_id'),
+		isActive: boolean('is_active').notNull().default(false),
+		startedAt: time('started_at'),
+		completedAt: time('completed_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [
+		index('website_deployments_website_created').on(t.websiteId, t.createdAt),
+		index('website_deployments_active').on(t.websiteId, t.isActive),
+		check('website_deployment_strategy', sql`${t.buildStrategy} IN ('static','dockerfile')`),
+	],
+);

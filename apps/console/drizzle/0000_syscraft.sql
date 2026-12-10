@@ -310,6 +310,20 @@ CREATE TABLE "fleet_operations" (
 	CONSTRAINT "fleet_operation_strategy" CHECK ("fleet_operations"."rollout_strategy" IN ('staggered','canary','parallel'))
 );
 --> statement-breakpoint
+CREATE TABLE "git_credentials" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"auth_type" text NOT NULL,
+	"username" text,
+	"fingerprint" text NOT NULL,
+	"envelope" text NOT NULL,
+	"created_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"deleted_at" timestamp with time zone,
+	CONSTRAINT "git_credential_auth_type" CHECK ("git_credentials"."auth_type" IN ('https_token','ssh_key'))
+);
+--> statement-breakpoint
 CREATE TABLE "hosting_infrastructure" (
 	"server_id" text PRIMARY KEY NOT NULL,
 	"encrypted_secrets" text NOT NULL,
@@ -553,6 +567,30 @@ CREATE TABLE "website_components" (
 	"retained" boolean DEFAULT false NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "website_deployments" (
+	"id" text PRIMARY KEY NOT NULL,
+	"website_id" text NOT NULL,
+	"operation_id" text,
+	"repository_url" text NOT NULL,
+	"branch" text NOT NULL,
+	"tag" text,
+	"commit_sha" text,
+	"image_tag" text,
+	"image_digest" text,
+	"build_strategy" text NOT NULL,
+	"build_status" text DEFAULT 'Pending' NOT NULL,
+	"deployment_status" text DEFAULT 'Pending' NOT NULL,
+	"actor" text NOT NULL,
+	"log_excerpt" text,
+	"config_snapshot" jsonb NOT NULL,
+	"rollback_of_deployment_id" text,
+	"is_active" boolean DEFAULT false NOT NULL,
+	"started_at" timestamp with time zone,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "website_deployment_strategy" CHECK ("website_deployments"."build_strategy" IN ('static','dockerfile'))
+);
+--> statement-breakpoint
 CREATE TABLE "website_domains" (
 	"hostname" text PRIMARY KEY NOT NULL,
 	"website_id" text NOT NULL,
@@ -643,6 +681,10 @@ CREATE UNIQUE INDEX "servers_agent_identity_unique" ON "servers" USING btree ("a
 CREATE UNIQUE INDEX "snapshots_server_time" ON "server_snapshots" USING btree ("server_id","timestamp");
 --> statement-breakpoint
 CREATE INDEX "snapshots_timestamp" ON "server_snapshots" USING btree ("timestamp");
+--> statement-breakpoint
+CREATE INDEX "website_deployments_website_created" ON "website_deployments" USING btree ("website_id","created_at");
+--> statement-breakpoint
+CREATE INDEX "website_deployments_active" ON "website_deployments" USING btree ("website_id","is_active");
 --> statement-breakpoint
 CREATE UNIQUE INDEX "websites_id_server_unique" ON "websites" USING btree ("id","server_id");
 --> statement-breakpoint
@@ -754,6 +796,8 @@ ALTER TABLE "fleet_operation_targets" ADD CONSTRAINT "fleet_operation_targets_op
 --> statement-breakpoint
 ALTER TABLE "fleet_operations" ADD CONSTRAINT "fleet_operations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
+ALTER TABLE "git_credentials" ADD CONSTRAINT "git_credentials_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
 ALTER TABLE "hosting_infrastructure" ADD CONSTRAINT "hosting_infrastructure_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_databases_owner_id_instance_id_engine_database_users_id_instance_id_engine_fk" FOREIGN KEY ("owner_id","instance_id","engine") REFERENCES "public"."database_users"("id","instance_id","engine") ON DELETE no action ON UPDATE no action;
@@ -795,6 +839,12 @@ ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("
 ALTER TABLE "server_snapshots" ADD CONSTRAINT "server_snapshots_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "website_components" ADD CONSTRAINT "website_components_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_deployments" ADD CONSTRAINT "website_deployments_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_deployments" ADD CONSTRAINT "website_deployments_operation_id_infrastructure_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."infrastructure_operations"("id") ON DELETE set null ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_deployments" ADD CONSTRAINT "website_deployments_actor_user_id_fk" FOREIGN KEY ("actor") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "website_domains" ADD CONSTRAINT "website_domains_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint

@@ -1,5 +1,5 @@
 {
-	"id": "66acfc26-dc85-444f-a580-7fb3bddb8172",
+	"id": "61e66c53-64e5-41ee-8fd6-5aae470a1aa5",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -2897,6 +2897,100 @@
 			},
 			"isRLSEnabled": false
 		},
+		"public.git_credentials": {
+			"name": "git_credentials",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"auth_type": {
+					"name": "auth_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"username": {
+					"name": "username",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"fingerprint": {
+					"name": "fingerprint",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"envelope": {
+					"name": "envelope",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_by": {
+					"name": "created_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"deleted_at": {
+					"name": "deleted_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"git_credentials_created_by_user_id_fk": {
+					"name": "git_credentials_created_by_user_id_fk",
+					"tableFrom": "git_credentials",
+					"tableTo": "user",
+					"columnsFrom": [
+						"created_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"git_credential_auth_type": {
+					"name": "git_credential_auth_type",
+					"value": "\"git_credentials\".\"auth_type\" IN ('https_token','ssh_key')"
+				}
+			},
+			"isRLSEnabled": false
+		},
 		"public.hosting_infrastructure": {
 			"name": "hosting_infrastructure",
 			"schema": "",
@@ -4829,6 +4923,231 @@
 			"uniqueConstraints": {},
 			"policies": {},
 			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.website_deployments": {
+			"name": "website_deployments",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"website_id": {
+					"name": "website_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"operation_id": {
+					"name": "operation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"repository_url": {
+					"name": "repository_url",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"branch": {
+					"name": "branch",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"tag": {
+					"name": "tag",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"commit_sha": {
+					"name": "commit_sha",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"image_tag": {
+					"name": "image_tag",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"image_digest": {
+					"name": "image_digest",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"build_strategy": {
+					"name": "build_strategy",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"build_status": {
+					"name": "build_status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Pending'"
+				},
+				"deployment_status": {
+					"name": "deployment_status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Pending'"
+				},
+				"actor": {
+					"name": "actor",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"log_excerpt": {
+					"name": "log_excerpt",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"config_snapshot": {
+					"name": "config_snapshot",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"rollback_of_deployment_id": {
+					"name": "rollback_of_deployment_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_active": {
+					"name": "is_active",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"completed_at": {
+					"name": "completed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"website_deployments_website_created": {
+					"name": "website_deployments_website_created",
+					"columns": [
+						{
+							"expression": "website_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"website_deployments_active": {
+					"name": "website_deployments_active",
+					"columns": [
+						{
+							"expression": "website_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "is_active",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"website_deployments_website_id_websites_id_fk": {
+					"name": "website_deployments_website_id_websites_id_fk",
+					"tableFrom": "website_deployments",
+					"tableTo": "websites",
+					"columnsFrom": [
+						"website_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"website_deployments_operation_id_infrastructure_operations_id_fk": {
+					"name": "website_deployments_operation_id_infrastructure_operations_id_fk",
+					"tableFrom": "website_deployments",
+					"tableTo": "infrastructure_operations",
+					"columnsFrom": [
+						"operation_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				},
+				"website_deployments_actor_user_id_fk": {
+					"name": "website_deployments_actor_user_id_fk",
+					"tableFrom": "website_deployments",
+					"tableTo": "user",
+					"columnsFrom": [
+						"actor"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"website_deployment_strategy": {
+					"name": "website_deployment_strategy",
+					"value": "\"website_deployments\".\"build_strategy\" IN ('static','dockerfile')"
+				}
+			},
 			"isRLSEnabled": false
 		},
 		"public.website_domains": {
