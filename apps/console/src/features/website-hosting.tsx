@@ -821,6 +821,15 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				description={`${site.primaryDomain} · WordPress · ${site.observedState}`}
 				children={
 					<div className="flex gap-2">
+						<NavLink href={`/websites/${id}/clone`}>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={site.observedState === 'deleted'}
+							>
+								Clone
+							</Button>
+						</NavLink>
 						{(['start', 'stop', 'restart'] as const).map((action) => (
 							<Button
 								key={action}
