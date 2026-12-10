@@ -13,22 +13,22 @@ pub async fn authenticate(store: &Store, server: &str, key: &str) -> Result<(), 
     let docker = crate::docker::connect()?;
     let engine = own(store, &component(server, "security"), "container").await?;
     verify(&docker, &engine, store).await?;
+    super::enforcement::private_upload(
+        &docker,
+        &engine.docker_id,
+        "/run",
+        "syscraft-lapi-check.key",
+        key.as_bytes(),
+    )
+    .await?;
     exec(
         &docker,
         &engine.docker_id,
         vec![
             "/bin/busybox".into(),
-            "wget".into(),
-            "-q".into(),
-            "-Y".into(),
-            "off".into(),
-            "-T".into(),
-            "5".into(),
-            "-O".into(),
-            "/dev/null".into(),
-            "--header".into(),
-            format!("X-Api-Key: {key}"),
-            "http://127.0.0.1:8080/v1/decisions".into(),
+            "sh".into(),
+            "-c".into(),
+            "key=$(/bin/busybox cat /run/syscraft-lapi-check.key) && /bin/busybox rm -f /run/syscraft-lapi-check.key && exec /bin/busybox wget -q -Y off -T 5 -O /dev/null --header \"X-Api-Key: $key\" http://127.0.0.1:8080/v1/decisions".into(),
         ],
         vec![],
         None,

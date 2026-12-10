@@ -15,6 +15,7 @@ use std::{
     fs::{File, OpenOptions},
     path::{Component, Path, PathBuf},
 };
+use subtle::ConstantTimeEq;
 
 pub fn identifier(value: &str) -> Result<()> {
     uuid::Uuid::parse_str(value).map_err(|_| BackupError::Validation)?;
@@ -151,7 +152,7 @@ impl Session {
             .map_err(|_| BackupError::Integrity)?;
             if saved.server != identity
                 || saved.destination != repository.destination
-                || saved.password_digest != digest
+                || !bool::from(saved.password_digest.as_bytes().ct_eq(digest.as_bytes()))
             {
                 return Err(BackupError::Ownership);
             }

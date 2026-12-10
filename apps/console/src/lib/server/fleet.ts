@@ -1,5 +1,10 @@
 import '@tanstack/react-start/server-only';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+	createHmac,
+	createPublicKey,
+	timingSafeEqual,
+	verify as verifySignature,
+} from 'node:crypto';
 import {
 	type AgentCapabilities,
 	agentEnrollRequestSchema,
@@ -1244,22 +1249,51 @@ export async function releasePlacementReservation(id: string, actor: string) {
 
 // ── Verified Agent Release Verification (Section 33) ────────────────────────
 
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+
 export function verifySignedAgentRelease(
 	rawRelease: unknown,
 	env = process.env,
 ): VerifiedAgentRelease {
 	const release = verifiedAgentReleaseSchema.parse(rawRelease);
+	const payload = `syscraft-agent-release-v1\n${release.releaseTag}\n${release.version}\n${release.protocolVersion}\n${release.architecture}\n${release.sha256}`;
+
+	const publicKeyRaw = env.SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY?.trim();
+	if (publicKeyRaw) {
+		if (release.signature.length !== 128) {
+			throw new ControlError('forbidden');
+		}
+		const keyObj = publicKeyRaw.startsWith('-----BEGIN ')
+			? createPublicKey(publicKeyRaw)
+			: /^[a-fA-F0-9]{64}$/.test(publicKeyRaw)
+				? createPublicKey({
+						key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(publicKeyRaw, 'hex')]),
+						format: 'der',
+						type: 'spki',
+					})
+				: (() => {
+						throw new ControlError('unsupported_operation');
+					})();
+		const ok = verifySignature(
+			null,
+			Buffer.from(payload, 'utf8'),
+			keyObj,
+			Buffer.from(release.signature, 'hex'),
+		);
+		if (!ok) throw new ControlError('forbidden');
+		return release;
+	}
+
 	const signingKey = env.SYSCRAFT_AGENT_RELEASE_SIGNING_KEY;
 	if (!signingKey || signingKey.length < 32) {
 		throw new ControlError('unsupported_operation');
 	}
-	const expected = createHmac('sha256', signingKey)
-		.update(
-			`syscraft-agent-release-v1\n${release.releaseTag}\n${release.version}\n${release.protocolVersion}\n${release.architecture}\n${release.sha256}`,
-		)
-		.digest('hex');
+	if (release.signature.length !== 64) {
+		throw new ControlError('forbidden');
+	}
+	const expected = createHmac('sha256', signingKey).update(payload).digest('hex');
 	const left = Buffer.from(expected, 'hex');
-	const right = Buffer.from(release.signature.slice(0, 64), 'hex');
+	const right = Buffer.from(release.signature, 'hex');
 	if (left.length !== right.length || !timingSafeEqual(left, right)) {
 		throw new ControlError('forbidden');
 	}

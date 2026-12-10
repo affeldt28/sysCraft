@@ -5,6 +5,11 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 		handlers: {
 			GET: async ({ request }) => {
 				const requestId = crypto.randomUUID();
+				const { agentRateLimit, rateLimitedResponse } = await import(
+					'@/lib/server/rate-limit'
+				);
+				const limit = agentRateLimit('tunnel', request.headers);
+				if (!limit.allowed) return rateLimitedResponse(requestId, limit.retryAfterSeconds);
 				const { authenticateOutboundAgent } = await import(
 					'@/lib/server/agent-credentials'
 				);
@@ -48,6 +53,11 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 			},
 			POST: async ({ request }) => {
 				const requestId = crypto.randomUUID();
+				const { agentRateLimit, rateLimitedResponse } = await import(
+					'@/lib/server/rate-limit'
+				);
+				const limit = agentRateLimit('tunnel', request.headers);
+				if (!limit.allowed) return rateLimitedResponse(requestId, limit.retryAfterSeconds);
 				const { authenticateOutboundAgent } = await import(
 					'@/lib/server/agent-credentials'
 				);

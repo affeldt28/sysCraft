@@ -389,7 +389,16 @@ pub(crate) async fn execute_internal(
             }
             let mut volume = json!({"Name":name,"Driver":"local","Labels":tags(op)});
             if let Some(root) = std::env::var_os("SYSCRAFT_VOLUME_ROOT") {
-                let path = std::path::PathBuf::from(root).join(name);
+                let root_path = std::path::PathBuf::from(root);
+                if root_path.exists()
+                    && std::fs::symlink_metadata(&root_path)
+                        .map_err(|_| ApiError::Conflict)?
+                        .file_type()
+                        .is_symlink()
+                {
+                    return Err(ApiError::Forbidden);
+                }
+                let path = root_path.join(name);
                 tokio::fs::create_dir_all(&path)
                     .await
                     .map_err(|_| ApiError::Conflict)?;

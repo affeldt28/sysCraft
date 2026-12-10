@@ -39,7 +39,9 @@ export function authOptions(env: Record<string, string | undefined>) {
 		},
 		advanced: {
 			cookiePrefix: 'syscraft',
-			ipAddress: { ipAddressHeaders: [] },
+			ipAddress: {
+				ipAddressHeaders: env.SYSCRAFT_TRUST_PROXY === '1' ? ['x-forwarded-for'] : [],
+			},
 			disableOriginCheck: false,
 			disableCSRFCheck: false,
 			useSecureCookies: env.NODE_ENV === 'production',

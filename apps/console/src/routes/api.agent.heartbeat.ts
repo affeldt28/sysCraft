@@ -5,6 +5,11 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 		handlers: {
 			POST: async ({ request }) => {
 				const requestId = crypto.randomUUID();
+				const { agentRateLimit, rateLimitedResponse } = await import(
+					'@/lib/server/rate-limit'
+				);
+				const limit = agentRateLimit('heartbeat', request.headers);
+				if (!limit.allowed) return rateLimitedResponse(requestId, limit.retryAfterSeconds);
 				const { authenticateOutboundAgent } = await import(
 					'@/lib/server/agent-credentials'
 				);

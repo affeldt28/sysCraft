@@ -109,17 +109,48 @@ impl PersistedCredentials {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
+        use std::io::Write;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+        let parent = path
+            .parent()
+            .ok_or_else(|| "credentials path requires a parent directory".to_string())?;
+        if parent.exists() {
+            if std::fs::symlink_metadata(parent)
+                .map_err(|e| format!("failed inspecting credentials directory: {e}"))?
+                .file_type()
+                .is_symlink()
+            {
+                return Err("refusing symlinked credentials directory".into());
+            }
+        } else {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
                 .map_err(|e| format!("failed creating credentials directory: {e}"))?;
+            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("failed securing credentials directory: {e}"))?;
         }
         let tmp = path.with_extension("json.tmp");
+        let _ = std::fs::remove_file(&tmp);
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|_| "failed serializing credentials".to_string())?;
-        std::fs::write(&tmp, bytes).map_err(|e| format!("failed writing credentials: {e}"))?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("failed securing credentials file: {e}"))?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&tmp)
+            .map_err(|e| format!("failed creating credentials temp file: {e}"))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("failed writing credentials: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("failed syncing credentials: {e}"))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("failed committing credentials: {e}"))?;
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
         Ok(())
     }
 }
