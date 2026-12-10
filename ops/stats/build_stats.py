@@ -793,21 +793,6 @@ def render_console_json(stats: RepoStats) -> str:
         for m in stats.models
     ]
 
-    if stats.unattributed_commits:
-        models.append(
-            {
-                "id": "direct",
-                "name": "Unspecified / Human",
-                "agent": "Direct commit",
-                "commits": stats.unattributed_commits,
-                "linesAdded": stats.unattributed_added,
-                "linesRemoved": stats.unattributed_removed,
-                "sessions": None,
-                "turns": None,
-                "tokens": None,
-            }
-        )
-
     payload = {
         "repositoryUrl": stats.repository_url,
         "totalCommits": stats.total_commits,
@@ -866,12 +851,6 @@ def render_readme_snippet(stats: RepoStats) -> str:
         lines.append(
             f"| **{m.name}** (`{m.model_id}`) | {m.agent} | {m.commits:,} | "
             f"+{m.lines_added:,} | -{m.lines_removed:,} | {format_tokens(m.tokens)} |"
-        )
-
-    if stats.unattributed_commits:
-        lines.append(
-            f"| Unspecified / Human | Direct commit | {stats.unattributed_commits:,} | "
-            f"+{stats.unattributed_added:,} | -{stats.unattributed_removed:,} | — |"
         )
 
     lines.extend(
@@ -956,12 +935,6 @@ def render_report(stats: RepoStats) -> str:
         lines.append(
             f"| **{m.name}** (`{m.model_id}`) | {m.agent} | {m.commits:,} | "
             f"+{m.lines_added:,} | -{m.lines_removed:,} | {sessions_str} | {turns_str} | {tokens_str} |"
-        )
-
-    if stats.unattributed_commits:
-        lines.append(
-            f"| Unspecified / Human | Direct commit | {stats.unattributed_commits:,} | "
-            f"+{stats.unattributed_added:,} | -{stats.unattributed_removed:,} | — | — | — |"
         )
 
     lines.extend(

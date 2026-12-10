@@ -43,6 +43,7 @@ describe('AboutPage', () => {
 		expect(screen.getByText('Gemini 4 Neon')).toBeTruthy();
 		expect(screen.queryByText('Codex Auto Review')).toBeNull();
 		expect(screen.queryByText('Qwen 3.8 27B')).toBeNull();
+		expect(screen.queryByText('Unspecified / Human')).toBeNull();
 		expect(screen.getAllByText(/^\+[0-9,]+$/).length).toBeGreaterThan(0);
 		expect(screen.getAllByText(/^-[0-9,]+$/).length).toBeGreaterThan(0);
 		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();

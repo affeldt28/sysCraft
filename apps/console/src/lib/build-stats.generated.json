@@ -1,20 +1,20 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 124,
-	"totalLinesAdded": 124908,
-	"totalLinesRemoved": 45128,
-	"totalTokens": 1054780457,
+	"totalCommits": 125,
+	"totalLinesAdded": 124926,
+	"totalLinesRemoved": 45175,
+	"totalTokens": 1055907298,
 	"totalSessions": 14,
-	"totalTurns": 202,
+	"totalTurns": 203,
 	"sourceCode": {
 		"files": 345,
-		"totalLines": 67246,
-		"nonBlankLines": 65977
+		"totalLines": 67219,
+		"nonBlankLines": 65953
 	},
 	"productionCode": {
 		"files": 275,
-		"totalLines": 54927,
-		"nonBlankLines": 53884
+		"totalLines": 54900,
+		"nonBlankLines": 53860
 	},
 	"testCode": {
 		"files": 70,
@@ -23,8 +23,8 @@
 	},
 	"allTrackedText": {
 		"files": 472,
-		"totalLines": 79780,
-		"nonBlankLines": 77662
+		"totalLines": 79751,
+		"nonBlankLines": 77636
 	},
 	"languages": [
 		{
@@ -44,8 +44,8 @@
 		{
 			"category": "Python",
 			"files": 8,
-			"totalLines": 2035,
-			"nonBlankLines": 1811,
+			"totalLines": 2008,
+			"nonBlankLines": 1787,
 			"isSource": true
 		},
 		{
@@ -79,8 +79,8 @@
 		{
 			"category": "Markdown Docs",
 			"files": 28,
-			"totalLines": 3157,
-			"nonBlankLines": 2523,
+			"totalLines": 3155,
+			"nonBlankLines": 2521,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 124,
-			"linesAdded": 124908,
-			"linesRemoved": 45128,
+			"commits": 125,
+			"linesAdded": 124926,
+			"linesRemoved": 45175,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -127,23 +127,12 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 15,
-			"linesAdded": 9953,
-			"linesRemoved": 379,
+			"commits": 16,
+			"linesAdded": 9971,
+			"linesRemoved": 426,
 			"sessions": 4,
-			"turns": 23,
-			"tokens": 98133055
-		},
-		{
-			"id": "direct",
-			"name": "Unspecified / Human",
-			"agent": "Direct commit",
-			"commits": 3,
-			"linesAdded": 2090,
-			"linesRemoved": 40,
-			"sessions": null,
-			"turns": null,
-			"tokens": null
+			"turns": 24,
+			"tokens": 99259896
 		}
 	]
 }

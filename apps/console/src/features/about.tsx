@@ -26,7 +26,6 @@ export const settingsTabs = [
 
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
-	const aiModelCount = stats.models.filter((model) => model.id !== 'direct').length;
 	return (
 		<>
 			<PageHeader
@@ -77,7 +76,7 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 				<Metric
 					label="Recorded AI tokens"
 					value={formatTokens(stats.totalTokens)}
-					detail={`${formatCount(aiModelCount)} models · ${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
+					detail={`${formatCount(stats.models.length)} models · ${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
 				/>
 			</div>
 			<Card
