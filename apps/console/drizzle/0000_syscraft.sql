@@ -572,6 +572,10 @@ CREATE TABLE "websites" (
 	"description" text DEFAULT '' NOT NULL,
 	"primary_domain" text NOT NULL,
 	"server_id" text NOT NULL,
+	"source_website_id" text,
+	"environment_kind" text DEFAULT 'production' NOT NULL,
+	"last_synced_at" timestamp with time zone,
+	"staging_config" jsonb,
 	"runtime" jsonb NOT NULL,
 	"desired_state" text DEFAULT 'running' NOT NULL,
 	"observed_state" text DEFAULT 'provisioning' NOT NULL,
@@ -641,6 +645,8 @@ CREATE UNIQUE INDEX "snapshots_server_time" ON "server_snapshots" USING btree ("
 CREATE INDEX "snapshots_timestamp" ON "server_snapshots" USING btree ("timestamp");
 --> statement-breakpoint
 CREATE UNIQUE INDEX "websites_id_server_unique" ON "websites" USING btree ("id","server_id");
+--> statement-breakpoint
+CREATE INDEX "websites_source_website" ON "websites" USING btree ("source_website_id");
 --> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
@@ -795,5 +801,7 @@ ALTER TABLE "website_domains" ADD CONSTRAINT "website_domains_website_id_website
 ALTER TABLE "websites" ADD CONSTRAINT "websites_id_docker_resources_id_fk" FOREIGN KEY ("id") REFERENCES "public"."docker_resources"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "websites" ADD CONSTRAINT "websites_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "websites" ADD CONSTRAINT "websites_source_website_id_websites_id_fk" FOREIGN KEY ("source_website_id") REFERENCES "public"."websites"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "websites" ADD CONSTRAINT "websites_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;

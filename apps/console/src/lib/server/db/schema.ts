@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+	type AnyPgColumn,
 	boolean,
 	check,
 	doublePrecision,
@@ -224,6 +225,12 @@ export const websites = pgTable(
 		serverId: text('server_id')
 			.notNull()
 			.references(() => servers.id),
+		sourceWebsiteId: text('source_website_id').references((): AnyPgColumn => websites.id, {
+			onDelete: 'set null',
+		}),
+		environmentKind: text('environment_kind').notNull().default('production'),
+		lastSyncedAt: time('last_synced_at'),
+		stagingConfig: jsonb('staging_config').$type<Record<string, unknown>>(),
 		runtime: jsonb('runtime')
 			.$type<import('@syscraft/api-contract').WebsiteRuntime>()
 			.notNull(),
@@ -242,7 +249,10 @@ export const websites = pgTable(
 		creationFingerprint: text('creation_fingerprint').notNull(),
 		deletedAt: time('deleted_at'),
 	},
-	(table) => [uniqueIndex('websites_id_server_unique').on(table.id, table.serverId)],
+	(table) => [
+		uniqueIndex('websites_id_server_unique').on(table.id, table.serverId),
+		index('websites_source_website').on(table.sourceWebsiteId),
+	],
 );
 export const websiteDomains = pgTable('website_domains', {
 	hostname: text('hostname').primaryKey(),

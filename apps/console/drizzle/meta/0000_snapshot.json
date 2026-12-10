@@ -1,5 +1,5 @@
 {
-	"id": "2a420c25-5329-4a16-910d-8609e9981cab",
+	"id": "66acfc26-dc85-444f-a580-7fb3bddb8172",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -4956,6 +4956,31 @@
 					"primaryKey": false,
 					"notNull": true
 				},
+				"source_website_id": {
+					"name": "source_website_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"environment_kind": {
+					"name": "environment_kind",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'production'"
+				},
+				"last_synced_at": {
+					"name": "last_synced_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"staging_config": {
+					"name": "staging_config",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"runtime": {
 					"name": "runtime",
 					"type": "jsonb",
@@ -5062,6 +5087,21 @@
 					"concurrently": false,
 					"method": "btree",
 					"with": {}
+				},
+				"websites_source_website": {
+					"name": "websites_source_website",
+					"columns": [
+						{
+							"expression": "source_website_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
 				}
 			},
 			"foreignKeys": {
@@ -5089,6 +5129,19 @@
 						"id"
 					],
 					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"websites_source_website_id_websites_id_fk": {
+					"name": "websites_source_website_id_websites_id_fk",
+					"tableFrom": "websites",
+					"tableTo": "websites",
+					"columnsFrom": [
+						"source_website_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
 					"onUpdate": "no action"
 				},
 				"websites_created_by_user_id_fk": {

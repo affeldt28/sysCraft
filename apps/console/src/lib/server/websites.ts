@@ -2,11 +2,14 @@ import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
 import {
 	proxyObservationSchema,
+	publicStagingConfigSchema,
 	type WebsiteCommand,
 	type WebsiteCreate,
+	type WebsiteEnvironmentKind,
 	type WebsiteRuntime,
 	websiteCommandSchema,
 	websiteCreateSchema,
+	websiteEnvironmentKindSchema,
 	websiteObservationSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -60,6 +63,8 @@ export const wordpressRuntime = {
 	],
 };
 export function publicWebsite(row: typeof websites.$inferSelect) {
+	const envParsed = websiteEnvironmentKindSchema.safeParse(row.environmentKind);
+	const stagingParsed = publicStagingConfigSchema.safeParse(row.stagingConfig);
 	return {
 		id: row.id,
 		name: row.name,
@@ -68,6 +73,12 @@ export function publicWebsite(row: typeof websites.$inferSelect) {
 		description: row.description,
 		primaryDomain: row.primaryDomain,
 		serverId: row.serverId,
+		sourceWebsiteId: row.sourceWebsiteId ?? null,
+		environmentKind: (envParsed.success
+			? envParsed.data
+			: 'production') as WebsiteEnvironmentKind,
+		lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
+		stagingConfig: stagingParsed.success ? stagingParsed.data : null,
 		runtime: row.runtime,
 		desiredState: row.desiredState,
 		observedState: row.observedState,

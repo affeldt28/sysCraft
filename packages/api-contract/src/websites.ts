@@ -314,3 +314,142 @@ export const websiteObservationSchema = z.object({
 		.nullable()
 		.optional(),
 });
+
+export const websiteEnvironmentKindSchema = z.enum(['production', 'staging', 'development']);
+export type WebsiteEnvironmentKind = z.infer<typeof websiteEnvironmentKindSchema>;
+
+export const stagingSyncModeSchema = z.enum(['files_only', 'database_only', 'files_and_database']);
+export type StagingSyncMode = z.infer<typeof stagingSyncModeSchema>;
+
+export const cidrAllowEntrySchema = z
+	.string()
+	.trim()
+	.min(3)
+	.max(64)
+	.regex(/^[0-9a-fA-F:.]+(?:\/(?:[0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$/);
+
+export const stagingAccessProtectionSchema = z
+	.object({
+		mode: z.enum(['none', 'basic_auth', 'ip_allowlist', 'basic_auth_and_ip']).default('none'),
+		basicAuthUsername: z
+			.string()
+			.trim()
+			.regex(/^[a-zA-Z0-9._-]{3,48}$/)
+			.optional(),
+		basicAuthPassword: z
+			.string()
+			.min(12)
+			.max(128)
+			.refine(
+				(value) =>
+					!value.includes(':') &&
+					!value.includes('\0') &&
+					!value.includes('\n') &&
+					!value.includes('\r'),
+				'Basic auth password cannot contain colons or control characters.',
+			)
+			.optional(),
+		allowedCidrs: z.array(cidrAllowEntrySchema).max(32).default([]),
+		blockIndexing: z.boolean().default(true),
+	})
+	.strict()
+	.superRefine((value, ctx) => {
+		const needsAuth = value.mode === 'basic_auth' || value.mode === 'basic_auth_and_ip';
+		const needsIp = value.mode === 'ip_allowlist' || value.mode === 'basic_auth_and_ip';
+		if (needsAuth && (!value.basicAuthUsername || !value.basicAuthPassword)) {
+			ctx.addIssue({
+				code: 'custom',
+				message: 'Basic auth username and password (12+ chars) are required.',
+			});
+		}
+		if (needsIp && value.allowedCidrs.length === 0) {
+			ctx.addIssue({
+				code: 'custom',
+				message: 'At least one allowed IP/CIDR range is required.',
+			});
+		}
+	});
+export type StagingAccessProtection = z.infer<typeof stagingAccessProtectionSchema>;
+
+export const stagingAccessProtectionPublicSchema = z.object({
+	mode: z.enum(['none', 'basic_auth', 'ip_allowlist', 'basic_auth_and_ip']),
+	basicAuthUsername: z.string().nullable(),
+	allowedCidrs: z.array(z.string()),
+	blockIndexing: z.boolean(),
+});
+export type StagingAccessProtectionPublic = z.infer<typeof stagingAccessProtectionPublicSchema>;
+
+export const stagingSafetyConfigSchema = z
+	.object({
+		wpEnvironmentType: websiteEnvironmentKindSchema.default('staging'),
+		disableOutboundMail: z.boolean().default(true),
+		disableWpCron: z.boolean().default(true),
+		blockIndexing: z.boolean().default(true),
+		blockExternalHttp: z.boolean().default(false),
+	})
+	.strict();
+export type StagingSafetyConfig = z.infer<typeof stagingSafetyConfigSchema>;
+
+export const publicStagingConfigSchema = z.object({
+	accessProtection: stagingAccessProtectionPublicSchema,
+	safetyConfig: stagingSafetyConfigSchema,
+});
+export type PublicStagingConfig = z.infer<typeof publicStagingConfigSchema>;
+
+export const stagingCreateSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		sourceWebsiteId: z.uuid(),
+		name: z.string().trim().min(1).max(100),
+		title: z.string().trim().min(1).max(160).optional(),
+		serverId: z.uuid().optional(),
+		hostname: websiteHostnameSchema,
+		accessProtection: stagingAccessProtectionSchema.default({
+			mode: 'none',
+			allowedCidrs: [],
+			blockIndexing: true,
+		}),
+		safetyConfig: stagingSafetyConfigSchema.default({
+			wpEnvironmentType: 'staging',
+			disableOutboundMail: true,
+			disableWpCron: true,
+			blockIndexing: true,
+			blockExternalHttp: false,
+		}),
+	})
+	.strict();
+export type StagingCreate = z.infer<typeof stagingCreateSchema>;
+
+export const stagingSyncSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		stagingWebsiteId: z.uuid(),
+		mode: stagingSyncModeSchema.default('files_and_database'),
+	})
+	.strict();
+export type StagingSync = z.infer<typeof stagingSyncSchema>;
+
+export const stagingPromoteSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		stagingWebsiteId: z.uuid(),
+		mode: stagingSyncModeSchema.default('files_and_database'),
+		confirmProductionDomain: websiteHostnameSchema,
+		acknowledgeOverwrite: z.literal(true),
+	})
+	.strict();
+export type StagingPromote = z.infer<typeof stagingPromoteSchema>;
+
+export const websiteCloneSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		sourceWebsiteId: z.uuid(),
+		targetServerId: z.uuid(),
+		name: z.string().trim().min(1).max(100),
+		title: z.string().trim().min(1).max(160).optional(),
+		hostname: websiteHostnameSchema,
+		repositoryId: z.uuid().optional(),
+		environmentKind: websiteEnvironmentKindSchema.default('production'),
+	})
+	.strict();
+export type WebsiteClone = z.infer<typeof websiteCloneSchema>;
