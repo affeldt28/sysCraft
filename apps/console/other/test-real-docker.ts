@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	readlink,
+	realpath,
+	rm,
+	stat,
+	writeFile,
+} from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -191,7 +201,7 @@ while true; do sleep 1 & wait; done`,
 			secret_key: null,
 		};
 		const policy = crypto.randomUUID();
-		function backupOperation(request: Record<string, unknown>) {
+		function backupOperation(request: Record<string, unknown>, downloadKiB = 0) {
 			return {
 				...operation(
 					{
@@ -203,7 +213,7 @@ while true; do sleep 1 & wait; done`,
 								timeout_seconds: 120,
 								temporary_bytes: 10485760,
 								upload_kib: 0,
-								download_kib: 0,
+								download_kib: downloadKiB,
 							},
 						},
 					},
@@ -356,6 +366,74 @@ while true; do sleep 1 & wait; done`,
 		});
 		process.stdout.write(
 			'Recovered retention after killing the agent at the Restic commit boundary.\n',
+		);
+		// Keep the real Restic child running long enough to terminate the agent
+		// while it is downloading an actual snapshot.
+		const resticPolicy = crypto.randomUUID();
+		await fixture([
+			'exec',
+			writer,
+			'dd',
+			'if=/dev/urandom',
+			'of=/data/transfer-proof',
+			'bs=1048576',
+			'count=2',
+		]);
+		const large = await backup({
+			command: 'backup',
+			source: { type: 'volume', volume_id: volume.resource_id },
+			policy_id: resticPolicy,
+			run_id: crypto.randomUUID(),
+			consistency: 'best_effort',
+		});
+		await fixture(['exec', writer, 'rm', '/data/transfer-proof']);
+		const resticPid = join(directory, 'restic-child.pid');
+		await writeFile(
+			wrapper,
+			[
+				'#!/bin/sh',
+				`if [ "$5" = restore ]; then printf '%s' "$$" > ${shellQuote(resticPid)}; fi`,
+				`exec ${restic} "$@"`,
+				'',
+			].join('\n'),
+		);
+		const beforeDownload = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGTERM');
+		await beforeDownload;
+		agent = start(undefined, wrapper);
+		await ready();
+		const verifyDownload = {
+			command: 'verify_files',
+			snapshot_id: large.snapshot.id,
+			resource_id: volume.resource_id,
+			policy_id: resticPolicy,
+			resource_type: 'volume',
+		};
+		const download = backupOperation(verifyDownload, 32);
+		assert.equal((await submit(download)).status, 'Running');
+		const executable = await realpath(process.env.SYSCRAFT_RESTIC_BIN);
+		let runningRestic = false;
+		for (let attempt = 0; attempt < 200 && !runningRestic; attempt++) {
+			const pid = await readFile(resticPid, 'utf8').catch(() => '');
+			runningRestic =
+				/^\d+$/.test(pid) &&
+				(await readlink(`/proc/${pid}/exe`).catch(() => '')) === executable;
+			if (!runningRestic) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		assert(runningRestic, 'The fixture did not observe a live Restic download');
+		const duringDownload = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGKILL');
+		await duringDownload;
+		agent = start();
+		await ready();
+		const recoveredDownload = await run(download);
+		assert.equal(recoveredDownload.status, 'Failed', JSON.stringify(recoveredDownload));
+		assert.equal(recoveredDownload.code, 'backup_interrupted_cleaned');
+		assert.equal(recoveredDownload.manual_intervention, false);
+		assert.deepEqual(await readdir(join(directory, 'backups', 'workspaces')), []);
+		await backup(verifyDownload);
+		process.stdout.write(
+			'Recovered an interrupted live Restic download and verified the snapshot again.\n',
 		);
 		const testRestore = backupOperation({
 			command: 'test_volume',
