@@ -150,4 +150,68 @@ mod tests {
             Err(BackupError::Limit)
         ));
     }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn timeout_and_cancellation_stop_the_tool_process() {
+        let directory =
+            std::env::temp_dir().join(format!("syscraft-tool-{}", uuid::Uuid::new_v4()));
+        super::super::repository::private_directory(&directory).unwrap();
+        let command = |marker: &str| {
+            vec![
+                "-ec".into(),
+                "printf '%s' \"$$\" > \"$1\"; exec sleep 30".into(),
+                "syscraft".into(),
+                marker.into(),
+            ]
+        };
+        let executable_path = |marker: &str| {
+            let pid = std::fs::read_to_string(directory.join(marker)).unwrap();
+            PathBuf::from(format!("/proc/{}/exe", pid.parse::<u32>().unwrap()))
+        };
+        let timeout = run(
+            Path::new("/bin/sh"),
+            &command("timeout"),
+            &BTreeMap::new(),
+            &directory,
+            1,
+        )
+        .await;
+        assert!(matches!(timeout, Err(BackupError::Timeout)));
+        assert!(std::fs::read_link(executable_path("timeout")).is_err());
+
+        let working_directory = directory.clone();
+        let arguments = command("cancel");
+        let transfer = tokio::spawn(async move {
+            run(
+                Path::new("/bin/sh"),
+                &arguments,
+                &BTreeMap::new(),
+                &working_directory,
+                30,
+            )
+            .await
+        });
+        let interval = std::time::Duration::from_millis(10);
+        let pid_file = directory.join("cancel");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !std::fs::read_to_string(&pid_file).is_ok_and(|pid| pid.parse::<u32>().is_ok()) {
+                tokio::time::sleep(interval).await;
+            }
+        })
+        .await
+        .unwrap();
+        let child = executable_path("cancel");
+        assert!(std::fs::read_link(&child).is_ok());
+        transfer.abort();
+        assert!(transfer.await.unwrap_err().is_cancelled());
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while std::fs::read_link(&child).is_ok() {
+                tokio::time::sleep(interval).await;
+            }
+        })
+        .await
+        .unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
