@@ -20,15 +20,15 @@
 			"agent": "OpenAI Codex",
 			"sessions": 6,
 			"turns": 106,
-			"tokens": 491249292
+			"tokens": 491999730
 		},
 		{
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"sessions": 4,
-			"turns": 26,
-			"tokens": 106488598
+			"sessions": 5,
+			"turns": 27,
+			"tokens": 116857024
 		}
 	]
 }
