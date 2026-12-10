@@ -17,6 +17,10 @@ jobs:
         run: sh ops/testing/ci-worker.sh start
       - name: Check canonical identity
         run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
+      - name: Check release versioning and SBOM reproducibility
+        run: |
+          sh ops/testing/ci-worker.sh run bun ops/release/check-version.ts
+          sh ops/testing/ci-worker.sh run bun ops/release/generate-sbom.ts --check
       - name: Check formatting and lint
         run: sh ops/testing/ci-worker.sh run bun run lint
       - name: Check types
@@ -158,6 +162,10 @@ jobs:
         run: sh ops/testing/ci-worker.sh start
       - name: Check canonical identity
         run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
+      - name: Check release versioning and SBOM reproducibility
+        run: |
+          sh ops/testing/ci-worker.sh run bun ops/release/check-version.ts
+          sh ops/testing/ci-worker.sh run bun ops/release/generate-sbom.ts --check
       - name: Install browser test runtime
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun x playwright install --with-deps chromium'
       - name: Verify the selected workflow through the browser
@@ -171,6 +179,29 @@ jobs:
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
+  installer-tests:
+    name: Installer and production image checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check installer suite in isolated container
+        run: docker run --rm -e SYSCRAFT_INSTALLER_TEST=isolated -v "$PWD:/input:ro" python:3.12-slim python3 /input/ops/testing/test_installer.py -v
+      - name: Build and verify production container image
+        run: |
+          docker build --target production --build-arg SYSCRAFT_GIT_SHA="$GITHUB_SHA" -t syscraft:ci .
+          docker run --rm syscraft:ci sh -c '/usr/local/bin/syscraft-agent --version && /usr/local/bin/restic version && bun --version'
+      - name: Verify native agent installer and uninstaller in isolated container
+        run: |
+          docker run --rm -v "$PWD:/input:ro" --entrypoint sh syscraft:ci -c '
+            SHA=$(sha256sum /usr/local/bin/syscraft-agent | awk "{print \$1}") &&
+            sh /input/ops/agent/install-agent.sh --binary /usr/local/bin/syscraft-agent --sha256 "$SHA" --no-systemd &&
+            /usr/local/libexec/syscraft/syscraft-agent --version &&
+            sh /input/ops/agent/uninstall-agent.sh --purge
+          '
+      - name: Verify disposable fresh installation smoke test
+        run: bash ops/testing/install.sh
+
   security-integration:
     name: Security integration (CrowdSec & Traefik)
     runs-on: ubuntu-latest
@@ -178,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Check canonical identity
-        run: python3 ops/brand/check_identity.py
+        run: docker run --rm -v "$PWD:/workspace:ro" -w /workspace python:3.12-slim python3 ops/brand/check_identity.py
       - name: Run isolated CrowdSec, AppSec, failure recovery, and volume persistence tests
         env:
           CI: 'true'

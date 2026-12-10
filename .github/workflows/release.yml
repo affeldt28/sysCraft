@@ -1,0 +1,278 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to release (e.g. v1.0.0-rc.1 or v1.0.0)'
+        required: true
+        type: string
+      channel:
+        description: 'Release channel matching the tag semver'
+        required: true
+        default: 'prerelease'
+        type: choice
+        options:
+          - prerelease
+          - stable
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate version, SBOM, and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      git_sha: ${{ steps.meta.outputs.git_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - name: Resolve and verify release tag metadata
+        id: meta
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          case "$TAG" in
+            v*) ;;
+            *) echo "Tag must start with v: $TAG" >&2; exit 1;;
+          esac
+          VERSION="${TAG#v}"
+          case "$VERSION" in
+            *-*) CHANNEL="prerelease"; PRERELEASE="true";;
+            *) CHANNEL="stable"; PRERELEASE="false";;
+          esac
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.channel }}" != "$CHANNEL" ]; then
+            echo "Selected channel (${{ inputs.channel }}) does not match tag ($TAG -> $CHANNEL)" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "git_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Start isolated CI worker
+        run: sh ops/testing/ci-worker.sh start
+      - name: Validate identity, version consistency, SBOM, lint, types, and tests
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
+          sh ops/testing/ci-worker.sh run bun ops/release/check-version.ts --tag "$RELEASE_TAG"
+          sh ops/testing/ci-worker.sh run bun ops/release/generate-sbom.ts --check
+          sh ops/testing/ci-worker.sh run bun run lint
+          sh ops/testing/ci-worker.sh run bun run check-types
+          sh ops/testing/ci-worker.sh run bun run test
+          sh ops/testing/ci-worker.sh run bun run build
+      - name: Generate CycloneDX SBOM artifact
+        run: |
+          mkdir -p release-meta
+          docker run --rm -v "$PWD:/workspace" -w /workspace oven/bun:1.4.2 bun ops/release/generate-sbom.ts --out /workspace/release-meta/sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-sbom
+          path: release-meta/sbom.cdx.json
+          retention-days: 7
+      - name: Run isolated installer unit suite
+        run: docker run --rm -e SYSCRAFT_INSTALLER_TEST=isolated -v "$PWD:/input:ro" python:3.12-slim python3 /input/ops/testing/test_installer.py -v
+      - name: Stop isolated CI worker
+        if: always()
+        run: sh ops/testing/ci-worker.sh stop
+
+  build-agent:
+    name: Build Rust agent (${{ matrix.arch }})
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            rust_target: x86_64-unknown-linux-gnu
+            platform: linux/amd64
+          - arch: aarch64
+            rust_target: aarch64-unknown-linux-gnu
+            platform: linux/arm64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - name: Build release agent binary in Bookworm container for wide Linux glibc compatibility
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+          GIT_SHA: ${{ needs.validate.outputs.git_sha }}
+        run: |
+          mkdir -p dist-agent
+          docker run --rm --platform "$PLATFORM" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e SYSCRAFT_GIT_SHA="$GIT_SHA" \
+            -e SYSCRAFT_TAG="$RELEASE_TAG" \
+            -e SYSCRAFT_ARCH="$ARCH" \
+            rust:1.99.1-slim-bookworm \
+            sh -ec '
+              apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev >/dev/null
+              cargo build --release --locked -p syscraft-agent
+              install -m 0755 target/release/syscraft-agent /tmp/syscraft-agent
+              /tmp/syscraft-agent --version
+              tar -C /tmp -czf "/workspace/dist-agent/syscraft-agent-${SYSCRAFT_TAG}-linux-${SYSCRAFT_ARCH}.tar.gz" syscraft-agent
+              cp /tmp/syscraft-agent "/workspace/dist-agent/syscraft-agent-${SYSCRAFT_TAG}-linux-${SYSCRAFT_ARCH}"
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-${{ matrix.arch }}
+          path: dist-agent/*
+          retention-days: 7
+
+  build-image:
+    name: Build & publish multi-arch control plane image
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare immutable container tags
+        id: tags
+        run: |
+          REPO_LOWER=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          TAGS="ghcr.io/${REPO_LOWER}:${{ needs.validate.outputs.version }},ghcr.io/${REPO_LOWER}:sha-${{ needs.validate.outputs.git_sha }}"
+          if [ "${{ needs.validate.outputs.prerelease }}" = "false" ]; then
+            TAGS="${TAGS},ghcr.io/${REPO_LOWER}:latest"
+          fi
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: .
+          target: production
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            SYSCRAFT_GIT_SHA=${{ needs.validate.outputs.git_sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: Sign release artifacts & publish GitHub Release
+    needs: [validate, build-agent, build-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - name: Assemble release artifacts
+        run: mkdir -p dist-release
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: agent-*
+          path: dist-release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-sbom
+          path: dist-release
+          merge-multiple: true
+      - name: Stage installer scripts and systemd unit
+        run: |
+          cp install.sh dist-release/install.sh
+          cp ops/agent/install-agent.sh dist-release/install-agent.sh
+          cp ops/agent/uninstall-agent.sh dist-release/uninstall-agent.sh
+          cp ops/agent/syscraft-agent.service dist-release/syscraft-agent.service
+      - name: Generate checksums, signed manifest, and verify artifacts
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+          GIT_SHA: ${{ needs.validate.outputs.git_sha }}
+          SYSCRAFT_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.SYSCRAFT_RELEASE_SIGNING_PRIVATE_KEY }}
+          SYSCRAFT_RELEASE_SIGNING_PUBLIC_KEY: ${{ secrets.SYSCRAFT_RELEASE_SIGNING_PUBLIC_KEY }}
+          SYSCRAFT_AGENT_RELEASE_SIGNING_KEY: ${{ secrets.SYSCRAFT_AGENT_RELEASE_SIGNING_KEY }}
+        run: |
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e SYSCRAFT_RELEASE_SIGNING_PRIVATE_KEY \
+            -e SYSCRAFT_RELEASE_SIGNING_PUBLIC_KEY \
+            -e SYSCRAFT_AGENT_RELEASE_SIGNING_KEY \
+            oven/bun:1.4.2 \
+            sh -ec '
+              bun ops/release/sign-release.ts --dir dist-release --tag "$1" --channel "$2" --git-sha "$3"
+              if [ -n "${SYSCRAFT_RELEASE_SIGNING_PUBLIC_KEY:-}" ] || [ -n "${SYSCRAFT_AGENT_RELEASE_SIGNING_KEY:-}" ]; then
+                bun ops/release/sign-release.ts --verify --dir dist-release --require-signature
+              else
+                bun ops/release/sign-release.ts --verify --dir dist-release
+              fi
+            ' sh "$RELEASE_TAG" "$CHANNEL" "$GIT_SHA"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          IMAGE_DIGEST: ${{ needs.build-image.outputs.digest }}
+        run: |
+          REPO_LOWER=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          printf '%s\n' \
+            "# SysCraft ${RELEASE_TAG} (${{ needs.validate.outputs.channel }})" \
+            "" \
+            "- **Version:** \`${{ needs.validate.outputs.version }}\`" \
+            "- **Channel:** \`${{ needs.validate.outputs.channel }}\`" \
+            "- **Commit:** \`${{ needs.validate.outputs.git_sha }}\`" \
+            "- **Container Image:** \`ghcr.io/${REPO_LOWER}:${{ needs.validate.outputs.version }}\`" \
+            "- **Immutable Digest:** \`ghcr.io/${REPO_LOWER}@${IMAGE_DIGEST}\`" \
+            "" \
+            "## Fresh Control-Plane Install" \
+            '```sh' \
+            "curl -fsSL https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/install.sh -o install.sh" \
+            "sh install.sh" \
+            '```' \
+            "" \
+            "## Native Linux Agent Install" \
+            '```sh' \
+            "sudo sh install-agent.sh --version ${RELEASE_TAG} --control-plane-url https://panel.example.com --enrollment-token <64-hex-token>" \
+            '```' \
+            "" \
+            "## Verification" \
+            "Download \`SHA256SUMS\`, \`SHA256SUMS.sig\`, \`release-manifest.json\`, and \`sbom.cdx.json\` to verify checksums, signatures, and software components before deployment." \
+            > release-notes.md
+          FLAGS="--notes-file release-notes.md"
+          if [ "$PRERELEASE" = "true" ]; then
+            FLAGS="$FLAGS --prerelease"
+          fi
+          gh release create "$RELEASE_TAG" dist-release/* --title "SysCraft ${RELEASE_TAG}" $FLAGS
