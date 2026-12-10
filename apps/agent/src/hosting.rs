@@ -255,6 +255,9 @@ pub(crate) fn hostname(value: &str) -> bool {
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
         if let Some(source) = &self.restore {
+            if self.clone_source.is_some() {
+                return Err(ApiError::Validation);
+            }
             source.validate(op, self)?;
         }
         self.runtime.validate()?;
@@ -285,6 +288,7 @@ impl WebsiteSpec {
             self.command.as_str(),
             "clone" | "staging_refresh" | "staging_promote"
         ) && self.clone_source.is_none()
+            && !(self.command == "clone" && self.restore.is_some())
         {
             return Err(ApiError::Validation);
         }
@@ -1494,7 +1498,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             j.websites.insert(
                 op.resource_id.clone(),
                 WebsiteRecord {
-                    restore_pending: restored.is_some(),
+                    restore_pending: restored.is_some() && spec.command != "clone",
                     recovery_backend: None,
                     deployment: None,
                     managed_database: spec.managed_database.as_ref().map(|b| b.reference()),

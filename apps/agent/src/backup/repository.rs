@@ -89,6 +89,7 @@ pub struct Session {
     pub root: PathBuf,
     pub repository: Repository,
     pub identity: String,
+    pub portable: bool,
     pub limits: Limits,
     environment: BTreeMap<String, String>,
     executable: PathBuf,
@@ -110,6 +111,30 @@ impl Session {
         repository: Repository,
         limits: Limits,
         initialize: bool,
+    ) -> Result<Self> {
+        Self::open_with_mode(root, identity, repository, limits, initialize, false)
+    }
+
+    pub fn open_portable(
+        root: &Path,
+        source_identity: &str,
+        repository: Repository,
+        limits: Limits,
+    ) -> Result<Self> {
+        identifier(source_identity)?;
+        if !matches!(repository.destination, Destination::S3 { .. }) {
+            return Err(BackupError::Ownership);
+        }
+        Self::open_with_mode(root, source_identity, repository, limits, false, true)
+    }
+
+    fn open_with_mode(
+        root: &Path,
+        identity: &str,
+        repository: Repository,
+        limits: Limits,
+        initialize: bool,
+        portable: bool,
     ) -> Result<Self> {
         identifier(&repository.id)?;
         if !(60..=480).contains(&limits.timeout_seconds)
@@ -134,41 +159,43 @@ impl Session {
             .open(root.join("locks").join(&repository.id))
             .map_err(|_| BackupError::Storage)?;
         lock.try_lock().map_err(|_| BackupError::Busy)?;
-        let registration = root
-            .join("registrations")
-            .join(format!("{}.json", repository.id));
-        let digest = format!("{:x}", Sha256::digest(repository.password.0.as_bytes()));
-        if registration.exists() {
-            if std::fs::symlink_metadata(&registration)
-                .map_err(|_| BackupError::Storage)?
-                .file_type()
-                .is_symlink()
-            {
+        if !portable {
+            let registration = root
+                .join("registrations")
+                .join(format!("{}.json", repository.id));
+            let digest = format!("{:x}", Sha256::digest(repository.password.0.as_bytes()));
+            if registration.exists() {
+                if std::fs::symlink_metadata(&registration)
+                    .map_err(|_| BackupError::Storage)?
+                    .file_type()
+                    .is_symlink()
+                {
+                    return Err(BackupError::Ownership);
+                }
+                let saved: Registration = serde_json::from_slice(
+                    &std::fs::read(&registration).map_err(|_| BackupError::Storage)?,
+                )
+                .map_err(|_| BackupError::Integrity)?;
+                if saved.server != identity
+                    || saved.destination != repository.destination
+                    || !bool::from(saved.password_digest.as_bytes().ct_eq(digest.as_bytes()))
+                {
+                    return Err(BackupError::Ownership);
+                }
+            } else if initialize {
+                private_file(
+                    &registration,
+                    &serde_json::to_vec(&Registration {
+                        server: identity.into(),
+                        destination: repository.destination.clone(),
+                        password_digest: digest,
+                        repository_id: None,
+                    })
+                    .map_err(|_| BackupError::Integrity)?,
+                )?;
+            } else {
                 return Err(BackupError::Ownership);
             }
-            let saved: Registration = serde_json::from_slice(
-                &std::fs::read(&registration).map_err(|_| BackupError::Storage)?,
-            )
-            .map_err(|_| BackupError::Integrity)?;
-            if saved.server != identity
-                || saved.destination != repository.destination
-                || !bool::from(saved.password_digest.as_bytes().ct_eq(digest.as_bytes()))
-            {
-                return Err(BackupError::Ownership);
-            }
-        } else if initialize {
-            private_file(
-                &registration,
-                &serde_json::to_vec(&Registration {
-                    server: identity.into(),
-                    destination: repository.destination.clone(),
-                    password_digest: digest,
-                    repository_id: None,
-                })
-                .map_err(|_| BackupError::Integrity)?,
-            )?;
-        } else {
-            return Err(BackupError::Ownership);
         }
         let location = match &repository.destination {
             Destination::Local => {
@@ -231,6 +258,7 @@ impl Session {
             root: root.into(),
             repository,
             identity: identity.into(),
+            portable,
             limits,
             environment: BTreeMap::new(),
             executable,
@@ -332,6 +360,13 @@ impl Session {
         full_snapshot(id)?;
         if config["version"] != 2 {
             return Err(BackupError::Integrity);
+        }
+        if self.portable {
+            return Ok(serde_json::json!({
+                "repository_id": id,
+                "format": 2,
+                "remote": matches!(self.repository.destination, Destination::S3 { .. })
+            }));
         }
         let path = self
             .root
@@ -446,10 +481,17 @@ impl Session {
             .find(|s| s.id == snapshot && tags.iter().all(|tag| s.tags.contains(tag)))
             .ok_or(BackupError::Ownership)?;
         // Restore only snapshots produced by the bounded SysCraft workspace adapter.
-        if owned.paths.len() != 1
-            || !owned.paths[0].starts_with(&format!("{}/workspaces/", self.root.display()))
-            || !owned.paths[0].ends_with("/payload")
-        {
+        let valid_payload_path = if self.portable {
+            owned.paths.len() == 1
+                && !owned.paths[0].contains("..")
+                && owned.paths[0].contains("/workspaces/")
+                && owned.paths[0].ends_with("/payload")
+        } else {
+            owned.paths.len() == 1
+                && owned.paths[0].starts_with(&format!("{}/workspaces/", self.root.display()))
+                && owned.paths[0].ends_with("/payload")
+        };
+        if !valid_payload_path {
             return Err(BackupError::Integrity);
         }
         let estimate: Value = serde_json::from_slice(
@@ -702,6 +744,62 @@ mod tests {
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
         assert!(private_directory(&root.join("link/nested")).is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn portable_session_requires_s3_and_valid_source_identity() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("syscraft-portable-{}", uuid::Uuid::new_v4()));
+        let repo_id = uuid::Uuid::new_v4().to_string();
+        let source_identity = uuid::Uuid::new_v4().to_string();
+        let local_repo = Repository {
+            id: repo_id.clone(),
+            destination: Destination::Local,
+            password: super::super::models::Secret("p".repeat(64)),
+            access_key: None,
+            secret_key: None,
+        };
+        assert!(
+            Session::open_portable(&root, &source_identity, local_repo, Limits::default()).is_err()
+        );
+
+        let s3_repo = Repository {
+            id: repo_id.clone(),
+            destination: Destination::S3 {
+                endpoint: "https://s3.example.invalid/".into(),
+                bucket: "syscraft-clones".into(),
+                region: "us-east-1".into(),
+            },
+            password: super::super::models::Secret("p".repeat(64)),
+            access_key: Some(super::super::models::Secret("ak".into())),
+            secret_key: Some(super::super::models::Secret("sk".into())),
+        };
+        assert!(
+            Session::open_portable(&root, "INVALID_UPPER", s3_repo.clone(), Limits::default())
+                .is_err()
+        );
+        if Path::new("/usr/bin/restic").exists()
+            || std::env::var_os("SYSCRAFT_RESTIC_BIN").is_some()
+        {
+            let session =
+                Session::open_portable(&root, &source_identity, s3_repo, Limits::default())
+                    .unwrap();
+            assert!(session.portable);
+            assert!(
+                session
+                    .environment
+                    .get("RESTIC_REPOSITORY")
+                    .unwrap()
+                    .contains(&format!(
+                        "{:x}/{repo_id}",
+                        Sha256::digest(source_identity.as_bytes())
+                    ))
+            );
+            drop(session);
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 
