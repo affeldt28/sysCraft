@@ -22,6 +22,7 @@ import {
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
 	{ label: 'About', href: '/settings/about' },
+	{ label: 'Credits & AI', href: '/settings/credits' },
 ];
 
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {

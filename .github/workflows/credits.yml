@@ -1,0 +1,54 @@
+name: Credits & AI Attribution
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: credits-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  credits:
+    name: Generate contributor and AI model credits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Generate contributors/credits.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/generate_credits.py
+
+      - name: Upload credits artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: syscraft-credits
+          path: contributors/credits.json
+          if-no-files-found: error
+
+      - name: Commit updated credits on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if git diff --quiet -- contributors/credits.json; then
+            echo "contributors/credits.json is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add contributors/credits.json
+          git commit -m "chore(credits): update contributor and AI model attribution [skip ci]"
+          git push

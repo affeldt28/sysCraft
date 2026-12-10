@@ -1,0 +1,80 @@
+{
+	"schema_version": 1,
+	"summary": {
+		"total_commits": 125,
+		"human_commits": 125,
+		"ai_assisted_commits": 122,
+		"lines_added": 124926,
+		"lines_deleted": 45175,
+		"first_commit_date": "2026-10-17",
+		"last_commit_date": "2026-12-10",
+		"lines_included": true,
+		"github_enrichment": false
+	},
+	"humans": [
+		{
+			"id": "affeldt28",
+			"display_name": "affeldt28",
+			"github": null,
+			"url": null,
+			"role": null,
+			"verified": false,
+			"commit_count": 125,
+			"first_commit_date": "2026-10-17",
+			"last_commit_date": "2026-12-10",
+			"lines_added": 124926,
+			"lines_deleted": 45175,
+			"percentage_share": 100.0
+		}
+	],
+	"models": [
+		{
+			"id": "gpt-6.2-sol",
+			"name": "GPT-6.2-Sol",
+			"family": "GPT / Codex",
+			"agent": "OpenAI Codex",
+			"commit_count": 65,
+			"first_commit_date": "2026-11-28",
+			"last_commit_date": "2026-12-09",
+			"lines_added": 15966,
+			"lines_deleted": 8280,
+			"percentage_share": 52.0,
+			"ai_share_percentage": 53.28,
+			"sessions": 6,
+			"turns": 106,
+			"tokens": 485961153
+		},
+		{
+			"id": "gpt-6.1-sol",
+			"name": "GPT-6.1-Sol",
+			"family": "GPT / Codex",
+			"agent": "OpenAI Codex",
+			"commit_count": 41,
+			"first_commit_date": "2026-10-17",
+			"last_commit_date": "2026-11-28",
+			"lines_added": 96899,
+			"lines_deleted": 36429,
+			"percentage_share": 32.8,
+			"ai_share_percentage": 33.61,
+			"sessions": 4,
+			"turns": 73,
+			"tokens": 470686249
+		},
+		{
+			"id": "gemini-4-neon",
+			"name": "Gemini 4 Neon",
+			"family": "Gemini",
+			"agent": "Antigravity",
+			"commit_count": 16,
+			"first_commit_date": "2026-12-09",
+			"last_commit_date": "2026-12-10",
+			"lines_added": 9971,
+			"lines_deleted": 426,
+			"percentage_share": 12.8,
+			"ai_share_percentage": 13.11,
+			"sessions": 4,
+			"turns": 24,
+			"tokens": 99259896
+		}
+	]
+}

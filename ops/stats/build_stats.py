@@ -43,6 +43,7 @@ EXCLUDED_FILENAMES = {
     "package-lock.json",
     "routeTree.gen.ts",
     "build-stats.generated.json",
+    "credits.json",
 }
 
 BINARY_EXTENSIONS = {

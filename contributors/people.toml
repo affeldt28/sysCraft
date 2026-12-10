@@ -1,0 +1,30 @@
+# Opt-in human contributor identity mapping for SysCraft.
+#
+# Contributors who want a custom display name, profile link, or role shown in
+# generated credits (`contributors/credits.json`) can add a `[[people]]` entry
+# below and commit it using one of their listed Git emails or GitHub username.
+#
+# Verification & anti-spoofing rule:
+#   `scripts/generate_credits.py` inspects `git blame` on this file. A custom
+#   `display_name`, `url`, or `role` is only applied (and marked `verified = true`)
+#   when every line defining that entry was committed by an author whose Git
+#   email or GitHub username matches that entry's `emails` or `github` field.
+#   Commits from contributors without a `people.toml` entry—and commits assisted
+#   or authored by AI coding agents—are always counted accurately regardless of
+#   whether an entry exists here.
+#
+# Example entry (uncomment and customize in a commit authored by your email):
+#
+# [[people]]
+# display_name = "Jane Doe"
+# github = "janedoe"
+# emails = ["jane@example.com", "123456+janedoe@users.noreply.github.com"]
+# url = "https://github.com/janedoe"
+# role = "Core Contributor"
+
+[[people]]
+display_name = "affeldt28"
+github = "affeldt28"
+emails = ["code@affeldt.dev"]
+url = "https://github.com/affeldt28"
+role = "Creator & Maintainer"
