@@ -34,7 +34,10 @@ test('tests an isolated volume restore and creates a verified new volume', async
 	await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(host);
 	await page.getByRole('textbox', { name: 'Hostname', exact: true }).fill('volume-recovery.test');
 	await page.getByRole('button', { name: 'Register server', exact: true }).click();
-	await expect(page.getByRole('link', { name: host, exact: true })).toBeVisible();
+	const servers = page.getByRole('table').filter({
+		has: page.getByRole('columnheader', { name: 'Last successful connection' }),
+	});
+	await expect(servers.getByRole('link', { name: host, exact: true })).toBeVisible();
 
 	await page.goto('/containers/volumes');
 	await page.getByRole('combobox', { name: 'Resource server' }).click();

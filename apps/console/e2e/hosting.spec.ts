@@ -23,14 +23,17 @@ test(
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 		await page.goto('/servers');
+		const servers = page.getByRole('table').filter({
+			has: page.getByRole('columnheader', { name: 'Last successful connection' }),
+		});
+		const registeredHost = servers.getByRole('link', {
+			name: 'Hosting test host',
+			exact: true,
+		});
 		await expect(
-			page
-				.getByRole('link', { name: 'Hosting test host', exact: true })
-				.or(page.getByRole('heading', { name: 'No results found', exact: true })),
+			registeredHost.or(page.getByRole('heading', { name: 'No results found', exact: true })),
 		).toBeVisible({ timeout: 15000 });
-		if (
-			(await page.getByRole('link', { name: 'Hosting test host', exact: true }).count()) === 0
-		) {
+		if ((await registeredHost.count()) === 0) {
 			await page.goto('/servers/new');
 			await page
 				.getByRole('textbox', { name: 'Display name', exact: true })
@@ -39,9 +42,7 @@ test(
 				.getByRole('textbox', { name: 'Hostname', exact: true })
 				.fill('hosting-test.local');
 			await page.getByRole('button', { name: 'Register server', exact: true }).click();
-			await expect(
-				page.getByRole('link', { name: 'Hosting test host', exact: true }),
-			).toBeVisible();
+			await expect(registeredHost).toBeVisible();
 		}
 		await page.goto('/databases/instances/new');
 		await page

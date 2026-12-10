@@ -20,7 +20,7 @@
 			"agent": "OpenAI Codex",
 			"sessions": 6,
 			"turns": 106,
-			"tokens": 485961153
+			"tokens": 491249292
 		},
 		{
 			"id": "gemini-4-neon",
