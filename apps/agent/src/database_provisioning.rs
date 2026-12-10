@@ -2,7 +2,7 @@
 use crate::{
     databases::{InstanceSpec, service_user},
     error::ApiError,
-    operations::{Operation, Store},
+    operations::{Action, Operation, Store},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -579,7 +579,11 @@ pub async fn execute(
         }
     }
     let mut journal = store.journal.lock().await;
-    if let Some(receipt) = journal.operations.get_mut(&op.id) {
+    // Restore workflows use the same operation ID for internal provisioning.
+    // Only standalone database requests own this receipt result.
+    if matches!(&op.request, Action::DatabaseOperation { .. })
+        && let Some(receipt) = journal.operations.get_mut(&op.id)
+    {
         receipt.result = Some(json!({"logical_operation":true,"state":"ready"}));
     }
     store.save(&journal).await

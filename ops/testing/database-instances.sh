@@ -29,7 +29,7 @@ if [[ -n "${SYSCRAFT_RESTIC_BIN:-}" ]]; then
   chmod 0755 "$restore_tools/restic"
   restore=(--mount "type=bind,source=$restore_tools/restic,target=/tmp/syscraft-test-restic,readonly" --env SYSCRAFT_RESTIC_BIN=/tmp/syscraft-test-restic --env SYSCRAFT_BACKUP_ROOT=/tmp/syscraft-database-restore)
 fi
-worker="$(docker create "${restore[@]}" --label io.syscraft.integration=true --network "container:$engine" --volumes-from "$engine" --mount "type=bind,source=$root,target=/workspace,readonly" --env SYSCRAFT_DATABASE_INSTANCE_TEST=disposable-nested-engine --env CARGO_NET_OFFLINE --env RUSTUP_TOOLCHAIN=1.99.1 --env CARGO_TARGET_DIR=/tmp/target --workdir /workspace  --entrypoint cargo "${SYSCRAFT_TEST_RUST_IMAGE:-rust:1.99.1-slim}" test --locked -p syscraft-agent --test database_instances "${SYSCRAFT_TEST_INSTANCE_FILTER:-}" -- --ignored --nocapture)"
+worker="$(docker create "${restore[@]}" --label io.syscraft.integration=true --network "container:$engine" --volumes-from "$engine" --mount "type=bind,source=$root,target=/workspace,readonly" --env SYSCRAFT_DATABASE_INSTANCE_TEST=disposable-nested-engine --env CARGO_NET_OFFLINE --env RUSTUP_TOOLCHAIN=1.99.1 --env RUST_MIN_STACK=8388608 --env CARGO_TARGET_DIR=/tmp/target --workdir /workspace  --entrypoint cargo "${SYSCRAFT_TEST_RUST_IMAGE:-rust:1.99.1-slim}" test --locked -p syscraft-agent --test database_instances "${SYSCRAFT_TEST_INSTANCE_FILTER:-}" -- --ignored --nocapture)"
 docker start --attach "$worker"
 status="$(docker inspect --format '{{.State.ExitCode}}' "$worker")"
 exit "$status"

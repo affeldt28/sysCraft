@@ -466,58 +466,30 @@ async fn verify_wordpress_snapshot(
         },
     };
     let mut interrupted = op.clone();
+    let staged_id = uuid::Uuid::new_v4().to_string();
     interrupted.id = uuid::Uuid::new_v4().to_string();
-    let body = serde_json::to_vec(&interrupted).unwrap();
-    let workspace_name = uuid::Uuid::new_v4().to_string();
-    let workspace = syscraft_agent::backup::coordinator::root()
-        .join("workspaces")
-        .join(&workspace_name);
-    std::fs::create_dir(&workspace).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700)).unwrap();
-    {
-        let mut journal = store.journal.lock().await;
-        journal
-            .backup_recovery
-            .entry(interrupted.id.clone())
-            .or_default()
-            .workspace = Some(workspace_name);
-        journal.operations.insert(
-            interrupted.id.clone(),
-            syscraft_agent::operations::Receipt {
-                operation_kind: Some("website_deploy".into()),
-                id: interrupted.id.clone(),
-                resource_id: target_id.clone(),
-                status: "Interrupted".into(),
-                progress: 10,
-                code: None,
-                docker_id: None,
-                digest: None,
-                manual_intervention: true,
-                fingerprint: syscraft_agent::operations::fingerprint(&body),
-                result: None,
-            },
-        );
-        store.save(&journal).await.unwrap();
-    }
-    let recovered = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let receipt = Box::pin(syscraft_agent::mutations::submit(store.clone(), &body))
-                .await
-                .unwrap();
-            if receipt.status != "Running" {
-                break receipt;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(
-        recovered.code.as_deref(),
-        Some("backup_interrupted_cleaned")
+    interrupted.resource_id = staged_id.clone();
+    interrupted.project_id = staged_id.clone();
+    let Action::WebsiteOperation { spec: staging } = &mut interrupted.request else {
+        unreachable!();
+    };
+    staging.hostnames = vec![format!("restore-{staged_id}.localhost")];
+    let staging_database = staging.managed_database.as_mut().unwrap();
+    staging_database.database_id = syscraft_agent::hosting::component(&staged_id, "database");
+    staging_database.user_id = syscraft_agent::hosting::component(&staged_id, "database-user");
+    let (recovered, checkpoint) =
+        Box::pin(interrupt_restore(store, &interrupted, "wordpress_runtime")).await;
+    assert_eq!(recovered.status, "Interrupted");
+    assert!(recovered.manual_intervention);
+    assert!(checkpoint.websites.contains_key(&staged_id));
+    assert!(
+        syscraft_agent::hosting::observe(store, &site.resource_id)
+            .await
+            .unwrap()["status"]
+            == "running"
     );
-    assert!(!workspace.exists());
+
+    eprintln!("Verified WordPress staging recovery after terminating the restore process");
     Box::pin(syscraft_agent::hosting::execute(store, &op, &target))
         .await
         .unwrap();
@@ -873,6 +845,21 @@ async fn verify_logical_restore(
         Some("backup_interrupted_cleaned")
     );
     assert!(!recovered.manual_intervention);
+    let mut import: Operation = serde_json::from_slice(&restore_body).unwrap();
+    import.id = uuid::Uuid::new_v4().to_string();
+    let (crashed_import, _) = Box::pin(interrupt_restore(
+        store,
+        &import,
+        "importing_logical_backup",
+    ))
+    .await;
+    assert_eq!(crashed_import.status, "Failed", "{crashed_import:?}");
+    assert_eq!(
+        crashed_import.code.as_deref(),
+        Some("backup_interrupted_cleaned")
+    );
+    assert!(!crashed_import.manual_intervention);
+    eprintln!("Verified {engine:?} restore recovery after terminating the import process");
     let mut admin = Client::connect(
         engine,
         &endpoint,
@@ -1226,5 +1213,145 @@ async fn verify_logical_restore(
     ] {
         spec.mutation = Some(serde_json::from_value(mutation).unwrap());
         execute(store, operation, &spec).await.unwrap();
+    }
+}
+
+async fn interrupt_restore(
+    source: &Store,
+    operation: &Operation,
+    step: &str,
+) -> (
+    syscraft_agent::operations::Receipt,
+    syscraft_agent::operations::Journal,
+) {
+    use std::process::Stdio;
+    use syscraft_agent::mutations::submit;
+    use syscraft_agent::operations::Journal;
+    use tokio::{
+        io::AsyncWriteExt,
+        process::Command,
+        time::{Duration, sleep, timeout},
+    };
+
+    let directory = source
+        .path
+        .as_ref()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(format!("interrupt-{}", operation.id));
+    let path = directory.join("journal.json");
+    let store = Store::open(
+        source.token.to_string(),
+        source.identity.clone(),
+        path.clone(),
+    )
+    .await
+    .unwrap();
+    store.save(&*source.journal.lock().await).await.unwrap();
+    drop(store);
+
+    let body = serde_json::to_vec(operation).unwrap();
+    let mut worker = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "restore_crash_worker",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("SYSCRAFT_TEST_RESTORE_JOURNAL", &path)
+        .stdin(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut input = worker.stdin.take().unwrap();
+    input.write_all(&body).await.unwrap();
+    drop(input);
+
+    let checkpoint = timeout(Duration::from_secs(120), async {
+        loop {
+            let bytes = tokio::fs::read(&path).await.unwrap();
+            let journal: Journal = serde_json::from_slice(&bytes).unwrap();
+            if let Some(receipt) = journal.operations.get(&operation.id) {
+                assert_eq!(receipt.status, "Running", "{receipt:?}");
+                if receipt
+                    .result
+                    .as_ref()
+                    .and_then(|result| result["steps"].as_array())
+                    .is_some_and(|steps| steps.iter().any(|value| value == step))
+                {
+                    break journal;
+                }
+            }
+            assert!(worker.try_wait().unwrap().is_none());
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("restore did not reach the crash checkpoint");
+    worker.kill().await.unwrap();
+
+    let workspace = checkpoint.backup_recovery[&operation.id]
+        .workspace
+        .as_ref()
+        .unwrap();
+    let workspace = syscraft_agent::backup::coordinator::root()
+        .join("workspaces")
+        .join(workspace);
+    let reopened = Store::open(source.token.to_string(), source.identity.clone(), path)
+        .await
+        .unwrap();
+    let recovered = timeout(Duration::from_secs(120), async {
+        loop {
+            let receipt = Box::pin(submit(reopened.clone(), &body)).await.unwrap();
+            if receipt.status != "Running" {
+                break receipt;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !workspace.exists(),
+        "restore workspace survived reconciliation"
+    );
+    let journal = serde_json::from_slice(
+        &tokio::fs::read(reopened.path.as_ref().unwrap())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    (recovered, journal)
+}
+
+#[tokio::test]
+#[ignore = "only spawned by the disposable restore crash fixture"]
+async fn restore_crash_worker() {
+    use std::io::Read;
+    let Ok(path) = std::env::var("SYSCRAFT_TEST_RESTORE_JOURNAL") else {
+        return;
+    };
+    assert_eq!(
+        std::env::var("SYSCRAFT_DATABASE_INSTANCE_TEST").unwrap(),
+        "disposable-nested-engine"
+    );
+    let mut body = Vec::new();
+    std::io::stdin().read_to_end(&mut body).unwrap();
+    let operation: Operation = serde_json::from_slice(&body).unwrap();
+    let store = Store::open("a".repeat(64), operation.server_identity, path.into())
+        .await
+        .unwrap();
+    let receipt = Box::pin(syscraft_agent::mutations::submit(store.clone(), &body))
+        .await
+        .unwrap();
+    assert_eq!(receipt.status, "Running");
+    loop {
+        {
+            let journal = store.journal.lock().await;
+            let receipt = &journal.operations[&operation.id];
+            assert_eq!(receipt.status, "Running", "{receipt:?}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
