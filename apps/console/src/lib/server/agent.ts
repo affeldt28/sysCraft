@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
-import { agentIdentitySchema } from '@syscraft/api-contract';
+import { agentIdentitySchema, checkAgentCompatibility } from '@syscraft/api-contract';
 import type { z } from 'zod';
 import { enrollments } from './enrollment';
 import { ControlError, errorCodes } from './errors';
@@ -175,6 +175,9 @@ export async function agentQuery<T>(
 	);
 	if (!identity.success || identity.data.identity !== expectedIdentity)
 		throw new ControlError('agent_unavailable', requestId);
+	if (!checkAgentCompatibility(identity.data.api_version, identity.data.version).compatible) {
+		throw new ControlError('unsupported_operation', requestId);
+	}
 	const result = schema.safeParse(
 		path === '/api/v1/status' ? identity.data : await requestAgent(ref, path, requestId, env),
 	);

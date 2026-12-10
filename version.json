@@ -1,0 +1,11 @@
+{
+	"version": "1.0.0-rc.1",
+	"channel": "prerelease",
+	"protocolVersion": "v1",
+	"protocolNumber": 1,
+	"minAgentVersion": "0.1.0",
+	"databaseSchemaVersion": 1,
+	"backupRepositoryFormat": 2,
+	"backupManifestFormat": 1,
+	"configFormat": 1
+}

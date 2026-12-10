@@ -141,4 +141,5 @@ export * from './fleet';
 export * from './operations';
 export * from './proxy';
 export * from './security';
+export * from './version';
 export * from './websites';

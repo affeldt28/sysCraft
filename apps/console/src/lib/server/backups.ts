@@ -7,6 +7,7 @@ import {
 	backupResultSchema,
 	databaseIdentifierSchema,
 	databasePermissionPreset,
+	SYSCRAFT_VERSION,
 	websiteRuntimeSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -1391,7 +1392,7 @@ async function sourceForBackup(tx: Transaction, policy: typeof backupPolicies.$i
 			format: 'syscraft-recovery-v1',
 			schemaVersion: 10,
 			createdAt: new Date().toISOString(),
-			agentVersion: '0.1.0',
+			agentVersion: SYSCRAFT_VERSION,
 			state,
 		};
 		if (Buffer.byteLength(JSON.stringify(bundle)) > 524288)

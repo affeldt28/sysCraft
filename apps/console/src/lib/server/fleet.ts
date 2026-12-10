@@ -5,11 +5,13 @@ import {
 	agentEnrollRequestSchema,
 	agentHeartbeatSchema,
 	agentIdentitySchema,
+	checkAgentCompatibility,
 	enrollmentTokenCreateSchema,
 	type FleetOperationCreate,
 	fleetOperationCreateSchema,
 	placementRequestSchema,
 	type ServerConnectionState,
+	SYSCRAFT_COMPATIBILITY,
 	serverGroupCreateSchema,
 	serverGroupRenameSchema,
 	serverLabelsSchema,
@@ -48,7 +50,7 @@ import {
 import { ControlError } from './errors';
 import { audit, pollServer } from './infrastructure';
 
-const SUPPORTED_PROTOCOL_VERSION = 'v1';
+const SUPPORTED_PROTOCOL_VERSION = SYSCRAFT_COMPATIBILITY.protocolVersion;
 const CREDENTIAL_LIFETIME_DAYS = 90;
 const CREDENTIAL_ROTATION_OVERLAP_MS = 30 * 60 * 1000;
 const STALE_HEARTBEAT_MS = 2 * 60 * 1000;
@@ -72,7 +74,10 @@ export function deriveConnectionState(
 		const age = now.getTime() - lastBeat.getTime();
 		if (age > OFFLINE_HEARTBEAT_MS && !live) return 'Offline';
 		if (age > STALE_HEARTBEAT_MS) return 'Stale';
-		if (row.dockerAvailable === false || row.protocolVersion !== SUPPORTED_PROTOCOL_VERSION) {
+		if (
+			row.dockerAvailable === false ||
+			!checkAgentCompatibility(row.protocolVersion, row.agentVersion).compatible
+		) {
 			return 'Degraded';
 		}
 		return live ? 'Online' : 'Stale';
@@ -88,8 +93,11 @@ export function deriveConnectionState(
 	return 'Offline';
 }
 
-export function protocolCompatible(version: string | null | undefined): boolean {
-	return version === SUPPORTED_PROTOCOL_VERSION;
+export function protocolCompatible(
+	version: string | null | undefined,
+	agentVersion: string | null | undefined = SYSCRAFT_COMPATIBILITY.minAgentVersion,
+): boolean {
+	return checkAgentCompatibility(version, agentVersion).compatible;
 }
 
 // ── Secure Agent Enrollment (Section 28) ────────────────────────────────────
@@ -209,7 +217,11 @@ export async function revokeEnrollmentToken(id: string, actor: string) {
 
 export async function completeAgentEnrollment(value: unknown, env = process.env) {
 	const input = agentEnrollRequestSchema.parse(value);
-	if (!protocolCompatible(input.capabilities.protocolVersion)) {
+	const compatibility = checkAgentCompatibility(
+		input.capabilities.protocolVersion,
+		input.capabilities.agentVersion,
+	);
+	if (!compatibility.compatible) {
 		throw new ControlError('unsupported_operation');
 	}
 	const tokenHash = hashEnrollmentToken(input.token);
@@ -513,7 +525,11 @@ export async function recordAgentHeartbeat(
 	const wasConnected = isAgentConnected(serverId);
 	registerAgentSession(serverId, identity);
 
-	const compatible = protocolCompatible(payload.capabilities.protocolVersion);
+	const compatibility = checkAgentCompatibility(
+		payload.capabilities.protocolVersion,
+		payload.capabilities.agentVersion,
+	);
+	const compatible = compatibility.compatible;
 	const connectionState: ServerConnectionState =
 		!compatible || !payload.dockerAvailable ? 'Degraded' : 'Online';
 
@@ -569,6 +585,7 @@ export async function recordAgentHeartbeat(
 		ok: true,
 		serverProtocolVersion: SUPPORTED_PROTOCOL_VERSION,
 		compatible,
+		...(compatibility.reason ? { incompatibilityReason: compatibility.reason } : {}),
 		connectionState,
 		reconciledOperations,
 		...(rotation?.pendingToken
@@ -1439,7 +1456,7 @@ export async function executeFleetOperation(
 					agentIdentitySchema,
 					requestId,
 				);
-				const compatible = protocolCompatible(status.api_version);
+				const compatible = protocolCompatible(status.api_version, status.version);
 				if (!compatible) throw new ControlError('unsupported_operation');
 				resultPayload = {
 					verifiedRelease: release.releaseTag,
