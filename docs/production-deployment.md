@@ -30,11 +30,15 @@ The console receives only its application environment file, not database admin s
 
 | Host directory | Contents |
 | --- | --- |
-| `/etc/syscraft` | Private production secrets and environment files |
+| `/etc/syscraft` | Private production secrets and environment files (`0700`) |
 | `/var/lib/syscraft/postgres` | PostgreSQL cluster data |
-| `/var/lib/syscraft/agent` | Agent operation journal and private shared Unix socket |
+| `/var/lib/syscraft/agent` | Agent operation journal, persisted remote credentials (`0600`), and update staging |
+| `/var/lib/syscraft/caddy` | Caddy HTTPS certificates and proxy state |
+| `/var/lib/syscraft/console` | Console operational metadata |
+| `/var/lib/syscraft/installer` | Source release history (`current`, `previous`, `upgrade-history.jsonl`) |
 | `/var/lib/syscraft/backups` | Backup repositories |
 | `/var/lib/syscraft/<managed-volume-name>` | Managed website files, databases, proxy and security data |
+| `/run/syscraft` | Transient private agent Unix socket (`agent.sock`, mode `0700`) |
 
 The agent mounts `/var/lib/syscraft` at the identical container path because Docker bind
 sources refer to the host filesystem. Newly created managed Docker volumes use
@@ -84,7 +88,4 @@ publishes no host ports and uses temporary Docker volumes rather than the host's
 `/var/lib/syscraft`. Downloads use a local source archive; image builds are checked
 separately before the installation flow. All test code runs in containers.
 
-For multi-server deployments, see [fleet management](fleet-management.md) for
-agent-initiated outbound enrollment (`SYSCRAFT_CONTROL_PLANE_URL`, `SYSCRAFT_ENROLLMENT_TOKEN`),
-signed agent release verification (`SYSCRAFT_AGENT_RELEASE_SIGNING_KEY`), and the
-method-restricted private mTLS nginx gateway (`ops/agent-gateway.nginx.conf`).
+For multi-server deployments, see [fleet management](fleet-management.md), [operations and upgrades](operations-and-upgrades.md), and [configuration reference](configuration-reference.md) for agent-initiated outbound enrollment (`SYSCRAFT_CONTROL_PLANE_URL`, `SYSCRAFT_ENROLLMENT_TOKEN`), native systemd agent installation (`ops/agent/install-agent.sh`), signed agent release verification (`SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY` / `SYSCRAFT_AGENT_RELEASE_SIGNING_KEY`), and the method-restricted private mTLS nginx gateway (`ops/agent-gateway.nginx.conf`).

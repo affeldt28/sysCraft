@@ -1,6 +1,6 @@
-> Phase 4 extends this foundation with managed Docker mutations. See [Docker management](docker-management.md) for the current operation APIs, ownership and recovery behavior.
+> Later phases extend this persistence foundation with Docker mutations, hosting, databases, backups, CrowdSec security, and multi-server fleet operations.
 
-# Phase 3 — persistent, read-only infrastructure monitoring
+# Backend and persistence foundation
 
 SysCraft requires administrator authentication and persistent state. It uses enrolled
 agents for host monitoring and Docker discovery.
@@ -36,10 +36,10 @@ requires PostgreSQL, HTTPS, operator-managed secrets and the explicit setup belo
 
 ## Default production database
 
-Deployment now sets up a SysCraft-managed PostgreSQL instance and dedicated control-plane
-database through `bun run deploy:setup`. See [production deployment](production-deployment.md).
-The same instance is reserved for future isolated website databases; SysCraft's own
-credentials and database are never shared. The manual setup below is an alternative,
+Deployment sets up a SysCraft-managed PostgreSQL instance and dedicated control-plane
+database through `install.sh` or `sh syscraft setup`. See [production deployment](production-deployment.md) and [operations & upgrades](operations-and-upgrades.md).
+The same instance is reserved for control-plane isolation; SysCraft's own
+credentials and database are never shared. Manual containerized PostgreSQL setup below is an alternative,
 not the default deployment flow.
 
 ## Manual external PostgreSQL setup
@@ -49,11 +49,10 @@ not the default deployment flow.
 2. Set `SYSCRAFT_POSTGRES_PASSWORD`, a matching `DATABASE_URL` (URL-encode its password),
    `BETTER_AUTH_SECRET` and `SYSCRAFT_AGENT_TOKEN`. Keep the web
    and agent socket path, identity and token consistent.
-3. With a development Docker engine running, start only the dependency:
+3. Inside the development container (`docker compose run --rm development ...`), initialize the database schema with your container PostgreSQL service:
 
    ```sh
-   docker compose up -d postgres
-   bun install
+   bun install --frozen-lockfile
    bun run --filter web db:init
    ```
 
@@ -74,9 +73,9 @@ not the default deployment flow.
    Use your database administration/recovery procedure if the only administrator loses
    access; email recovery and additional administrator management are not implemented.
 
-5. Run `cargo run -p syscraft-agent --locked` and
-   `bun run --filter web dev` in separate terminals. Root `bun run dev` uses its isolated
-   PGlite configuration instead of this external PostgreSQL setup. Open the web app and sign in.
+5. Inside the development container, run `cargo run -p syscraft-agent --locked` and
+   `bun run --filter web dev` rather than executing Bun or Cargo directly on the host. Normal local
+   development uses `sh syscraft dev` with isolated PGlite persistence. Open the web app and sign in.
 6. Register a server under **Servers → Register server** using the `local` enrolled
    connection. Registration stores configuration; it does not install an agent.
 

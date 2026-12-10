@@ -35,8 +35,8 @@ Older proxies retain their existing settings until an administrator queues a mig
 
 ### Verification for the foundation
 
-- Console: 56 tests pass, including encrypted proxy admission, actor-bound idempotency and conflicting-operation rejection.
-- Rust: 33 tests pass, including private endpoint access, deterministic server/resource binding, hostname injection rejection and checking observed configuration instead of file-write success.
+- Console Vitest suites verify encrypted proxy admission, actor-bound idempotency and conflicting-operation rejection.
+- Rust Cargo tests verify private endpoint access, deterministic server/resource binding, hostname injection rejection and checking observed configuration instead of file-write success.
 - Console type checking and production build pass; Biome, Rust formatting and Clippy pass.
 - Disposable Docker integration passes for both generic infrastructure and WordPress hosting, including proxy inspection/version, stop/start/restart, persistent website data and agent restart recovery.
 - Browser acceptance passes against real Traefik 3.7.15: proxy overview/details, measured version and hostname route, plus WordPress provisioning, plugin controls, runtime recreation, lifecycle and retained-data deletion.

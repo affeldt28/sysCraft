@@ -6,7 +6,7 @@ SysCraft hosts WordPress through its existing signed Rust-agent operations. The 
 
 The initial runtime uses the official WordPress 7.1.3 Apache image with PHP 8.3 or 8.4. Apache provides the PHP execution and HTTP layer in one container. This is simpler to operate initially than PHP-FPM plus a separate Nginx container, at the cost of coupling their lifecycle. Traefik only proxies HTTP; PHP-FPM is never published.
 
-SysCraft's own control-plane database remains PostgreSQL (PGlite in development). WordPress requires a MySQL-compatible database, so each selected server gets a managed MariaDB 11.8 container with persistent storage and a managed Traefik HTTP router (new installations now use pinned 3.7.15; existing installations are preserved). Every website gets a private Docker bridge, persistent WordPress files volume, restricted database/user, application container, and unprivileged official WP-CLI helper. Shared services join the website's bridge; application containers do not share a common application network. Database ports are not published. WordPress updates require internet access; this is not an outbound network sandbox or a multi-tenant security boundary.
+SysCraft's own control-plane database remains PostgreSQL (PGlite in development). WordPress requires a MySQL-compatible database: provisioning resolves a ready managed MariaDB 11.8 instance on the selected server (see [databases](databases.md)) alongside a managed Traefik HTTP router (`traefik:v3.7.15`; existing installations are preserved). Every website gets a private Docker bridge, persistent WordPress files volume, restricted database/user, application container, and unprivileged official WP-CLI helper. Shared services join the website's bridge; application containers do not share a common application network. Database ports are not published. WordPress updates require internet access; this is not an outbound network sandbox or a multi-tenant security boundary.
 
 Only controlled official image references are accepted. Images are resolved to local content IDs before container creation; the ownership journal records their digests. Existing externally created containers, databases or volumes are not adopted. A pre-existing matching name without a matching persisted ownership record stops provisioning.
 
@@ -71,10 +71,10 @@ Website jobs waiting behind another agent operation keep their original operatio
 ID and encrypted payload. A busy agent does not consume the short transport retry
 budget; the existing overall operation deadline still bounds waiting and execution.
 
-## Phase 5 verification
+## Verification summary
 
-- Repository lint (Biome, rustfmt and Clippy), type checks and production build pass.
-- The normal test command passes 54 console tests and 27 Rust tests.
+- Repository identity, Biome lint/formatting, `rustfmt`, `clippy`, type checks, and production build pass in CI containers.
+- Automated Vitest and Cargo workspace tests pass.
 - Real nested-Engine integration passes: WordPress/MariaDB installation, routed
   HTTP, core update checks, plugin activation/deactivation/update, lifecycle,
   declarative PHP configuration, stopped-state preservation and data retention.

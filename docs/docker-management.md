@@ -1,4 +1,4 @@
-# Docker management (Phase 4)
+# Docker management
 
 The live Containers area now deploys and manages containers, images, persistent volumes
 and bridge networks across enrolled servers. Existing resources remain external and

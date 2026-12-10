@@ -1,4 +1,4 @@
-# Database management — Phase 7
+# Database management
 
 ## Current status
 

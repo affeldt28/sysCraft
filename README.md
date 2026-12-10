@@ -29,6 +29,7 @@ runtime data. [View the complete light/dark review](docs/brand/review/INDEX.md).
 | Routing | Managed Traefik routing for hosted websites | [Reverse proxy](docs/proxy.md) |
 | Security | CrowdSec integration, decisions and policy controls | [Security](docs/security.md) |
 | Backups | Encrypted Restic repositories, verification and guarded restore operations | [Backup and recovery](docs/backups.md) |
+| Fleet & operations | Multi-server enrollment, outbound reverse tunnel, staged rollouts, upgrades and disaster recovery | [Fleet management](docs/fleet-management.md) · [Operations](docs/operations-and-upgrades.md) |
 
 Each guide describes the implemented boundaries and remaining limitations.
 Container lifecycle operations apply to verified, SysCraft-managed resources.
@@ -244,6 +245,8 @@ Icon provider attribution and license notices are retained in the source catalog
 ## Documentation
 
 - [Installation, deployment and storage](docs/production-deployment.md)
+- [Configuration reference](docs/configuration-reference.md) and [operations, upgrades and DR](docs/operations-and-upgrades.md)
+- [Fleet management](docs/fleet-management.md) and [versioning & release engineering](docs/release-engineering.md)
 - [WordPress hosting](docs/hosting.md) and [GitHub App deployments](docs/github-deployments.md)
 - [Container management](docs/docker-management.md) and [database management](docs/databases.md)
 - [Reverse proxy](docs/proxy.md), [security](docs/security.md) and [backup/recovery](docs/backups.md)
