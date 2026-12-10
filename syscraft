@@ -13,6 +13,40 @@ start_runtime() {
     production --profile edge up -d --wait --wait-timeout 180 caddy </dev/null
   fi
 }
+run_stats() {
+  repo_root="$(pwd -P)"
+  sync_logs=0
+  for arg in "$@"; do
+    case "$arg" in
+      --write|--sync-usage) sync_logs=1 ;;
+    esac
+  done
+  (umask 077 && mkdir -p .sysCraft/console)
+  development build development
+  set -- \
+    development sh -c 'bun run check:identity && exec python3 ops/stats/build_stats.py "$@"' sh "$@"
+  if [ "$sync_logs" -eq 1 ] && [ -n "${HOME:-}" ]; then
+    set -- -e "SYSCRAFT_HOST_REPO_ROOT=${repo_root}" "$@"
+    if [ -d "${HOME}/.gemini/antigravity/brain" ]; then
+      set -- -v "${HOME}/.gemini/antigravity/brain:/run/agent-logs/antigravity:ro" "$@"
+    fi
+    if [ -d "${HOME}/.codex/sessions" ]; then
+      set -- -v "${HOME}/.codex/sessions:/run/agent-logs/codex:ro" "$@"
+    fi
+    if [ -d "${HOME}/.codex-old/sessions" ]; then
+      set -- -v "${HOME}/.codex-old/sessions:/run/agent-logs/codex-old:ro" "$@"
+    fi
+    if [ -d "${HOME}/.claude/projects" ]; then
+      set -- -v "${HOME}/.claude/projects:/run/agent-logs/claude:ro" "$@"
+    fi
+  fi
+  development run --rm --no-deps \
+    -v "${repo_root}/.git:/workspace/.git:ro" \
+    -v "${repo_root}/docs:/workspace/docs" \
+    -v "${repo_root}/README.md:/workspace/README.md" \
+    -v "${repo_root}/apps/console/src/lib:/workspace/apps/console/src/lib" \
+    "$@"
+}
 case "${1:-}" in
   dev)
     (umask 077 && mkdir -p .sysCraft/console)
@@ -39,15 +73,7 @@ case "${1:-}" in
     ;;
   stats)
     shift
-    repo_root="$(pwd -P)"
-    (umask 077 && mkdir -p .sysCraft/console)
-    development build development
-    development run --rm --no-deps \
-      -v "${repo_root}/.git:/workspace/.git:ro" \
-      -v "${repo_root}/docs:/workspace/docs" \
-      -v "${repo_root}/README.md:/workspace/README.md" \
-      -v "${repo_root}/apps/console/src/lib:/workspace/apps/console/src/lib" \
-      development sh -c 'bun run check:identity && exec python3 ops/stats/build_stats.py "$@"' sh "$@"
+    run_stats "$@"
     ;;
   check|test|build|lint|check-types|format)
     task="$1"

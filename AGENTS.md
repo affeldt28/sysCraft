@@ -119,11 +119,18 @@ Examples:
 - Claude Code: `Co-Authored-By: Claude (<model-id>) <noreply@anthropic.com>`
 - Antigravity / Gemini: `Co-Authored-By: Antigravity (<model-id>) <176961590+gemini-code-assist[bot]@users.noreply.github.com>`
 
-Keep `docs/build-stats.md`, `apps/console/src/lib/build-stats.generated.json`
-and the `Build stats` section of `README.md` synchronized inside the development
-container with `sh syscraft stats --write` (and verify with
-`sh syscraft stats --check`). Never record private host paths, session
-identifiers, credentials or obsolete project names in stats files.
+Keep `docs/build-stats-baseline.json`, `docs/build-stats.md`,
+`apps/console/src/lib/build-stats.generated.json` and the `Build stats` section
+of `README.md` synchronized inside the development container with
+`sh syscraft stats --write` (and verify with `sh syscraft stats --check`).
+When running `sh syscraft stats --write` on a developer workstation, the launcher
+automatically mounts local coding-agent session logs read-only (Antigravity,
+OpenAI Codex, Claude Code) so `ops/stats/build_stats.py` updates aggregate
+per-model `sessions`, `turns`, and `tokens` in `docs/build-stats-baseline.json`
+monotonically while computing commits and line diffs directly from git trailers.
+Agents should refresh build stats with `sh syscraft stats --write` when wrapping
+up work or updating stats; never record private host paths, session identifiers,
+credentials or obsolete project names in stats files.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

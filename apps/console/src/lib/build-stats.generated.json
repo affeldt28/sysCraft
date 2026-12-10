@@ -1,20 +1,20 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 123,
-	"totalLinesAdded": 124505,
-	"totalLinesRemoved": 45086,
-	"totalTokens": 956647402,
-	"totalSessions": 10,
-	"totalTurns": 179,
+	"totalCommits": 124,
+	"totalLinesAdded": 124908,
+	"totalLinesRemoved": 45128,
+	"totalTokens": 1054780457,
+	"totalSessions": 14,
+	"totalTurns": 202,
 	"sourceCode": {
 		"files": 345,
-		"totalLines": 66892,
-		"nonBlankLines": 65662
+		"totalLines": 67246,
+		"nonBlankLines": 65977
 	},
 	"productionCode": {
 		"files": 275,
-		"totalLines": 54573,
-		"nonBlankLines": 53569
+		"totalLines": 54927,
+		"nonBlankLines": 53884
 	},
 	"testCode": {
 		"files": 70,
@@ -23,8 +23,8 @@
 	},
 	"allTrackedText": {
 		"files": 472,
-		"totalLines": 79419,
-		"nonBlankLines": 77340
+		"totalLines": 79780,
+		"nonBlankLines": 77662
 	},
 	"languages": [
 		{
@@ -44,8 +44,8 @@
 		{
 			"category": "Python",
 			"files": 8,
-			"totalLines": 1707,
-			"nonBlankLines": 1522,
+			"totalLines": 2035,
+			"nonBlankLines": 1811,
 			"isSource": true
 		},
 		{
@@ -58,8 +58,8 @@
 		{
 			"category": "Shell",
 			"files": 10,
-			"totalLines": 616,
-			"nonBlankLines": 602,
+			"totalLines": 642,
+			"nonBlankLines": 628,
 			"isSource": true
 		},
 		{
@@ -79,8 +79,8 @@
 		{
 			"category": "Markdown Docs",
 			"files": 28,
-			"totalLines": 3150,
-			"nonBlankLines": 2516,
+			"totalLines": 3157,
+			"nonBlankLines": 2523,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 123,
-			"linesAdded": 124505,
-			"linesRemoved": 45086,
+			"commits": 124,
+			"linesAdded": 124908,
+			"linesRemoved": 45128,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -127,12 +127,12 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 14,
-			"linesAdded": 9550,
-			"linesRemoved": 337,
-			"sessions": null,
-			"turns": null,
-			"tokens": null
+			"commits": 15,
+			"linesAdded": 9953,
+			"linesRemoved": 379,
+			"sessions": 4,
+			"turns": 23,
+			"tokens": 98133055
 		},
 		{
 			"id": "direct",

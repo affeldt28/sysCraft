@@ -17,6 +17,9 @@ BASELINE_PATH = ROOT / "docs" / "build-stats-baseline.json"
 REPORT_PATH = ROOT / "docs" / "build-stats.md"
 README_PATH = ROOT / "README.md"
 CONSOLE_JSON_PATH = ROOT / "apps" / "console" / "src" / "lib" / "build-stats.generated.json"
+AGENT_LOGS_ROOT = Path(os.environ.get("SYSCRAFT_AGENT_LOGS_DIR", "/run/agent-logs"))
+
+EFFORT_SUFFIX_RE = re.compile(r"-(high|medium|low|minimal)$", re.IGNORECASE)
 
 BEGIN_MARKER = "<!-- BEGIN:build-stats -->"
 END_MARKER = "<!-- END:build-stats -->"
@@ -320,6 +323,304 @@ def parse_contributors(log_out: str, profiles: dict[str, str]) -> list[Contribut
             rec.lines_removed += d
 
     return sorted(by_name.values(), key=lambda c: (-c.commits, -c.lines_added, c.name.lower()))
+
+
+def normalize_model_id(raw: str) -> str:
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return ""
+    return EFFORT_SUFFIX_RE.sub("", cleaned)
+
+
+def _merge_usage(
+    target: dict[str, list[int]],
+    model_id: str,
+    sessions: int,
+    turns: int,
+    tokens: int,
+) -> None:
+    if not model_id or (sessions <= 0 and turns <= 0 and tokens <= 0):
+        return
+    bucket = target.setdefault(model_id, [0, 0, 0])
+    bucket[0] += sessions
+    bucket[1] += turns
+    bucket[2] += tokens
+
+
+def scan_antigravity_usage(root: Path, repo_marker: str) -> dict[str, list[int]]:
+    totals: dict[str, list[int]] = {}
+    if not root.is_dir():
+        return totals
+
+    for conv_dir in sorted(root.iterdir()):
+        transcript = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
+        if not transcript.is_file():
+            continue
+        try:
+            text = transcript.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if repo_marker not in text.lower():
+            continue
+
+        is_top_level = False
+        pending_turn = False
+        session_models: set[str] = set()
+        turns_by_model: dict[str, int] = defaultdict(int)
+        tokens_by_model: dict[str, int] = defaultdict(int)
+
+        for idx, line in enumerate(text.splitlines()):
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            ev_type = ev.get("type")
+            ev_source = ev.get("source")
+            if idx == 0 and ev_type == "USER_INPUT" and ev_source == "USER_EXPLICIT":
+                is_top_level = True
+            if ev_type == "USER_INPUT" and ev_source == "USER_EXPLICIT":
+                pending_turn = True
+            elif ev_type == "PLANNER_RESPONSE":
+                model_id = normalize_model_id(str(ev.get("model") or ""))
+                if not model_id:
+                    continue
+                session_models.add(model_id)
+                step_tokens = (
+                    int(ev.get("input_tokens") or 0)
+                    + int(ev.get("cache_read_tokens") or 0)
+                    + int(ev.get("output_tokens") or 0)
+                )
+                tokens_by_model[model_id] += step_tokens
+                if pending_turn:
+                    turns_by_model[model_id] += 1
+                    pending_turn = False
+
+        for model_id in session_models:
+            _merge_usage(
+                totals,
+                model_id,
+                1 if is_top_level else 0,
+                turns_by_model.get(model_id, 0),
+                tokens_by_model.get(model_id, 0),
+            )
+    return totals
+
+
+def scan_codex_usage(roots: list[Path], repo_marker: str) -> dict[str, list[int]]:
+    totals: dict[str, list[int]] = {}
+    seen_sessions: set[str] = set()
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*.jsonl")):
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if repo_marker not in text.lower():
+                continue
+
+            session_id = path.stem
+            cwd = ""
+            turns_by_model: dict[str, int] = defaultdict(int)
+            max_tokens = 0
+            last_model = ""
+
+            for line in text.splitlines():
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                ev_type = ev.get("type")
+                payload = ev.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if ev_type == "session_meta":
+                    if payload.get("id"):
+                        session_id = str(payload["id"])
+                    if payload.get("cwd"):
+                        cwd = str(payload["cwd"]).lower()
+                elif ev_type == "turn_context":
+                    model_id = normalize_model_id(str(payload.get("model") or ""))
+                    if model_id:
+                        last_model = model_id
+                        turns_by_model[model_id] += 1
+                elif ev_type == "event_msg" and payload.get("type") == "token_count":
+                    info = payload.get("info")
+                    if isinstance(info, dict):
+                        usage = info.get("total_token_usage")
+                        if isinstance(usage, dict):
+                            tot = usage.get("total_tokens")
+                            if isinstance(tot, int) and tot > max_tokens:
+                                max_tokens = tot
+
+            if not cwd or repo_marker not in cwd:
+                continue
+            if session_id in seen_sessions:
+                continue
+            seen_sessions.add(session_id)
+
+            if not turns_by_model and last_model:
+                turns_by_model[last_model] = 0
+            if not turns_by_model:
+                continue
+
+            primary_model = max(turns_by_model.items(), key=lambda item: (item[1], item[0]))[0]
+            for model_id, turn_count in turns_by_model.items():
+                _merge_usage(
+                    totals,
+                    model_id,
+                    1,
+                    turn_count,
+                    max_tokens if model_id == primary_model else 0,
+                )
+    return totals
+
+
+def scan_claude_usage(root: Path, repo_marker: str) -> dict[str, list[int]]:
+    totals: dict[str, list[int]] = {}
+    if not root.is_dir():
+        return totals
+
+    for path in sorted(root.rglob("*.jsonl")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if repo_marker not in text.lower():
+            continue
+
+        matched_cwd = False
+        pending_turn = False
+        session_models: set[str] = set()
+        turns_by_model: dict[str, int] = defaultdict(int)
+        tokens_by_model: dict[str, int] = defaultdict(int)
+
+        for line in text.splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            cwd = str(ev.get("cwd") or "").lower()
+            if cwd and repo_marker in cwd:
+                matched_cwd = True
+            ev_type = ev.get("type")
+            if ev_type == "user" and not ev.get("isMeta"):
+                pending_turn = True
+            elif ev_type == "assistant":
+                msg = ev.get("message")
+                if not isinstance(msg, dict):
+                    continue
+                model_id = normalize_model_id(str(msg.get("model") or ""))
+                if not model_id or model_id.startswith("<"):
+                    continue
+                session_models.add(model_id)
+                usage = msg.get("usage")
+                if isinstance(usage, dict):
+                    step_tokens = (
+                        int(usage.get("input_tokens") or 0)
+                        + int(usage.get("cache_read_input_tokens") or 0)
+                        + int(usage.get("cache_creation_input_tokens") or 0)
+                        + int(usage.get("output_tokens") or 0)
+                    )
+                    tokens_by_model[model_id] += step_tokens
+                if pending_turn:
+                    turns_by_model[model_id] += 1
+                    pending_turn = False
+
+        if not matched_cwd:
+            continue
+        for model_id in session_models:
+            _merge_usage(
+                totals,
+                model_id,
+                1,
+                turns_by_model.get(model_id, 0),
+                tokens_by_model.get(model_id, 0),
+            )
+    return totals
+
+
+def sync_usage_metadata() -> bool:
+    repo_root = os.environ.get("SYSCRAFT_HOST_REPO_ROOT", "").strip()
+    if not repo_root or not AGENT_LOGS_ROOT.is_dir():
+        return False
+    repo_marker = repo_root.rstrip("/").lower()
+
+    scanned: dict[str, list[int]] = {}
+    for provider_totals in (
+        scan_antigravity_usage(AGENT_LOGS_ROOT / "antigravity", repo_marker),
+        scan_codex_usage([AGENT_LOGS_ROOT / "codex", AGENT_LOGS_ROOT / "codex-old"], repo_marker),
+        scan_claude_usage(AGENT_LOGS_ROOT / "claude", repo_marker),
+    ):
+        for model_id, (sessions, turns, tokens) in provider_totals.items():
+            _merge_usage(scanned, model_id, sessions, turns, tokens)
+
+    if not scanned:
+        return False
+
+    log_out = run_git(["log", "HEAD", "--numstat", "--format=%x1e%H%x1f%B%x1f"])
+    committing_models: dict[str, tuple[str, str]] = {}
+    if log_out:
+        for commit_models, commit_agent, _, _ in parse_commit_attribution(log_out):
+            for model_val in commit_models:
+                norm = normalize_model_id(model_val)
+                if norm and norm not in committing_models:
+                    committing_models[norm] = (model_val.strip(), commit_agent or "Coding Agent")
+
+    metadata = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    existing_entries = list(metadata.get("models", []))
+    by_key: dict[str, dict[str, object]] = {}
+    ordered_entries: list[dict[str, object]] = []
+    for entry in existing_entries:
+        norm = normalize_model_id(str(entry.get("id") or ""))
+        if not norm:
+            continue
+        by_key[norm] = entry
+        ordered_entries.append(entry)
+
+    changed = False
+    for norm, (sessions, turns, tokens) in sorted(scanned.items()):
+        if norm not in committing_models:
+            continue
+        entry = by_key.get(norm)
+        if entry is None:
+            canonical_id, commit_agent = committing_models[norm]
+            entry = {
+                "id": canonical_id,
+                "name": MODEL_DISPLAY_NAMES.get(norm, canonical_id),
+                "agent": commit_agent,
+                "sessions": None,
+                "turns": None,
+                "tokens": None,
+            }
+            by_key[norm] = entry
+            ordered_entries.append(entry)
+            changed = True
+
+        for field_name, scanned_val in (("sessions", sessions), ("turns", turns), ("tokens", tokens)):
+            if scanned_val <= 0:
+                continue
+            prev = entry.get(field_name)
+            prev_int = prev if isinstance(prev, int) else 0
+            merged = max(prev_int, scanned_val)
+            if prev != merged:
+                entry[field_name] = merged
+                changed = True
+
+    if not changed:
+        return False
+
+    metadata["models"] = ordered_entries
+    BASELINE_PATH.write_text(json.dumps(metadata, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8")
+    return True
 
 
 def load_models_and_git(stats: RepoStats) -> None:
@@ -676,7 +977,7 @@ def render_report(stats: RepoStats) -> str:
             "   Co-Authored-By: <Agent Name> (<model-id>) <noreply@provider-domain>",
             "   ```",
             "",
-            "2. **Usage metadata (`docs/build-stats-baseline.json`):** Stores repository/contributor links and optional non-git usage telemetry (sessions, turns, and recorded token counts) keyed by model ID. Models with zero commits are omitted.",
+            "2. **Usage metadata (`docs/build-stats-baseline.json`):** Stores repository/contributor links and optional non-git usage telemetry (sessions, turns, and recorded token counts) keyed by model ID. Running `sh syscraft stats --write` automatically mounts local coding-agent logs read-only (Antigravity, OpenAI Codex, Claude Code) and updates aggregate totals monotonically without recording host paths or session IDs. Models with zero commits are omitted.",
             "3. **Refreshing this report:** Run inside the development container:",
             "",
             "   ```sh",
@@ -703,23 +1004,50 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Compute SysCraft LOC, contributor, and AI model attribution stats.")
     parser.add_argument("--write", action="store_true", help="Update docs/build-stats.md, README.md, and console stats JSON in place.")
     parser.add_argument("--check", action="store_true", help="Exit non-zero if generated build stats files are stale.")
+    parser.add_argument("--sync-usage", action="store_true", help="Sync aggregate session/turn/token usage from mounted local coding-agent logs into docs/build-stats-baseline.json.")
+    parser.add_argument("--no-sync-usage", action="store_true", help="Skip scanning mounted local coding-agent logs when running --write.")
     args = parser.parse_args(argv)
 
-    stats = collect_stats()
-    report = render_report(stats)
-    snippet = render_readme_snippet(stats)
-    console_json = render_console_json(stats)
+    if (args.write or args.sync_usage) and not args.no_sync_usage:
+        if sync_usage_metadata():
+            print(f"Synced aggregate model usage into {BASELINE_PATH.relative_to(ROOT)}.")
+
+    if args.sync_usage and not args.write and not args.check:
+        return 0
+
+    def write_outputs() -> tuple[RepoStats, bool]:
+        current_stats = collect_stats()
+        report = render_report(current_stats)
+        snippet = render_readme_snippet(current_stats)
+        console_json = render_console_json(current_stats)
+        updated_readme = splice_readme(README_PATH.read_text(encoding="utf-8"), snippet)
+
+        modified = False
+        if not REPORT_PATH.is_file() or REPORT_PATH.read_text(encoding="utf-8") != report:
+            REPORT_PATH.write_text(report, encoding="utf-8")
+            modified = True
+        if not CONSOLE_JSON_PATH.is_file() or CONSOLE_JSON_PATH.read_text(encoding="utf-8") != console_json:
+            CONSOLE_JSON_PATH.write_text(console_json, encoding="utf-8")
+            modified = True
+        if README_PATH.read_text(encoding="utf-8") != updated_readme:
+            README_PATH.write_text(updated_readme, encoding="utf-8")
+            modified = True
+        return current_stats, modified
 
     if args.write:
-        REPORT_PATH.write_text(report, encoding="utf-8")
-        CONSOLE_JSON_PATH.write_text(console_json, encoding="utf-8")
-        updated_readme = splice_readme(README_PATH.read_text(encoding="utf-8"), snippet)
-        README_PATH.write_text(updated_readme, encoding="utf-8")
+        stats, changed = write_outputs()
+        if changed:
+            stats, _ = write_outputs()
         print(
             f"Updated {REPORT_PATH.relative_to(ROOT)}, {CONSOLE_JSON_PATH.relative_to(ROOT)}, "
             f"and {README_PATH.relative_to(ROOT)} ({stats.source_total.total_lines:,} source lines, {stats.total_commits:,} commits)."
         )
         return 0
+
+    stats = collect_stats()
+    report = render_report(stats)
+    snippet = render_readme_snippet(stats)
+    console_json = render_console_json(stats)
 
     if args.check:
         stale: list[str] = []
