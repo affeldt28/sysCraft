@@ -33,7 +33,12 @@ pub fn router_with_store(
     identity: String,
     operations: crate::operations::Store,
 ) -> Router {
-    router_with_store_and_monitor(token, identity, operations, crate::monitor::Monitor::start())
+    router_with_store_and_monitor(
+        token,
+        identity,
+        operations,
+        crate::monitor::Monitor::start(),
+    )
 }
 pub fn router_with_store_and_monitor(
     token: String,
@@ -85,6 +90,7 @@ pub fn router_with_store_and_monitor(
         .route("/api/v1/docker/operations", axum::routing::post(submit))
         .route("/api/v1/system/info", get(info))
         .route("/api/v1/system/metrics", get(metrics))
+        .route("/api/v1/metrics/prometheus", get(metrics_prometheus))
         .route("/api/v1/system/disks", get(disks))
         .route("/api/v1/system/services", get(services))
         .route("/api/v1/docker/containers", get(containers))
@@ -235,18 +241,14 @@ async fn observe(request: Request, next: Next) -> Response {
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let start = std::time::Instant::now();
     let path = request.uri().path().to_string();
-    let operation = path
-        .split('/')
-        .take(5)
-        .collect::<Vec<_>>()
-        .join("/");
+    let operation = path.split('/').take(5).collect::<Vec<_>>().join("/");
     let is_sse = path.ends_with("/logs/follow");
-    let timeout_secs = if path.starts_with("/api/v1/security") || path.starts_with("/api/v1/websites")
-    {
-        25
-    } else {
-        10
-    };
+    let timeout_secs =
+        if path.starts_with("/api/v1/security") || path.starts_with("/api/v1/websites") {
+            25
+        } else {
+            10
+        };
     let mut response = if is_sse {
         next.run(request).await
     } else {
@@ -266,8 +268,79 @@ async fn observe(request: Request, next: Next) -> Response {
     response
         .headers_mut()
         .insert("cache-control", "no-store".parse().unwrap());
-    tracing::info!(request_id=%id,operation=%operation,duration_ms=start.elapsed().as_millis() as u64,result=response.status().as_u16(),"agent request");
+    tracing::info!(
+        component = "syscraft-agent",
+        request_id = %id,
+        operation = %operation,
+        duration_ms = start.elapsed().as_millis() as u64,
+        result = response.status().as_u16(),
+        "agent request"
+    );
     response
+}
+
+async fn metrics_prometheus(State(state): State<AppState>) -> Response {
+    let journal = state.operations.journal.lock().await;
+    let mut status_counts = std::collections::BTreeMap::<String, usize>::new();
+    for receipt in journal.operations.values() {
+        *status_counts.entry(receipt.status.clone()).or_default() += 1;
+    }
+    let resource_count = journal.resources.len();
+    drop(journal);
+
+    let mut out = String::new();
+    out.push_str("# HELP syscraft_agent_up SysCraft agent process availability.\n");
+    out.push_str("# TYPE syscraft_agent_up gauge\n");
+    out.push_str("syscraft_agent_up 1\n");
+    out.push_str("# HELP syscraft_agent_build_info SysCraft agent build metadata.\n");
+    out.push_str("# TYPE syscraft_agent_build_info gauge\n");
+    out.push_str(&format!(
+        "syscraft_agent_build_info{{version=\"{}\",protocol=\"{}\"}} 1\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::remote::PROTOCOL_VERSION
+    ));
+    out.push_str("# HELP syscraft_agent_managed_resources Total tracked Docker resources.\n");
+    out.push_str("# TYPE syscraft_agent_managed_resources gauge\n");
+    out.push_str(&format!(
+        "syscraft_agent_managed_resources {resource_count}\n"
+    ));
+    out.push_str("# HELP syscraft_agent_operations_total Tracked operations by status.\n");
+    out.push_str("# TYPE syscraft_agent_operations_total gauge\n");
+    for (status, count) in status_counts {
+        out.push_str(&format!(
+            "syscraft_agent_operations_total{{status=\"{status}\"}} {count}\n"
+        ));
+    }
+    if let Some(m) = state.monitor.read("metrics") {
+        if let Some(cpu) = m.get("cpu_percent").and_then(|v| v.as_f64()) {
+            out.push_str("# HELP syscraft_agent_host_cpu_percent Host CPU utilization percent.\n");
+            out.push_str("# TYPE syscraft_agent_host_cpu_percent gauge\n");
+            out.push_str(&format!("syscraft_agent_host_cpu_percent {cpu:.2}\n"));
+        }
+        if let Some(mem) = m.get("memory_percent").and_then(|v| v.as_f64()) {
+            out.push_str(
+                "# HELP syscraft_agent_host_memory_percent Host memory utilization percent.\n",
+            );
+            out.push_str("# TYPE syscraft_agent_host_memory_percent gauge\n");
+            out.push_str(&format!("syscraft_agent_host_memory_percent {mem:.2}\n"));
+        }
+        if let Some(disk) = m.get("disk_percent").and_then(|v| v.as_f64()) {
+            out.push_str(
+                "# HELP syscraft_agent_host_disk_percent Host root disk utilization percent.\n",
+            );
+            out.push_str("# TYPE syscraft_agent_host_disk_percent gauge\n");
+            out.push_str(&format!("syscraft_agent_host_disk_percent {disk:.2}\n"));
+        }
+    }
+    axum::response::Response::builder()
+        .status(axum::http::StatusCode::OK)
+        .header(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(out))
+        .unwrap()
 }
 
 async fn submit(
@@ -278,6 +351,10 @@ async fn submit(
     if body.len() > 65536 {
         return Err(ApiError::Validation);
     }
+    let request_id = headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("none");
     let expires = headers
         .get("x-syscraft-expires")
         .and_then(|v| v.to_str().ok())
@@ -287,9 +364,16 @@ async fn submit(
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Forbidden)?;
     state.operations.verify(expires, signature, &body)?;
-    crate::mutations::submit(state.operations, &body)
-        .await
-        .map(Json)
+    let receipt = crate::mutations::submit(state.operations, &body).await?;
+    tracing::info!(
+        component = "syscraft-agent",
+        request_id = %request_id,
+        operation_id = %receipt.id,
+        resource_id = %receipt.resource_id,
+        status = %receipt.status,
+        "agent operation admitted"
+    );
+    Ok(Json(receipt))
 }
 
 async fn images() -> Result<Json<serde_json::Value>, ApiError> {

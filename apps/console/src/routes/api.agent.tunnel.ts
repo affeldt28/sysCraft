@@ -10,6 +10,7 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 				);
 				const { pollTunnelRequest } = await import('@/lib/server/agent-tunnel');
 				const { failure, statuses } = await import('@/lib/server/errors');
+				const { logEvent } = await import('@/lib/server/logger');
 				try {
 					const agent = await authenticateOutboundAgent(
 						request.headers,
@@ -34,6 +35,11 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 					});
 				} catch (error) {
 					const body = failure(error, requestId);
+					logEvent('warn', 'syscraft-web', 'agent_tunnel_poll', {
+						requestId,
+						errorCode: body.error.code,
+						result: 'rejected',
+					});
 					return Response.json(body, {
 						status: statuses[body.error.code],
 						headers: { 'cache-control': 'no-store' },
@@ -47,6 +53,7 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 				);
 				const { submitTunnelReply } = await import('@/lib/server/agent-tunnel');
 				const { failure, statuses } = await import('@/lib/server/errors');
+				const { logEvent } = await import('@/lib/server/logger');
 				const { z } = await import('zod');
 				try {
 					const raw = await request.text();
@@ -83,6 +90,11 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 					);
 				} catch (error) {
 					const body = failure(error, requestId);
+					logEvent('warn', 'syscraft-web', 'agent_tunnel_reply', {
+						requestId,
+						errorCode: body.error.code,
+						result: 'rejected',
+					});
 					return Response.json(body, {
 						status: statuses[body.error.code],
 						headers: { 'cache-control': 'no-store' },

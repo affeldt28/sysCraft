@@ -1548,6 +1548,22 @@ export async function executeFleetOperation(
 		skipped,
 		cancelled,
 	});
+	const { logEvent } = await import('./logger');
+	logEvent(
+		finalStatus === 'Succeeded' ? 'info' : 'warn',
+		'syscraft-fleet',
+		'fleet_operation_finished',
+		{
+			requestId,
+			operationId: fleetOperationId,
+			operation: parent.type,
+			result: finalStatus,
+			succeeded,
+			failed,
+			skipped,
+			cancelled,
+		},
+	);
 
 	return getFleetOperation(fleetOperationId);
 }

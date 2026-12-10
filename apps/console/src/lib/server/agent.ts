@@ -7,9 +7,28 @@ import { agentIdentitySchema, checkAgentCompatibility } from '@syscraft/api-cont
 import type { z } from 'zod';
 import { enrollments } from './enrollment';
 import { ControlError, errorCodes } from './errors';
+import { recordAgentRpcMetric } from './metrics';
 import { capability } from './operation-security';
 
 export async function requestAgent(
+	ref: string,
+	path: string,
+	requestId: string,
+	env: Record<string, string | undefined> = process.env,
+	timeoutMs = 10000,
+	mutation?: { body: string },
+): Promise<unknown> {
+	try {
+		const value = await requestAgentInner(ref, path, requestId, env, timeoutMs, mutation);
+		recordAgentRpcMetric(true);
+		return value;
+	} catch (error) {
+		recordAgentRpcMetric(false);
+		throw error;
+	}
+}
+
+async function requestAgentInner(
 	ref: string,
 	path: string,
 	requestId: string,

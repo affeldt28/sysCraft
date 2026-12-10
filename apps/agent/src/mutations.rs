@@ -887,20 +887,35 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                 Ok(Ok(())) => {
                     receipt.status = "Succeeded".into();
                     receipt.progress = 100;
+                    tracing::info!(
+                        component = "syscraft-agent",
+                        operation_id = %op.id,
+                        resource_id = %op.resource_id,
+                        server_id = %op.project_id,
+                        status = "Succeeded",
+                        "agent operation completed"
+                    );
                 }
                 Ok(Err(e)) => {
                     receipt.status = "Failed".into();
-                    receipt.code = Some(
-                        match e {
-                            ApiError::Backup(ref error) => error.code(),
-                            ApiError::Database(ref error) => error.code(),
-                            ApiError::Forbidden => "forbidden",
-                            ApiError::Validation => "validation_error",
-                            ApiError::Conflict => "resource_conflict",
-                            ApiError::NotFound => "not_found",
-                            _ => "docker_unavailable",
-                        }
-                        .into(),
+                    let code_str = match e {
+                        ApiError::Backup(ref error) => error.code(),
+                        ApiError::Database(ref error) => error.code(),
+                        ApiError::Forbidden => "forbidden",
+                        ApiError::Validation => "validation_error",
+                        ApiError::Conflict => "resource_conflict",
+                        ApiError::NotFound => "not_found",
+                        _ => "docker_unavailable",
+                    };
+                    receipt.code = Some(code_str.into());
+                    tracing::warn!(
+                        component = "syscraft-agent",
+                        operation_id = %op.id,
+                        resource_id = %op.resource_id,
+                        server_id = %op.project_id,
+                        status = "Failed",
+                        error_code = %code_str,
+                        "agent operation failed"
                     );
                     receipt.manual_intervention = matches!(
                         &op.request,

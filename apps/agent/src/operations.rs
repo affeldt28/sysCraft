@@ -564,7 +564,8 @@ mod tests {
     #[tokio::test]
     async fn shared_store_credentials_keep_lock_and_journal_compaction_preserves_protected_entries()
     {
-        let dir = std::env::temp_dir().join(format!("syscraft-store-test-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("syscraft-store-test-{}", uuid::Uuid::new_v4()));
         let state = dir.join("operations.json");
         let base = Store::open("a".repeat(64), "id-1".into(), state.clone())
             .await

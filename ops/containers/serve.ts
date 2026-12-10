@@ -2,6 +2,7 @@ import { resolve, sep } from 'node:path';
 import handler from '../../apps/console/dist/server/server';
 import { disconnectAllAgentSessions } from '../../apps/console/src/lib/server/agent-tunnel';
 import { closeDatabase } from '../../apps/console/src/lib/server/db';
+import { logEvent } from '../../apps/console/src/lib/server/logger';
 import { stopWorker } from '../../apps/console/src/lib/server/operations';
 import { startReleaseChecks, stopReleaseChecks } from './releases';
 
@@ -44,13 +45,9 @@ let shuttingDown = false;
 async function gracefulShutdown(signal: string) {
 	if (shuttingDown) return;
 	shuttingDown = true;
-	process.stdout.write(
-		`${JSON.stringify({ timestamp: new Date().toISOString(), level: 'info', component: 'syscraft-web', message: 'shutdown_started', signal })}\n`,
-	);
+	logEvent('info', 'syscraft-web', 'shutdown_started', { signal });
 	const forceTimer = setTimeout(() => {
-		process.stderr.write(
-			`${JSON.stringify({ timestamp: new Date().toISOString(), level: 'error', component: 'syscraft-web', message: 'shutdown_timeout' })}\n`,
-		);
+		logEvent('error', 'syscraft-web', 'shutdown_timeout');
 		process.exit(1);
 	}, 15_000);
 	forceTimer.unref();
@@ -62,15 +59,11 @@ async function gracefulShutdown(signal: string) {
 		disconnectAllAgentSessions();
 		await closeDatabase();
 		clearTimeout(forceTimer);
-		process.stdout.write(
-			`${JSON.stringify({ timestamp: new Date().toISOString(), level: 'info', component: 'syscraft-web', message: 'shutdown_complete' })}\n`,
-		);
+		logEvent('info', 'syscraft-web', 'shutdown_complete');
 		process.exit(0);
 	} catch (error) {
 		clearTimeout(forceTimer);
-		process.stderr.write(
-			`${JSON.stringify({ timestamp: new Date().toISOString(), level: 'error', component: 'syscraft-web', message: 'shutdown_failed', error: String(error) })}\n`,
-		);
+		logEvent('error', 'syscraft-web', 'shutdown_failed', { error });
 		process.exit(1);
 	}
 }

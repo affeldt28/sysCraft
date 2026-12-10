@@ -177,27 +177,31 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         .map_err(|_| ApiError::Internal)?;
     drop(stdin);
     let mut stdout = child.stdout.take().ok_or(ApiError::Internal)?;
-    let (exit_status, output_bytes) = tokio::time::timeout(std::time::Duration::from_secs(300), async {
-        use tokio::io::AsyncReadExt;
-        let mut buf = Vec::new();
-        let mut chunk = [0_u8; 8192];
-        loop {
-            let n = stdout.read(&mut chunk).await.map_err(|_| ApiError::Internal)?;
-            if n == 0 {
-                break;
+    let (exit_status, output_bytes) =
+        tokio::time::timeout(std::time::Duration::from_secs(300), async {
+            use tokio::io::AsyncReadExt;
+            let mut buf = Vec::new();
+            let mut chunk = [0_u8; 8192];
+            loop {
+                let n = stdout
+                    .read(&mut chunk)
+                    .await
+                    .map_err(|_| ApiError::Internal)?;
+                if n == 0 {
+                    break;
+                }
+                if buf.len() + n > 131072 {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return Err(ApiError::Conflict);
+                }
+                buf.extend_from_slice(&chunk[..n]);
             }
-            if buf.len() + n > 131072 {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                return Err(ApiError::Conflict);
-            }
-            buf.extend_from_slice(&chunk[..n]);
-        }
-        let status = child.wait().await.map_err(|_| ApiError::Internal)?;
-        Ok((status, buf))
-    })
-    .await
-    .map_err(|_| ApiError::Timeout)??;
+            let status = child.wait().await.map_err(|_| ApiError::Internal)?;
+            Ok((status, buf))
+        })
+        .await
+        .map_err(|_| ApiError::Timeout)??;
     let result: Value = serde_json::from_slice(&output_bytes).map_err(|_| ApiError::Conflict)?;
     let mut owned_resources = Vec::new();
     for item in result["resources"].as_array().ok_or(ApiError::Conflict)? {

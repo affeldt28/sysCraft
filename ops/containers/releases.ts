@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { logEvent } from '../../apps/console/src/lib/server/logger';
 import { compareSemver, isPrerelease, parseSemver } from '../../packages/api-contract/src/version';
 
 const repository = 'affeldt28/syscraft';
@@ -104,7 +105,7 @@ export function startReleaseChecks() {
 				try {
 					globals.__sysCraftAvailableRelease = await checkRelease(ref);
 				} catch (error) {
-					process.stderr.write(`SysCraft release check failed: ${error}\n`);
+					logEvent('warn', 'syscraft-release', 'release_check_failed', { error });
 				}
 			};
 			globals.__sysCraftReleaseChecksTimer = setInterval(() => void check(), interval);
@@ -112,6 +113,6 @@ export function startReleaseChecks() {
 			return check();
 		})
 		.catch((error) =>
-			process.stderr.write(`Could not read the installed SysCraft release: ${error}\n`),
+			logEvent('warn', 'syscraft-release', 'installed_ref_read_failed', { error }),
 		);
 }

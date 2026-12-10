@@ -6,6 +6,8 @@ export async function run<T>(
 	const { requireAdmin } = await import('./authorization');
 	const { managedDevelopment } = await import('./db');
 	const { failure, statuses } = await import('./errors');
+	const { logEvent } = await import('./logger');
+	const { recordRequestMetric } = await import('./metrics');
 	const { setResponseHeader, setResponseStatus } = await import('@tanstack/react-start/server');
 	const requestId = crypto.randomUUID();
 	const started = Date.now();
@@ -27,16 +29,26 @@ export async function run<T>(
 		}
 		const user = await requireAdmin();
 		const data = await fn(user.id, requestId);
-		process.stdout.write(
-			`${JSON.stringify({ requestId, operation, durationMs: Date.now() - started, result: 'success' })}\n`,
-		);
+		const durationMs = Date.now() - started;
+		recordRequestMetric(operation, durationMs, true);
+		logEvent('info', 'syscraft-web', 'action', {
+			requestId,
+			operation,
+			durationMs,
+			result: 'success',
+		});
 		return { data, error: null };
 	} catch (error) {
 		const result = failure(error, requestId);
+		const durationMs = Date.now() - started;
 		setResponseStatus(statuses[result.error.code]);
-		process.stdout.write(
-			`${JSON.stringify({ requestId, operation, durationMs: Date.now() - started, result: result.error.code })}\n`,
-		);
+		recordRequestMetric(operation, durationMs, false);
+		logEvent('warn', 'syscraft-web', 'action', {
+			requestId,
+			operation,
+			durationMs,
+			result: result.error.code,
+		});
 		return { data: null, ...result };
 	}
 }

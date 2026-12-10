@@ -10,6 +10,8 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 				);
 				const { recordAgentHeartbeat } = await import('@/lib/server/fleet');
 				const { failure, statuses } = await import('@/lib/server/errors');
+				const { logEvent } = await import('@/lib/server/logger');
+				let serverId: string | undefined;
 				try {
 					const body = await request.text();
 					if (Buffer.byteLength(body, 'utf8') > 32768) {
@@ -30,6 +32,7 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 						'/api/agent/heartbeat',
 						body,
 					);
+					serverId = agent.serverId;
 					const response = await recordAgentHeartbeat(
 						agent.serverId,
 						agent.agentIdentity,
@@ -38,12 +41,25 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 							? { pendingToken: agent.activeToken, expiresAt: agent.expiresAt }
 							: undefined,
 					);
+					if (!response.compatible) {
+						logEvent('warn', 'syscraft-web', 'agent_heartbeat_incompatible', {
+							requestId,
+							serverId,
+							result: response.connectionState,
+						});
+					}
 					return Response.json(response, {
 						status: 200,
 						headers: { 'cache-control': 'no-store' },
 					});
 				} catch (error) {
 					const body = failure(error, requestId);
+					logEvent('warn', 'syscraft-web', 'agent_heartbeat', {
+						requestId,
+						serverId,
+						errorCode: body.error.code,
+						result: 'rejected',
+					});
 					return Response.json(body, {
 						status: statuses[body.error.code],
 						headers: { 'cache-control': 'no-store' },

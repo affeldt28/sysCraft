@@ -241,13 +241,17 @@ const globals = globalThis as typeof globalThis & {
 export function ensureWorker() {
 	if (globals.__sysCraftWorker) return;
 	globals.__sysCraftWorker = setInterval(() => {
-		void tick().catch(() => {
-			/* Persisted leases recover transient DB outages. */
+		void tick().catch((error) => {
+			void import('./logger').then(({ logEvent }) =>
+				logEvent('warn', 'syscraft-worker', 'worker_tick_failed', { error }),
+			);
 		});
 	}, 1000);
 	globals.__sysCraftWorker.unref();
-	void tick().catch(() => {
-		/* Nothing remains to release before a stream is acquired. */
+	void tick().catch((error) => {
+		void import('./logger').then(({ logEvent }) =>
+			logEvent('warn', 'syscraft-worker', 'worker_initial_tick_failed', { error }),
+		);
 	});
 }
 export async function stopWorker(timeoutMs = 10_000) {
@@ -619,7 +623,21 @@ export async function tick() {
 								),
 							);
 				}
-				if (terminal)
+				if (terminal) {
+					const { logEvent } = await import('./logger');
+					logEvent(
+						receipt.status === 'Succeeded' ? 'info' : 'warn',
+						'syscraft-worker',
+						'operation_finished',
+						{
+							requestId: row.id,
+							operationId: row.id,
+							serverId: row.serverId,
+							operation: row.type,
+							result: receipt.status,
+							errorCode: receipt.code,
+						},
+					);
 					await tx.insert(auditEvents).values({
 						id: crypto.randomUUID(),
 						actor: row.requestedBy,
@@ -633,6 +651,7 @@ export async function tick() {
 							manualIntervention: receipt.manual_intervention,
 						},
 					});
+				}
 			});
 		} catch (error) {
 			const transient =
@@ -641,6 +660,14 @@ export async function tick() {
 					error.code,
 				);
 			const code = error instanceof ControlError ? error.code : 'internal_error';
+			const { logEvent } = await import('./logger');
+			logEvent('warn', 'syscraft-worker', 'operation_dispatch_error', {
+				requestId: row.id,
+				operationId: row.id,
+				serverId: row.serverId,
+				operation: row.type,
+				errorCode: code,
+			});
 			// A lost response is ambiguous: redispatch only the identical operation ID to the agent journal.
 			const retry =
 				transient &&

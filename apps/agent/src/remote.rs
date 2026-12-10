@@ -622,7 +622,7 @@ pub async fn run_outbound_loop(
                     }
                 }
                 Err(err) => {
-                    tracing::warn!(error = %err, "outbound heartbeat failed");
+                    tracing::warn!(component = "syscraft-agent", server_id = %snapshot.server_id, error = %err, "outbound heartbeat failed");
                 }
             }
         }
@@ -704,6 +704,8 @@ pub async fn run_outbound_loop(
                 let delay = backoff_delay(attempt);
                 attempt = attempt.saturating_add(1);
                 tracing::warn!(
+                    component = "syscraft-agent",
+                    server_id = %snapshot.server_id,
                     status = resp.status().as_u16(),
                     retry_secs = delay.as_secs(),
                     "outbound tunnel poll rejected; backing off"
@@ -717,6 +719,8 @@ pub async fn run_outbound_loop(
                 let delay = backoff_delay(attempt);
                 attempt = attempt.saturating_add(1);
                 tracing::warn!(
+                    component = "syscraft-agent",
+                    server_id = %snapshot.server_id,
                     error = %err,
                     retry_secs = delay.as_secs(),
                     "outbound tunnel poll failed; backing off"

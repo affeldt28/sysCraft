@@ -16,10 +16,13 @@ async function handler({ request }: { request: Request }) {
 	const response = await auth().handler(request);
 	if (request.method === 'POST' && action) {
 		const requestId = crypto.randomUUID();
+		const { logEvent } = await import('@/lib/server/logger');
 		response.headers.set('x-request-id', requestId);
-		process.stdout.write(
-			`${JSON.stringify({ requestId, operation: action, result: response.status })}\n`,
-		);
+		logEvent(response.ok ? 'info' : 'warn', 'syscraft-web', 'auth', {
+			requestId,
+			operation: action,
+			result: response.status,
+		});
 		if (!response.ok || action === 'auth.sign-out') {
 			const { audit } = await import('@/lib/server/infrastructure');
 			await audit(actor, action, 'session', null, response.ok ? 'Success' : 'Rejected');
