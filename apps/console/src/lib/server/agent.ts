@@ -3,12 +3,30 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
-import { agentIdentitySchema, checkAgentCompatibility } from '@syscraft/api-contract';
+import {
+	type AgentStatus,
+	agentIdentitySchema,
+	checkAgentCompatibility,
+} from '@syscraft/api-contract';
 import type { z } from 'zod';
 import { enrollments } from './enrollment';
 import { ControlError, errorCodes } from './errors';
 import { recordAgentRpcMetric } from './metrics';
 import { capability } from './operation-security';
+
+const IDENTITY_CACHE_TTL_MS = 30_000;
+const IDENTITY_CACHE_MAX = 512;
+const identityCache = new Map<string, { data: AgentStatus; expiresAt: number }>();
+
+export function invalidateAgentIdentityCache(ref?: string): void {
+	if (!ref) {
+		identityCache.clear();
+		return;
+	}
+	for (const key of identityCache.keys()) {
+		if (key.startsWith(`${ref}:`)) identityCache.delete(key);
+	}
+}
 
 export async function requestAgent(
 	ref: string,
@@ -184,24 +202,50 @@ export async function agentQuery<T>(
 	schema: z.ZodType<T>,
 	requestId: string,
 	env: Record<string, string | undefined> = process.env,
+	options?: { skipCache?: boolean },
 ) {
 	const expectedIdentity = ref.startsWith('remote:')
 		? await (await import('./agent-credentials')).resolveAgentIdentity(ref, env)
 		: enrollments(env)[ref]?.identity;
 	if (!expectedIdentity) throw new ControlError('agent_unavailable', requestId);
-	const identity = agentIdentitySchema.safeParse(
-		await requestAgent(ref, '/api/v1/status', requestId, env),
-	);
-	if (!identity.success || identity.data.identity !== expectedIdentity)
-		throw new ControlError('agent_unavailable', requestId);
-	if (!checkAgentCompatibility(identity.data.api_version, identity.data.version).compatible) {
-		throw new ControlError('unsupported_operation', requestId);
+
+	const cacheKey = `${ref}:${expectedIdentity}`;
+	const now = Date.now();
+	const cached =
+		!options?.skipCache && path !== '/api/v1/status' ? identityCache.get(cacheKey) : undefined;
+	let statusData: AgentStatus;
+	if (cached && cached.expiresAt > now) {
+		statusData = cached.data;
+	} else {
+		const identity = agentIdentitySchema.safeParse(
+			await requestAgent(ref, '/api/v1/status', requestId, env),
+		);
+		if (!identity.success || identity.data.identity !== expectedIdentity) {
+			identityCache.delete(cacheKey);
+			throw new ControlError('agent_unavailable', requestId);
+		}
+		if (!checkAgentCompatibility(identity.data.api_version, identity.data.version).compatible) {
+			identityCache.delete(cacheKey);
+			throw new ControlError('unsupported_operation', requestId);
+		}
+		statusData = identity.data;
+		if (identityCache.size >= IDENTITY_CACHE_MAX) {
+			const oldest = identityCache.keys().next().value;
+			if (oldest !== undefined) identityCache.delete(oldest);
+		}
+		identityCache.set(cacheKey, { data: statusData, expiresAt: now + IDENTITY_CACHE_TTL_MS });
 	}
-	const result = schema.safeParse(
-		path === '/api/v1/status' ? identity.data : await requestAgent(ref, path, requestId, env),
-	);
-	if (!result.success) throw new ControlError('agent_unavailable', requestId);
-	return result.data;
+
+	try {
+		const result = schema.safeParse(
+			path === '/api/v1/status' ? statusData : await requestAgent(ref, path, requestId, env),
+		);
+		if (!result.success) throw new ControlError('agent_unavailable', requestId);
+		return result.data;
+	} catch (error) {
+		if (path !== '/api/v1/status') identityCache.delete(cacheKey);
+		throw error;
+	}
 }
 
 // Streaming uses the same enrolled private transport, never a browser-supplied URL.

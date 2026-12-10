@@ -7,6 +7,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import { agentQuery } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
+import { mapWithConcurrency } from './concurrency';
 import { database } from './db';
 import { auditEvents, dockerResources, operations, servers } from './db/schema';
 import { ControlError } from './errors';
@@ -16,29 +17,27 @@ import { componentId, ensureWorker, publicOperation } from './operations';
 
 export async function proxies(requestId: string) {
 	const hosts = await database().db.select().from(servers);
-	return Promise.all(
-		hosts.map(async (host) => {
-			try {
-				return {
-					server: { id: host.id, name: host.name },
-					observation: await agentQuery(
-						host.endpointRef,
-						`/api/v1/proxy/${host.id}`,
-						proxyObservationSchema,
-						requestId,
-					),
-					error: null,
-				};
-			} catch (error) {
-				if (!(error instanceof ControlError)) throw error;
-				return {
-					server: { id: host.id, name: host.name },
-					observation: null,
-					error: error.code,
-				};
-			}
-		}),
-	);
+	return mapWithConcurrency(hosts, 4, async (host) => {
+		try {
+			return {
+				server: { id: host.id, name: host.name },
+				observation: await agentQuery(
+					host.endpointRef,
+					`/api/v1/proxy/${host.id}`,
+					proxyObservationSchema,
+					requestId,
+				),
+				error: null,
+			};
+		} catch (error) {
+			if (!(error instanceof ControlError)) throw error;
+			return {
+				server: { id: host.id, name: host.name },
+				observation: null,
+				error: error.code,
+			};
+		}
+	});
 }
 export async function commandProxy(value: ProxyCommand, actor: string) {
 	const input = proxyCommandSchema.parse(value);

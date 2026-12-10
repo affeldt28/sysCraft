@@ -24,7 +24,7 @@ import {
 	verifiedAgentReleaseSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
-import { agentQuery } from './agent';
+import { agentQuery, invalidateAgentIdentityCache } from './agent';
 import {
 	encryptAgentToken,
 	generateSecretToken,
@@ -53,7 +53,7 @@ import {
 	websites,
 } from './db/schema';
 import { ControlError } from './errors';
-import { audit, pollServer } from './infrastructure';
+import { audit, pollServer, pruneExpiredSnapshots } from './infrastructure';
 
 const SUPPORTED_PROTOCOL_VERSION = SYSCRAFT_COMPATIBILITY.protocolVersion;
 const CREDENTIAL_LIFETIME_DAYS = 90;
@@ -475,6 +475,7 @@ export async function rotateAgentCredential(serverId: string, actor: string, env
 		};
 	});
 
+	invalidateAgentIdentityCache(`remote:${serverId}`);
 	return rotated;
 }
 
@@ -513,6 +514,7 @@ export async function revokeAgentCredential(serverId: string, actor: string) {
 		});
 	});
 	disconnectAgentSession(serverId);
+	invalidateAgentIdentityCache(`remote:${serverId}`);
 	return { serverId, revokedAt: now.toISOString() };
 }
 
@@ -576,9 +578,7 @@ export async function recordAgentHeartbeat(
 				networkTx: null,
 			})
 			.onConflictDoNothing();
-		await database()
-			.db.delete(snapshots)
-			.where(lt(snapshots.timestamp, new Date(now.getTime() - 7 * 86_400_000)));
+		await pruneExpiredSnapshots(now);
 	}
 
 	let reconciledOperations = 0;
@@ -866,18 +866,49 @@ export async function fleetOverview(
 		(s) => (!groupSet || groupSet.has(s.id)) && (!labelSet || labelSet.has(s.id)),
 	);
 
+	const memberGroupsByServer = new Map<string, string[]>();
+	for (const m of allMembers) {
+		const list = memberGroupsByServer.get(m.serverId) ?? [];
+		list.push(m.groupId);
+		memberGroupsByServer.set(m.serverId, list);
+	}
+	const labelsByServer = new Map<string, Record<string, string>>();
+	for (const l of allLabels) {
+		const rec = labelsByServer.get(l.serverId) ?? {};
+		rec[l.key] = l.value;
+		labelsByServer.set(l.serverId, rec);
+	}
+	const credByServer = new Map(allCredentials.map((c) => [c.serverId, c]));
+	const websiteCountByServer = new Map<string, number>();
+	for (const w of allWebsites) {
+		websiteCountByServer.set(w.serverId, (websiteCountByServer.get(w.serverId) ?? 0) + 1);
+	}
+	const dbCountByServer = new Map<string, number>();
+	for (const d of allDbInstances) {
+		dbCountByServer.set(d.serverId, (dbCountByServer.get(d.serverId) ?? 0) + 1);
+	}
+	const reposByServer = new Map<string, (typeof allRepositories)[number][]>();
+	for (const r of allRepositories) {
+		const list = reposByServer.get(r.serverId) ?? [];
+		list.push(r);
+		reposByServer.set(r.serverId, list);
+	}
+	const securityByServer = new Map(allSecurity.map((s) => [s.serverId, s]));
+	const reservationsByServer = new Map<string, (typeof activeReservations)[number][]>();
+	for (const r of activeReservations) {
+		const list = reservationsByServer.get(r.serverId) ?? [];
+		list.push(r);
+		reservationsByServer.set(r.serverId, list);
+	}
+
 	const serverSummaries = filtered.map((row) => {
 		const state = deriveConnectionState(row, now);
-		const memberGroupIds = allMembers
-			.filter((m) => m.serverId === row.id)
-			.map((m) => m.groupId);
-		const labels = Object.fromEntries(
-			allLabels.filter((l) => l.serverId === row.id).map((l) => [l.key, l.value]),
-		);
-		const cred = allCredentials.find((c) => c.serverId === row.id);
-		const siteCount = allWebsites.filter((w) => w.serverId === row.id).length;
-		const dbCount = allDbInstances.filter((d) => d.serverId === row.id).length;
-		const repos = allRepositories.filter((r) => r.serverId === row.id);
+		const memberGroupIds = memberGroupsByServer.get(row.id) ?? [];
+		const labels = labelsByServer.get(row.id) ?? {};
+		const cred = credByServer.get(row.id);
+		const siteCount = websiteCountByServer.get(row.id) ?? 0;
+		const dbCount = dbCountByServer.get(row.id) ?? 0;
+		const repos = reposByServer.get(row.id) ?? [];
 		const backupHealth =
 			repos.length === 0
 				? ('none' as const)
@@ -886,7 +917,7 @@ export async function fleetOverview(
 					: repos.every((r) => r.health === 'checked' || r.health === 'ready')
 						? ('healthy' as const)
 						: ('uninitialized' as const);
-		const sec = allSecurity.find((s) => s.serverId === row.id);
+		const sec = securityByServer.get(row.id);
 		const securityHealth = !sec
 			? ('unconfigured' as const)
 			: sec.ownership === 'managed' && sec.desired
@@ -894,7 +925,7 @@ export async function fleetOverview(
 					? ('managed' as const)
 					: ('pending' as const)
 				: ('external' as const);
-		const reservations = activeReservations.filter((r) => r.serverId === row.id);
+		const reservations = reservationsByServer.get(row.id) ?? [];
 
 		return {
 			id: row.id,
@@ -1696,5 +1727,56 @@ export async function listFleetOperations() {
 		.from(fleetOperations)
 		.orderBy(desc(fleetOperations.createdAt))
 		.limit(25);
-	return Promise.all(parents.map((p) => getFleetOperation(p.id)));
+	if (parents.length === 0) return [];
+	const parentIds = parents.map((p) => p.id);
+	const allTargets = await database()
+		.db.select({
+			target: fleetOperationTargets,
+			serverName: servers.name,
+		})
+		.from(fleetOperationTargets)
+		.innerJoin(servers, eq(servers.id, fleetOperationTargets.serverId))
+		.where(inArray(fleetOperationTargets.fleetOperationId, parentIds))
+		.orderBy(fleetOperationTargets.orderIndex);
+
+	const targetsByOp = new Map<string, typeof allTargets>();
+	for (const row of allTargets) {
+		const list = targetsByOp.get(row.target.fleetOperationId) ?? [];
+		list.push(row);
+		targetsByOp.set(row.target.fleetOperationId, list);
+	}
+
+	return parents.map((parent) => ({
+		id: parent.id,
+		type: parent.type,
+		status: parent.status,
+		concurrencyLimit: parent.concurrencyLimit,
+		rolloutStrategy: parent.rolloutStrategy,
+		createdAt: parent.createdAt.toISOString(),
+		startedAt: parent.startedAt?.toISOString() ?? null,
+		completedAt: parent.completedAt?.toISOString() ?? null,
+		targets: (targetsByOp.get(parent.id) ?? []).map(({ target, serverName }) => ({
+			id: target.id,
+			serverId: target.serverId,
+			serverName,
+			status: target.status,
+			errorCode: target.errorCode,
+			safeMessage: target.safeMessage,
+			result: target.result
+				? Object.fromEntries(
+						Object.entries(target.result).map(([k, v]) => [
+							k,
+							typeof v === 'string' ||
+							typeof v === 'number' ||
+							typeof v === 'boolean' ||
+							v === null
+								? v
+								: String(v),
+						]),
+					)
+				: null,
+			startedAt: target.startedAt?.toISOString() ?? null,
+			completedAt: target.completedAt?.toISOString() ?? null,
+		})),
+	}));
 }

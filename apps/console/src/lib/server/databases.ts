@@ -4,7 +4,7 @@ import {
 	databaseInstanceCreateSchema,
 	databaseInstanceObservationSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requestAgent } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
@@ -71,35 +71,144 @@ async function credentials(row: typeof databaseInstances.$inferSelect) {
 export async function listDatabaseInstances() {
 	ensureWorker();
 	const rows = await database()
-		.db.select({ instance: databaseInstances, serverName: servers.name })
+		.db.select({
+			instance: databaseInstances,
+			serverName: servers.name,
+			endpointRef: servers.endpointRef,
+			agentIdentity: servers.agentIdentity,
+		})
 		.from(databaseInstances)
 		.innerJoin(servers, eq(servers.id, databaseInstances.serverId))
 		.where(isNull(databaseInstances.deletedAt))
 		.orderBy(desc(databaseInstances.createdAt));
-	return Promise.all(
-		rows.map(async ({ instance: row, serverName }) => {
-			const [latest] = await database()
-				.db.select()
-				.from(operations)
-				.where(
-					and(
-						eq(operations.resourceId, row.id),
-						eq(operations.resourceType, 'database_instance'),
-						sql`${operations.type} LIKE 'database_instance_%'`,
-					),
-				)
-				.orderBy(desc(operations.createdAt))
-				.limit(1);
+	if (rows.length === 0) return [];
+
+	const instanceIds = rows.map((r) => r.instance.id);
+	const monitorCredIds = [...new Set(rows.map((r) => r.instance.monitorCredentialId))];
+	const { db } = database();
+
+	const [opRows, credRows, dbRows, userRows, assocRows, grantRows] = await Promise.all([
+		db
+			.select()
+			.from(operations)
+			.where(
+				and(
+					inArray(operations.resourceId, instanceIds),
+					eq(operations.resourceType, 'database_instance'),
+					sql`${operations.type} LIKE 'database_instance_%'`,
+				),
+			)
+			.orderBy(desc(operations.createdAt)),
+		db
+			.select()
+			.from(databaseCredentials)
+			.where(inArray(databaseCredentials.id, monitorCredIds)),
+		db
+			.select({
+				id: managedDatabases.id,
+				instanceId: managedDatabases.instanceId,
+				name: managedDatabases.name,
+				observedState: managedDatabases.observedState,
+			})
+			.from(managedDatabases)
+			.where(
+				and(
+					inArray(managedDatabases.instanceId, instanceIds),
+					isNull(managedDatabases.deletedAt),
+				),
+			),
+		db
+			.select({
+				id: databaseUsers.id,
+				instanceId: databaseUsers.instanceId,
+				username: databaseUsers.username,
+				status: databaseUsers.status,
+				accountHost: databaseUsers.accountHost,
+			})
+			.from(databaseUsers)
+			.where(
+				and(
+					inArray(databaseUsers.instanceId, instanceIds),
+					isNull(databaseUsers.deletedAt),
+				),
+			),
+		db
+			.select({
+				association: databaseAssociations,
+				websiteName: websites.name,
+				containerName: dockerResources.name,
+				websiteState: websites.observedState,
+			})
+			.from(databaseAssociations)
+			.leftJoin(websites, eq(websites.id, databaseAssociations.websiteId))
+			.leftJoin(
+				dockerResources,
+				eq(dockerResources.id, databaseAssociations.containerResourceId),
+			)
+			.where(inArray(databaseAssociations.instanceId, instanceIds)),
+		db.select().from(databaseGrants).where(inArray(databaseGrants.instanceId, instanceIds)),
+	]);
+
+	const latestOpByInstance = new Map<string, (typeof opRows)[number]>();
+	for (const op of opRows) {
+		if (!latestOpByInstance.has(op.resourceId)) latestOpByInstance.set(op.resourceId, op);
+	}
+	const credById = new Map(credRows.map((c) => [c.id, c]));
+	const dbsByInstance = new Map<
+		string,
+		Array<{ id: string; name: string; observedState: string }>
+	>();
+	for (const d of dbRows) {
+		const list = dbsByInstance.get(d.instanceId) ?? [];
+		list.push({ id: d.id, name: d.name, observedState: d.observedState });
+		dbsByInstance.set(d.instanceId, list);
+	}
+	const usersByInstance = new Map<
+		string,
+		Array<{ id: string; username: string; status: string; accountHost: string | null }>
+	>();
+	for (const u of userRows) {
+		const list = usersByInstance.get(u.instanceId) ?? [];
+		list.push({ id: u.id, username: u.username, status: u.status, accountHost: u.accountHost });
+		usersByInstance.set(u.instanceId, list);
+	}
+	const assocsByInstance = new Map<
+		string,
+		Array<
+			(typeof assocRows)[number]['association'] & {
+				websiteDeleted: boolean;
+				name: string;
+			}
+		>
+	>();
+	for (const { association, websiteState, websiteName, containerName } of assocRows) {
+		const list = assocsByInstance.get(association.instanceId) ?? [];
+		list.push({
+			...association,
+			websiteDeleted: websiteState === 'deleted',
+			name: websiteName ?? containerName ?? 'Removed resource',
+		});
+		assocsByInstance.set(association.instanceId, list);
+	}
+	const grantsByInstance = new Map<string, (typeof grantRows)[number][]>();
+	for (const grant of grantRows) {
+		const list = grantsByInstance.get(grant.instanceId) ?? [];
+		list.push(grant);
+		grantsByInstance.set(grant.instanceId, list);
+	}
+
+	const { mapWithConcurrency } = await import('./concurrency');
+	return mapWithConcurrency(
+		rows,
+		4,
+		async ({ instance: row, serverName, endpointRef, agentIdentity }) => {
+			const latest = latestOpByInstance.get(row.id);
 			let observation = databaseInstanceObservationSchema.safeParse(latest?.result);
 			let state = row.observedState;
 			if (!['unknown', 'provisioning', 'deleted'].includes(row.observedState)) {
 				try {
-					const host = await server(row.serverId),
-						identity = await resolveAgentIdentity(host.endpointRef);
-					const [credential] = await database()
-						.db.select()
-						.from(databaseCredentials)
-						.where(eq(databaseCredentials.id, row.monitorCredentialId));
+					const identity = agentIdentity ?? (await resolveAgentIdentity(endpointRef));
+					const credential = credById.get(row.monitorCredentialId);
 					if (!identity || !credential) throw new ControlError('agent_unavailable');
 					const body = JSON.stringify({
 						resource_id: row.id,
@@ -112,7 +221,7 @@ export async function listDatabaseInstances() {
 					});
 					observation = databaseInstanceObservationSchema.safeParse(
 						await requestAgent(
-							host.endpointRef,
+							endpointRef,
 							'/api/v1/databases/probe',
 							crypto.randomUUID(),
 							process.env,
@@ -126,54 +235,6 @@ export async function listDatabaseInstances() {
 					observation = databaseInstanceObservationSchema.safeParse(null);
 				}
 			}
-			const databases = await database()
-				.db.select({
-					id: managedDatabases.id,
-					name: managedDatabases.name,
-					observedState: managedDatabases.observedState,
-				})
-				.from(managedDatabases)
-				.where(
-					and(
-						eq(managedDatabases.instanceId, row.id),
-						isNull(managedDatabases.deletedAt),
-					),
-				);
-			const accounts = await database()
-				.db.select({
-					id: databaseUsers.id,
-					username: databaseUsers.username,
-					status: databaseUsers.status,
-					accountHost: databaseUsers.accountHost,
-				})
-				.from(databaseUsers)
-				.where(and(eq(databaseUsers.instanceId, row.id), isNull(databaseUsers.deletedAt)));
-			const associationRows = await database()
-				.db.select({
-					association: databaseAssociations,
-					websiteName: websites.name,
-					containerName: dockerResources.name,
-					websiteState: websites.observedState,
-				})
-				.from(databaseAssociations)
-				.leftJoin(websites, eq(websites.id, databaseAssociations.websiteId))
-				.leftJoin(
-					dockerResources,
-					eq(dockerResources.id, databaseAssociations.containerResourceId),
-				)
-				.where(eq(databaseAssociations.instanceId, row.id));
-			const associations = associationRows.map(
-				({ association, websiteState, websiteName, containerName }) => ({
-					...association,
-					websiteDeleted: websiteState === 'deleted',
-					name: websiteName ?? containerName ?? 'Removed resource',
-				}),
-			);
-
-			const grants = await database()
-				.db.select()
-				.from(databaseGrants)
-				.where(eq(databaseGrants.instanceId, row.id));
 			return {
 				...publicDatabaseInstance(row),
 				observedState: state,
@@ -181,14 +242,14 @@ export async function listDatabaseInstances() {
 				cpuCores: row.cpuCores,
 				memoryMib: row.memoryMib,
 				maxConnections: row.maxConnections,
-				databases,
-				users: accounts,
-				associations,
-				grants,
+				databases: dbsByInstance.get(row.id) ?? [],
+				users: usersByInstance.get(row.id) ?? [],
+				associations: assocsByInstance.get(row.id) ?? [],
+				grants: grantsByInstance.get(row.id) ?? [],
 				observation: observation.success ? observation.data : null,
 				operation: latest ? publicOperation(latest) : null,
 			};
-		}),
+		},
 	);
 }
 export async function createDatabaseInstance(

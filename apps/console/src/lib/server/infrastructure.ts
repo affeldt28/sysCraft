@@ -18,10 +18,24 @@ import { auditEvents, servers, settings, snapshots } from './db/schema';
 import { enrollments, validateRegistration } from './enrollment';
 import { ControlError } from './errors';
 
+const INFO_CACHE_MAX = 256;
+const SNAPSHOT_PRUNE_INTERVAL_MS = 5 * 60_000;
+let lastSnapshotPruneAt = 0;
+
 const infoCache = new Map<
 	string,
 	{ value: import('@syscraft/api-contract').SystemInfo; updatedAt: number }
 >();
+
+export async function pruneExpiredSnapshots(now = new Date()) {
+	const ts = now.getTime();
+	if (ts - lastSnapshotPruneAt < SNAPSHOT_PRUNE_INTERVAL_MS) return;
+	lastSnapshotPruneAt = ts;
+	await database()
+		.db.delete(snapshots)
+		.where(lt(snapshots.timestamp, new Date(ts - 7 * 86_400_000)));
+}
+
 async function cachedInfo(row: typeof servers.$inferSelect, requestId: string) {
 	const cached = infoCache.get(row.id);
 	if (cached && Date.now() - cached.updatedAt < 300000) return cached;
@@ -32,6 +46,10 @@ async function cachedInfo(row: typeof servers.$inferSelect, requestId: string) {
 		requestId,
 	);
 	const entry = { value, updatedAt: Date.now() };
+	if (infoCache.size >= INFO_CACHE_MAX) {
+		const oldest = infoCache.keys().next().value;
+		if (oldest !== undefined) infoCache.delete(oldest);
+	}
 	infoCache.set(row.id, entry);
 	return entry;
 }
@@ -131,9 +149,7 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 					networkTx: metrics.network_tx_bytes_per_second,
 				})
 				.onConflictDoNothing();
-		await database()
-			.db.delete(snapshots)
-			.where(lt(snapshots.timestamp, new Date(now.getTime() - 7 * 86400000)));
+		await pruneExpiredSnapshots(now);
 		return {
 			server: publicServer({
 				...row,
