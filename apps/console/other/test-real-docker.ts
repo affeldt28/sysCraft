@@ -51,7 +51,7 @@ const directory = await mkdtemp(join(tmpdir(), 'syscraft-real-engine-')),
 	token = randomBytes(32).toString('hex'),
 	identity = 'isolated-real-engine',
 	project = crypto.randomUUID();
-const start = (volumeRoot?: string) =>
+const start = (volumeRoot?: string, restic = process.env.SYSCRAFT_RESTIC_BIN) =>
 	spawn(resolve('../../target/debug/syscraft-agent'), [], {
 		env: {
 			...process.env,
@@ -62,6 +62,7 @@ const start = (volumeRoot?: string) =>
 			SYSCRAFT_BACKUP_ROOT: join(directory, 'backups'),
 			SYSCRAFT_DOCKER_SOCKET: socket,
 			SYSCRAFT_VOLUME_ROOT: volumeRoot,
+			SYSCRAFT_RESTIC_BIN: restic,
 		},
 		stdio: 'ignore',
 	});
@@ -273,6 +274,89 @@ while true; do sleep 1 & wait; done`,
 			run_id: crypto.randomUUID(),
 			consistency: 'offline',
 		});
+		const retentionPolicy = crypto.randomUUID();
+		const retention = { last: 1, hourly: 0, daily: 0, weekly: 0, monthly: 0, yearly: 0 };
+		const retain = async () =>
+			backup({
+				command: 'backup',
+				source: { type: 'volume', volume_id: volume.resource_id },
+				policy_id: retentionPolicy,
+				run_id: crypto.randomUUID(),
+				consistency: 'best_effort',
+			});
+		const forgotten = await retain();
+		const retained = await retain();
+		const review = {
+			resource_id: volume.resource_id,
+			policy_id: retentionPolicy,
+			retention,
+		};
+		const preview = await run(backupOperation({ command: 'retention_preview', ...review }));
+		assert.equal(preview.status, 'Succeeded', JSON.stringify(preview));
+		assert.deepEqual((preview.result as { preview: string[] }).preview, [
+			forgotten.snapshot.id,
+		]);
+		const wrapper = join(directory, 'restic-retention-fixture');
+		const checkpoint = join(directory, 'restic-forget-completed');
+		const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+		const restic = shellQuote(process.env.SYSCRAFT_RESTIC_BIN);
+		await writeFile(
+			wrapper,
+			[
+				'#!/bin/sh',
+				'if [ "${5:-}" = forget ] && [ "${6:-}" = -- ]; then',
+				`  ${restic} "$@" || exit "$?"`,
+				`  : > ${shellQuote(checkpoint)}`,
+				'  kill -STOP "$$"',
+				'  exit 1',
+				'fi',
+				`exec ${restic} "$@"`,
+				'',
+			].join('\n'),
+			{ mode: 0o700 },
+		);
+		const graceful = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGTERM');
+		await graceful;
+		agent = start(undefined, wrapper);
+		await ready();
+		const application = backupOperation({
+			command: 'retention_apply',
+			...review,
+			approved: [forgotten.snapshot.id],
+		});
+		assert.equal((await submit(application)).status, 'Running');
+		let forgot = false;
+		for (let attempt = 0; attempt < 200 && !forgot; attempt++) {
+			forgot = await stat(checkpoint).then(
+				() => true,
+				() => false,
+			);
+			if (!forgot) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		assert(forgot, 'Restic did not reach the post-forget checkpoint');
+		const killed = new Promise((resolve) => agent.once('exit', resolve));
+		agent.kill('SIGKILL');
+		await killed;
+		agent = start();
+		await ready();
+		const reconciled = await run(application);
+		assert.equal(reconciled.status, 'Succeeded', JSON.stringify(reconciled));
+		assert.deepEqual(reconciled.result, {
+			removed: [forgotten.snapshot.id],
+			verification: 'repository_checked',
+			full_data: false,
+		});
+		await backup({
+			command: 'verify_files',
+			snapshot_id: retained.snapshot.id,
+			resource_id: volume.resource_id,
+			policy_id: retentionPolicy,
+			resource_type: 'volume',
+		});
+		process.stdout.write(
+			'Recovered retention after killing the agent at the Restic commit boundary.\n',
+		);
 		const testRestore = backupOperation({
 			command: 'test_volume',
 			snapshot_id: saved.snapshot.id,

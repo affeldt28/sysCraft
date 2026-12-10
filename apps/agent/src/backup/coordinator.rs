@@ -332,6 +332,27 @@ pub async fn execute(
             overwrite_resource_id.as_deref(),
         ))
         .await?
+    } else if let Request::RetentionApply {
+        resource_id,
+        policy_id,
+        retention,
+        approved,
+    } = &spec.request
+    {
+        let survivors = session
+            .retention_survivors(resource_id, policy_id, retention, approved)
+            .await?;
+        {
+            let mut journal = store.journal.lock().await;
+            journal
+                .backup_recovery
+                .entry(operation.id.clone())
+                .or_default()
+                .retention_survivors = Some(survivors.clone());
+            store.save(&journal).await?;
+        }
+        let removed = session.forget_reviewed(approved, &survivors).await?;
+        json!({"removed":removed,"verification":"repository_checked","full_data":false})
     } else {
         repository_command(&session, &spec.request).await?
     };
@@ -360,13 +381,54 @@ pub async fn execute(
     }
     Ok(())
 }
+pub(crate) async fn recover_retention(
+    store: &Store,
+    operation: &Operation,
+    spec: &Spec,
+) -> std::result::Result<Option<Value>, ApiError> {
+    let Request::RetentionApply { approved, .. } = &spec.request else {
+        return Ok(None);
+    };
+    let recovery = store
+        .journal
+        .lock()
+        .await
+        .backup_recovery
+        .get(&operation.id)
+        .cloned();
+    let Some(recovery) = recovery else {
+        return Ok(None);
+    };
+    let Some(survivors) = recovery.retention_survivors else {
+        return Ok(None);
+    };
+    spec.validate(operation)?;
+    let session = Session::open(
+        &root(),
+        &store.identity,
+        spec.repository.clone(),
+        spec.limits.clone(),
+        false,
+    )?;
+    session
+        .verify_retention_removal(approved, &survivors)
+        .await?;
+    if let Some(workspace) = recovery.workspace {
+        super::repository::remove_recorded_workspace(&root(), &workspace)?;
+    }
+    Ok(Some(
+        json!({"removed":approved,"verification":"repository_checked","full_data":false}),
+    ))
+}
+
 async fn repository_command(session: &Session, request: &Request) -> Result<Value> {
     match request {
         Request::Backup { .. }
         | Request::VerifyFiles { .. }
         | Request::RestoreDatabase { .. }
         | Request::TestVolume { .. }
-        | Request::RestoreVolume { .. } => Err(BackupError::Validation),
+        | Request::RestoreVolume { .. }
+        | Request::RetentionApply { .. } => Err(BackupError::Validation),
         Request::Initialize => session.initialize().await,
         Request::Inspect => session.inspect().await,
         Request::Check { full_data } => session.check(*full_data).await,
@@ -388,17 +450,6 @@ async fn repository_command(session: &Session, request: &Request) -> Result<Valu
         } => Ok(
             json!({"preview":session.retention_candidates(resource_id, policy_id, retention).await?}),
         ),
-        Request::RetentionApply {
-            resource_id,
-            policy_id,
-            retention,
-            approved,
-        } => {
-            let removed = session
-                .apply_retention(resource_id, policy_id, retention, approved)
-                .await?;
-            Ok(json!({"removed":removed,"verification":"repository_checked","full_data":false}))
-        }
         Request::Prune => {
             session.prune().await?;
             Ok(json!({"pruned":true,"verification":"repository_checked","full_data":false}))

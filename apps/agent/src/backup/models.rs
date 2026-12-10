@@ -102,6 +102,8 @@ pub struct Manifest {
 /// Non-secret cleanup intent survives agent restarts. It never authorizes adoption of unknown objects.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct RecoveryState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_survivors: Option<Vec<String>>,
     #[serde(default)]
     pub volume_exchange: Option<VolumeExchange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

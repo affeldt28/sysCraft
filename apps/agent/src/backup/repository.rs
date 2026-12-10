@@ -544,6 +544,19 @@ impl Session {
         retention: &Retention,
         approved: &[String],
     ) -> Result<Vec<String>> {
+        let survivors = self
+            .retention_survivors(resource, policy, retention, approved)
+            .await?;
+        self.forget_reviewed(approved, &survivors).await
+    }
+
+    pub(crate) async fn retention_survivors(
+        &self,
+        resource: &str,
+        policy: &str,
+        retention: &Retention,
+        approved: &[String],
+    ) -> Result<Vec<String>> {
         if approved.is_empty()
             || approved.len() > 1000
             || approved.windows(2).any(|pair| pair[0] >= pair[1])
@@ -569,22 +582,41 @@ impl Session {
         }) {
             return Err(BackupError::Ownership);
         }
+        Ok(before
+            .into_iter()
+            .filter(|snapshot| approved.binary_search(&snapshot.id).is_err())
+            .map(|snapshot| snapshot.id)
+            .collect())
+    }
+
+    pub(crate) async fn forget_reviewed(
+        &self,
+        approved: &[String],
+        survivors: &[String],
+    ) -> Result<Vec<String>> {
         let mut args = vec!["forget".into(), "--".into()];
         args.extend_from_slice(approved);
         self.command(&args).await?;
+        self.verify_retention_removal(approved, survivors).await?;
+        Ok(approved.to_vec())
+    }
+
+    pub(crate) async fn verify_retention_removal(
+        &self,
+        approved: &[String],
+        survivors: &[String],
+    ) -> Result<()> {
         let remaining = self.snapshots().await?;
         if remaining
             .iter()
             .any(|snapshot| approved.binary_search(&snapshot.id).is_ok())
-            || before.iter().any(|snapshot| {
-                approved.binary_search(&snapshot.id).is_err()
-                    && !remaining.iter().any(|other| other.id == snapshot.id)
-            })
+            || survivors
+                .iter()
+                .any(|id| !remaining.iter().any(|other| other.id == *id))
         {
             return Err(BackupError::Integrity);
         }
-        self.check(false).await?;
-        Ok(approved.to_vec())
+        self.check(false).await.map(|_| ())
     }
 
     pub async fn prune(&self) -> Result<()> {
