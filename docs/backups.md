@@ -119,14 +119,37 @@ Keep independently usable repository recovery exports and off-host copies of
 local repositories. Preserve the agent ownership journal with the corresponding
 managed workload storage when that infrastructure must be recovered.
 
-Run these commands with Docker Compose from the deployment checkout. The
-destination for the dump must be private, encrypted storage on a recoverable
-system. The dump includes authentication records and encrypted application
-secrets.
+Run these commands with Docker Compose from the deployment checkout. Keep the
+compatibility record with the dump and retain the protected deployment
+configuration separately. The dump includes authentication records and
+encrypted application secrets. Its destination must be private, encrypted
+storage on a recoverable system.
+
+Define this function in the shell on both the source and replacement hosts.
+The deployment revision identifies the exact SysCraft build, and the baseline
+hash identifies its PostgreSQL schema. The keyring entry describes the
+encrypted credential envelope format without including keys.
+
+```sh
+syscraft_recovery_compatibility() {
+  revision=$(git rev-parse HEAD) || return
+  schema=$(git hash-object apps/console/drizzle/0000_syscraft.sql) || return
+  postgres_version=$(docker compose -f ops/production/compose.yaml exec -T postgres \
+    psql -X -At --username=syscraft_cluster_admin --dbname=syscraft \
+    --command 'SHOW server_version_num') || return
+  printf '%s\n' \
+    "syscraft_revision=$revision" \
+    "schema_baseline=$schema" \
+    "postgres_major=$((postgres_version / 10000))" \
+    'agent_protocol=v1' 'snapshot_manifest=1' 'restic_repository=2' \
+    'credential_envelope=1'
+}
+```
 
 ```sh
 umask 077
 : "${SYSCRAFT_RECOVERY_MEDIA:?Set the encrypted recovery mount}"
+syscraft_recovery_compatibility > "$SYSCRAFT_RECOVERY_MEDIA/control-plane.compat" || exit 1
 docker compose -f ops/production/compose.yaml exec -T postgres \
   pg_dump --format=custom --no-owner --no-privileges \
   --username=syscraft_cluster_admin --dbname=syscraft \
@@ -137,10 +160,17 @@ On an isolated replacement host, restore the matching version and protected
 configuration. Start only the PostgreSQL service. Provision the
 `syscraft_control` role and an empty `syscraft` database using the existing
 deployment bootstrap, before running application setup. Restore into this
-empty database as the application owner.
+empty database as the application owner. Compare its recovery compatibility
+record before importing.
 
 ```sh
 : "${SYSCRAFT_RECOVERY_MEDIA:?Set the encrypted recovery mount}"
+expected=$(cat "$SYSCRAFT_RECOVERY_MEDIA/control-plane.compat") || exit 1
+actual=$(syscraft_recovery_compatibility) || exit 1
+if [ "$expected" != "$actual" ]; then
+  printf '%s\n' 'Recovery compatibility mismatch. Start the recorded SysCraft revision and PostgreSQL major before importing.' >&2
+  exit 1
+fi
 docker compose -f ops/production/compose.yaml exec -T postgres \
   pg_restore --exit-on-error --single-transaction --no-owner --no-privileges \
   --username=syscraft_cluster_admin --role=syscraft_control --dbname=syscraft \
