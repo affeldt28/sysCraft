@@ -151,6 +151,8 @@ pub struct Journal {
     pub operations: BTreeMap<String, Receipt>,
     #[serde(default)]
     pub operation_order: Vec<String>,
+    #[serde(default)]
+    pub agent_updates: Vec<crate::updater::AgentUpdateRecord>,
 }
 impl Journal {
     pub fn record_operation(&mut self, receipt: Receipt) {

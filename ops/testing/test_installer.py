@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ if Path("/var/lib/syscraft").exists() or Path("/usr/local/bin/syscraft").exists(
 SOURCE = Path("/input")
 DATA = Path("/var/lib/syscraft")
 CONFIG = Path("/etc/syscraft")
-MOCK = r'''#!/usr/bin/python3
+MOCK = f"#!{sys.executable}\n" + r'''
 import hashlib, json, os, pathlib, shutil, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -39,6 +40,10 @@ if name in ('curl', 'wget'):
         sys.exit(22)
     else:
         shutil.copyfile(os.environ['FIXTURE_ARCHIVE'], destination)
+elif name == 'ss':
+    port = os.environ.get('FIXTURE_BUSY_PORT', '')
+    if port:
+        print(f'LISTEN 0 128 0.0.0.0:{port} 0.0.0.0:*')
 elif name == 'docker':
     if args[:2] == ['context', 'inspect']:
         print(os.environ.get('FIXTURE_CONTEXT', 'unix:///var/run/docker.sock'))
@@ -52,6 +57,12 @@ elif name == 'docker':
             print(os.environ.get('FIXTURE_AVAILABLE_TAG', 'v0.2.0'))
         elif args[-3:] == ['ps', '-q', 'console']:
             print('previous-console')
+        elif args[-3:] == ['ps', '-q', 'postgres']:
+            print('running-postgres')
+        elif 'pg_dump' in args:
+            print('-- fixture pg_dump')
+        elif 'psql' in args:
+            print(os.environ.get('FIXTURE_LIVE_MIGRATIONS', '1'))
         elif args[-1] == 'prepare':
             for key in ('auth-secret', 'agent-token', 'app.env', 'agent.env'):
                 target = pathlib.Path('/etc/syscraft') / key
@@ -81,11 +92,11 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        for command in ('uname', 'id', 'mkdir', 'chmod', 'cat', 'cmp', 'grep', 'flock', 'mktemp', 'tar', 'gzip', 'rm', 'sed', 'install', 'readlink', 'ln', 'mv', 'sh', 'dirname', 'touch'):
+        for command in ('uname', 'id', 'mkdir', 'chmod', 'cat', 'cmp', 'grep', 'flock', 'mktemp', 'tar', 'gzip', 'rm', 'sed', 'install', 'readlink', 'ln', 'mv', 'sh', 'dirname', 'touch', 'awk', 'sha256sum', 'df', 'date', 'ls', 'tr'):
             executable = shutil.which(command)
             if executable:
                 (self.bin / command).symlink_to(executable)
-        for command in ('docker', 'curl', 'wget', 'apt-get', 'dpkg', 'dpkg-query'):
+        for command in ('docker', 'curl', 'wget', 'apt-get', 'dpkg', 'dpkg-query', 'ss'):
             script = self.bin / command
             script.write_text(MOCK)
             script.chmod(0o755)
@@ -94,10 +105,10 @@ class InstallerTests(unittest.TestCase):
         self.password.chmod(0o600)
         self.archive = self.root / 'source.tar.gz'
         with tarfile.open(self.archive, 'w:gz') as archive:
-            for relative in ('install.sh', 'Dockerfile', 'syscraft', 'ops/production/compose.yaml', 'ops/production/Caddyfile', 'ops/containers/healthcheck.ts', 'apps/console/drizzle/0000_syscraft.sql'):
+            for relative in ('install.sh', 'Dockerfile', 'syscraft', 'ops/production/compose.yaml', 'ops/production/Caddyfile', 'ops/containers/healthcheck.ts', 'apps/console/drizzle/0000_syscraft.sql', 'apps/console/drizzle/meta/_journal.json'):
                 archive.add(SOURCE / relative, arcname='syscraft-main/' + relative)
         self.log = self.root / 'commands'
-        self.env = {**os.environ, 'PATH': str(self.bin), 'SYSCRAFT_PUBLIC_URL': 'https://panel.example.com', 'SYSCRAFT_ADMIN_EMAIL': 'admin@example.com', 'SYSCRAFT_ADMIN_PASSWORD_FILE': str(self.password), 'SYSCRAFT_NONINTERACTIVE': '1', 'FIXTURE_ARCHIVE': str(self.archive), 'FIXTURE_LOG': str(self.log), 'DOCKER_FIXTURE': str(self.bin / 'docker-template')}
+        self.env = {**os.environ, 'PATH': str(self.bin), 'SYSCRAFT_PUBLIC_URL': 'https://panel.example.com', 'SYSCRAFT_ADMIN_EMAIL': 'admin@example.com', 'SYSCRAFT_ADMIN_PASSWORD_FILE': str(self.password), 'SYSCRAFT_NONINTERACTIVE': '1', 'SYSCRAFT_MIN_FREE_MB': '1', 'FIXTURE_ARCHIVE': str(self.archive), 'FIXTURE_LOG': str(self.log), 'DOCKER_FIXTURE': str(self.bin / 'docker-template')}
         (self.bin / 'docker-template').write_text(MOCK)
         (self.bin / 'docker-template').chmod(0o755)
         self.addCleanup(lambda: shutil.rmtree(DATA, ignore_errors=True))
@@ -143,8 +154,14 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(any(command[0] == 'wget' for command in self.commands()))
         self.assertFalse(any('edge' in command for command in self.commands()))
 
-    def test_refuses_remote_daemon_and_invalid_origin_or_ref(self):
-        for values in ({'FIXTURE_CONTEXT': 'tcp://remote:2375'}, {'SYSCRAFT_PUBLIC_URL': 'http://panel.example.com'}, {'SYSCRAFT_REF': '../main'}):
+    def test_refuses_remote_daemon_port_conflict_checksum_mismatch_and_invalid_origin(self):
+        for values in (
+            {'FIXTURE_CONTEXT': 'tcp://remote:2375'},
+            {'SYSCRAFT_PUBLIC_URL': 'http://panel.example.com'},
+            {'SYSCRAFT_REF': '../main'},
+            {'FIXTURE_BUSY_PORT': '443'},
+            {'SYSCRAFT_RELEASE_SHA256': '0' * 64},
+        ):
             with self.subTest(values=values):
                 result = self.execute(**values)
                 self.assertNotEqual(result.returncode, 0)
@@ -175,7 +192,13 @@ class InstallerTests(unittest.TestCase):
             env={**self.env, **changes}, capture_output=True, text=True, timeout=20,
         )
 
-    def test_update_requires_offered_tag_and_preserves_installation(self):
+    def rollback(self, **changes):
+        return subprocess.run(
+            ['/bin/sh', '/usr/local/bin/syscraft', 'rollback'],
+            env={**self.env, **changes}, capture_output=True, text=True, timeout=20,
+        )
+
+    def test_update_requires_offered_tag_and_preserves_installation_and_supports_safe_rollback(self):
         self.assertEqual(self.execute().returncode, 0)
         current = (DATA / 'installer/current').resolve()
         administrator = (DATA / 'postgres/administrator').read_text()
@@ -192,6 +215,19 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any(command[-1] == 'setup' for command in self.commands()))
         self.assertTrue(any(any(arg.endswith('/refs/tags/v0.2.0') for arg in command)
                             for command in self.commands()))
+        self.assertTrue(any(p.name.startswith('pre-upgrade-') and p.name.endswith('.sql.gz') for p in (DATA / 'backups').iterdir()))
+
+        # Refuses rollback if live database migrations advanced beyond previous release.
+        refused_rb = self.rollback(FIXTURE_LIVE_MIGRATIONS='2')
+        self.assertNotEqual(refused_rb.returncode, 0)
+        self.assertIn('schema migrations advanced', refused_rb.stderr)
+
+        # Safe rollback succeeds when database schema remains compatible.
+        rb = self.rollback()
+        self.assertEqual(rb.returncode, 0, rb.stderr)
+        self.assertEqual((DATA / 'installer/current').resolve(), current)
+        history = (DATA / 'installer/upgrade-history.jsonl').read_text().splitlines()
+        self.assertGreaterEqual(len(history), 3)
 
     def test_update_rejects_changed_schema_and_restores_runtime_on_failure(self):
         self.assertEqual(self.execute().returncode, 0)

@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { type ChildProcess, spawn } from 'node:child_process';
+import { createHash, createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -367,8 +368,66 @@ try {
 	);
 	assert.equal(partialResult.targets.find((t) => t.serverId === overview.b.id)?.status, 'Failed');
 
+	// Verify real signed agent_update binary staging & verification over the outbound tunnel on Alpha.
+	const alphaBinCopy = join(alpha.dir, 'bin/syscraft-agent');
+	await import('node:fs/promises').then((fs) =>
+		fs.mkdir(join(alpha.dir, 'bin'), { recursive: true }),
+	);
+	await copyFile(agentBin, alphaBinCopy);
+	alpha.child.kill('SIGTERM');
+	await new Promise((r) => setTimeout(r, 800));
+	spawnAgent('alpha', {
+		SYSCRAFT_CONTROL_PLANE_URL: baseUrl,
+		SYSCRAFT_AGENT_BINARY_PATH: alphaBinCopy,
+		SYSCRAFT_AGENT_UPDATE_ALLOW_LOCAL: '1',
+	});
+	await waitFor(async () => {
+		const res = await agentQuery(
+			`remote:${overview.a.id}`,
+			'/api/v1/status',
+			agentIdentitySchema,
+			'acc-upd-ready',
+		);
+		return res.identity === 'syscraft-agent-alpha-001' ? res : null;
+	}, 'Agent Alpha to reconnect with writable binary path');
+
+	const pkgVersion = JSON.parse(await readFile(join(repoRoot, 'version.json'), 'utf8'))
+		.version as string;
+	const binHash = createHash('sha256')
+		.update(await readFile(agentBin))
+		.digest('hex');
+	const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+	const releaseTag = `v${pkgVersion}`;
+	const signingKey = 'fleet-test-release-signing-key-32chars';
+	process.env.SYSCRAFT_AGENT_RELEASE_SIGNING_KEY = signingKey;
+	const sig = createHmac('sha256', signingKey)
+		.update(`syscraft-agent-release-v1\n${releaseTag}\n${pkgVersion}\nv1\n${arch}\n${binHash}`)
+		.digest('hex');
+	const updateOp = await createFleetOperation(
+		{
+			type: 'agent_update',
+			serverIds: [overview.a.id],
+			rolloutStrategy: 'staggered',
+			concurrencyLimit: 1,
+			release: {
+				version: pkgVersion,
+				protocolVersion: 'v1',
+				architecture: arch,
+				sha256: binHash,
+				signature: sig,
+				releaseTag,
+				downloadUrl: `file://${agentBin}`,
+			},
+			idempotencyKey: crypto.randomUUID(),
+		},
+		adminId,
+	);
+	const updateResult = await executeFleetOperation(updateOp.id, adminId);
+	assert.equal(updateResult.status, 'Succeeded', JSON.stringify(updateResult));
+	assert.ok(existsSync(`${alphaBinCopy}.previous`), 'Expected .previous backup binary');
+
 	process.stdout.write(
-		'Multi-agent fleet acceptance PASSED: 2 live Rust agents enrolled, heartbeated, tunnel-queried, reconnected, rotated, revoked, and verified.\n',
+		'Multi-agent fleet acceptance PASSED: 2 live Rust agents enrolled, heartbeated, tunnel-queried, reconnected, rotated, revoked, updated, and verified.\n',
 	);
 } finally {
 	for (const child of children) {

@@ -1,0 +1,27 @@
+[Unit]
+Description=SysCraft Host Agent
+Documentation=https://github.com/affeldt28/syscraft
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/syscraft/agent.env
+ExecStart=/usr/local/libexec/syscraft/syscraft-agent
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+MemoryMax=512M
+TasksMax=256
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/syscraft /run/syscraft /usr/local/libexec/syscraft
+RuntimeDirectory=syscraft
+RuntimeDirectoryMode=0700
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

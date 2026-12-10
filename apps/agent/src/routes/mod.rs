@@ -91,6 +91,8 @@ pub fn router_with_store_and_monitor(
         .route("/api/v1/system/info", get(info))
         .route("/api/v1/system/metrics", get(metrics))
         .route("/api/v1/metrics/prometheus", get(metrics_prometheus))
+        .route("/api/v1/agent/update", axum::routing::post(agent_update))
+        .route("/api/v1/agent/updates", get(agent_updates))
         .route("/api/v1/system/disks", get(disks))
         .route("/api/v1/system/services", get(services))
         .route("/api/v1/docker/containers", get(containers))
@@ -243,12 +245,13 @@ async fn observe(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let operation = path.split('/').take(5).collect::<Vec<_>>().join("/");
     let is_sse = path.ends_with("/logs/follow");
-    let timeout_secs =
-        if path.starts_with("/api/v1/security") || path.starts_with("/api/v1/websites") {
-            25
-        } else {
-            10
-        };
+    let timeout_secs = if path == "/api/v1/agent/update" {
+        120
+    } else if path.starts_with("/api/v1/security") || path.starts_with("/api/v1/websites") {
+        25
+    } else {
+        10
+    };
     let mut response = if is_sse {
         next.run(request).await
     } else {
@@ -493,4 +496,35 @@ async fn security_managed(
     Ok(Json(
         crate::security::management::managed_observation(&state.operations, &id).await?,
     ))
+}
+
+async fn agent_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<crate::updater::AgentUpdateResponse>, ApiError> {
+    if body.len() > 8192 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-syscraft-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-syscraft-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    let req: crate::updater::AgentUpdateRequest =
+        serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
+    crate::updater::apply_update(&state.operations, req)
+        .await
+        .map(Json)
+}
+
+async fn agent_updates(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<crate::updater::AgentUpdateRecord>>, ApiError> {
+    let journal = state.operations.journal.lock().await;
+    Ok(Json(journal.agent_updates.clone()))
 }

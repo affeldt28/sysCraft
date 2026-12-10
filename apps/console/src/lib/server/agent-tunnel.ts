@@ -226,7 +226,7 @@ export async function dispatchTunnelRequest(
 				if (index >= 0) session.queue.splice(index, 1);
 				reject(new ControlError('request_timeout', requestId));
 			},
-			Math.min(30_000, Math.max(50, timeoutMs)),
+			Math.min(120_000, Math.max(50, timeoutMs)),
 		);
 		const pending: PendingCall = { envelope, resolve, reject, timer };
 		if (session.waiter) {

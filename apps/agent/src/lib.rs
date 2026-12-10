@@ -27,3 +27,4 @@ pub mod database_websites;
 
 pub mod remote;
 pub mod security;
+pub mod updater;

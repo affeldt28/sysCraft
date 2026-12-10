@@ -50,6 +50,90 @@ prepare_directories() {
   if [ ! -d /var/lib/syscraft/postgres ]; then mkdir /var/lib/syscraft/postgres; chmod 711 /var/lib/syscraft/postgres; fi
 }
 
+check_disk_space() {
+  if ! command -v df >/dev/null 2>&1; then return; fi
+  installer_min_mb=${SYSCRAFT_MIN_FREE_MB:-1024}
+  case "$installer_min_mb" in ''|*[!0-9]*) die 'SYSCRAFT_MIN_FREE_MB must be a positive integer.';; esac
+  installer_free_kb=$(df -Pk /var/lib/syscraft 2>/dev/null | awk 'NR==2 {print $4}') || return 0
+  case "$installer_free_kb" in ''|*[!0-9]*) return 0;; esac
+  installer_req_kb=$((installer_min_mb * 1024))
+  [ "$installer_free_kb" -ge "$installer_req_kb" ] ||
+    die "Insufficient disk space in /var/lib/syscraft (need at least ${installer_min_mb} MiB free)."
+}
+
+check_ports() {
+  [ ! -f "$installer_config/install-complete" ] || return 0
+  [ "${SYSCRAFT_SKIP_PORT_CHECK:-0}" != 1 ] || return 0
+  command -v ss >/dev/null 2>&1 || return 0
+  installer_ports="127.0.0.1:3000"
+  if [ "$SYSCRAFT_HTTPS_PROXY" = caddy ]; then
+    installer_ports="80 443 3000"
+  fi
+  installer_listeners=$(ss -H -lnt 2>/dev/null || true)
+  for installer_port_spec in $installer_ports; do
+    case "$installer_port_spec" in
+      127.0.0.1:3000)
+        if printf '%s\n' "$installer_listeners" | grep -Eq '(127\.0\.0\.1|\*|0\.0\.0\.0|\[::\]):3000([[:space:]]|$)'; then
+          die 'Port 3000 is already in use. Stop or reconfigure the conflicting service manually (SysCraft never stops existing services).'
+        fi
+        ;;
+      *)
+        if printf '%s\n' "$installer_listeners" | grep -Eq ":${installer_port_spec}([[:space:]]|$)"; then
+          die "Port ${installer_port_spec} is already in use by an existing web server (Nginx, Apache, Traefik, Plesk, etc.). Use SYSCRAFT_HTTPS_PROXY=external or free port ${installer_port_spec}; SysCraft never stops existing services."
+        fi
+        ;;
+    esac
+  done
+}
+
+verify_checksum() {
+  installer_archive="$1"
+  if [ -n "${SYSCRAFT_RELEASE_SHA256:-}" ]; then
+    command -v sha256sum >/dev/null 2>&1 || die 'Install sha256sum (coreutils) to verify release checksums.'
+    printf '%s\n' "$SYSCRAFT_RELEASE_SHA256" | grep -Eq '^[a-f0-9]{64}$' || die 'SYSCRAFT_RELEASE_SHA256 must be 64 lowercase hex characters.'
+    installer_actual_sha=$(sha256sum "$installer_archive" | awk '{print $1}')
+    [ "$installer_actual_sha" = "$SYSCRAFT_RELEASE_SHA256" ] ||
+      die "Downloaded archive SHA-256 mismatch (expected $SYSCRAFT_RELEASE_SHA256, got $installer_actual_sha)."
+  fi
+}
+
+migration_count() {
+  installer_journal="$1/apps/console/drizzle/meta/_journal.json"
+  if [ -f "$installer_journal" ]; then
+    installer_count=$(grep -c '"idx"' "$installer_journal" 2>/dev/null || true)
+    case "$installer_count" in ''|0) printf '1';; *) printf '%s' "$installer_count";; esac
+  else
+    printf '1'
+  fi
+}
+
+record_history() {
+  installer_event="$1"
+  installer_from="$2"
+  installer_to="$3"
+  installer_outcome="$4"
+  installer_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf 'unknown')
+  printf '{"timestamp":"%s","action":"%s","from":"%s","to":"%s","outcome":"%s"}\n' \
+    "$installer_ts" "$installer_event" "$installer_from" "$installer_to" "$installer_outcome" \
+    >>"$installer_root/upgrade-history.jsonl"
+  chmod 600 "$installer_root/upgrade-history.jsonl"
+}
+
+prune_releases() {
+  installer_keep_cur=$(readlink "$installer_root/current" 2>/dev/null || true)
+  installer_keep_prev=$(readlink "$installer_root/previous" 2>/dev/null || true)
+  installer_kept=0
+  for installer_dir in $(ls -1dt "$installer_root"/releases/release.* 2>/dev/null || true); do
+    if [ "$installer_dir" = "$installer_keep_cur" ] || [ "$installer_dir" = "$installer_keep_prev" ]; then
+      continue
+    fi
+    installer_kept=$((installer_kept + 1))
+    if [ "$installer_kept" -gt 1 ]; then
+      rm -rf -- "$installer_dir"
+    fi
+  done
+}
+
 docker_packages() {
   [ "${SYSCRAFT_INSTALL_DOCKER:-1}" = 1 ] || die 'Docker is missing. Install Docker Engine and its Compose plugin, then retry.'
   [ -r /etc/os-release ] || die 'Install Docker Engine and its Compose plugin before installing SysCraft on this distribution.'
@@ -185,6 +269,9 @@ EOF
 check_update() {
   installer_previous=$(readlink "$installer_root/current") ||
     die 'An installer-managed SysCraft installation is required.'
+  docker compose -f "$installer_previous/ops/production/compose.yaml" \
+    exec -T console bun ops/containers/healthcheck.ts console </dev/null ||
+    die 'The current SysCraft control plane is unhealthy. Resolve readiness issues before upgrading.'
   installer_available=$(docker compose -f "$installer_previous/ops/production/compose.yaml" \
     exec -T console bun ops/containers/check-release.ts --tag </dev/null) ||
     die 'Could not verify the release. Check that the console is running and can reach GitHub.'
@@ -203,15 +290,77 @@ restore_runtime() {
   fi
 }
 
+backup_before_upgrade() {
+  installer_pg=$(docker compose -f "$installer_previous/ops/production/compose.yaml" ps -q postgres 2>/dev/null || true)
+  [ -n "$installer_pg" ] || return 0
+  installer_dump="/var/lib/syscraft/backups/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf '%s' "$$").sql.gz"
+  log "Capturing pre-upgrade PostgreSQL snapshot to $installer_dump."
+  if docker compose -f "$installer_previous/ops/production/compose.yaml" \
+    exec -T postgres pg_dump -U syscraft_cluster_admin -d syscraft 2>/dev/null | gzip >"$installer_dump"; then
+    chmod 600 "$installer_dump"
+  else
+    rm -f -- "$installer_dump"
+    die 'Pre-upgrade PostgreSQL snapshot failed. Aborting upgrade before applying changes.'
+  fi
+}
+
+perform_rollback() {
+  [ -f "$installer_config/install-complete" ] || die 'No completed SysCraft installation found to roll back.'
+  installer_current=$(readlink "$installer_root/current") || die 'Missing current release symlink.'
+  installer_previous=$(readlink "$installer_root/previous") || die 'No previous release is available for rollback.'
+  [ -d "$installer_previous" ] || die 'Previous release directory no longer exists.'
+  [ -f "$installer_root/rollback-image" ] || die 'No previous application image is recorded for rollback.'
+  installer_previous_image=$(cat "$installer_root/rollback-image")
+  installer_current_ref=$(cat "$installer_current/source-ref" 2>/dev/null || printf 'unknown')
+  installer_prev_ref=$(cat "$installer_previous/source-ref" 2>/dev/null || printf 'unknown')
+
+  installer_cur_migrations=$(migration_count "$installer_current")
+  installer_prev_migrations=$(migration_count "$installer_previous")
+  installer_live_migrations=''
+  installer_pg=$(docker compose -f "$installer_current/ops/production/compose.yaml" ps -q postgres 2>/dev/null || true)
+  if [ -n "$installer_pg" ]; then
+    installer_live_migrations=$(docker compose -f "$installer_current/ops/production/compose.yaml" \
+      exec -T postgres psql -U syscraft_cluster_admin -d syscraft -Atc 'SELECT count(*) FROM drizzle.__drizzle_migrations;' 2>/dev/null || true)
+  fi
+  if [ "$installer_cur_migrations" -gt "$installer_prev_migrations" ] || \
+     { [ -n "$installer_live_migrations" ] && [ "$installer_live_migrations" -gt "$installer_prev_migrations" ] 2>/dev/null; }; then
+    record_history rollback "$installer_current_ref" "$installer_prev_ref" refused_schema_incompatible
+    die "Rollback refused: database schema migrations advanced beyond $installer_prev_ref ($installer_prev_migrations -> ${installer_live_migrations:-$installer_cur_migrations}). Restore from a pre-upgrade SQL backup manually."
+  fi
+
+  log "Rolling back SysCraft from $installer_current_ref to $installer_prev_ref."
+  if ! restore_runtime; then
+    record_history rollback "$installer_current_ref" "$installer_prev_ref" failed
+    die 'Rollback failed while restarting the previous runtime.'
+  fi
+  ln -s "$installer_previous" "$installer_root/current.next.$$"
+  mv -Tf "$installer_root/current.next.$$" "$installer_root/current"
+  printf '%s\n' "$installer_prev_ref" >"$installer_config/install-complete"
+  record_history rollback "$installer_current_ref" "$installer_prev_ref" succeeded
+  log "Rollback to $installer_prev_ref completed and verified."
+}
+
 main() {
   installer_update=''
+  installer_rollback=0
   case "${1:-}" in
-    -h|--help) printf '%s\n' 'Usage: sudo sh install.sh [--non-interactive]' 'Variables: SYSCRAFT_REF (main), SYSCRAFT_PUBLIC_URL, SYSCRAFT_ADMIN_EMAIL, SYSCRAFT_ADMIN_NAME,' 'SYSCRAFT_ADMIN_PASSWORD_FILE, SYSCRAFT_HTTPS_PROXY (caddy|external), SYSCRAFT_INSTALL_DOCKER (1|0).'; return;;
+    -h|--help)
+      printf '%s\n' \
+        'Usage: sudo sh install.sh [--non-interactive | --update <tag> | --rollback]' \
+        'Variables: SYSCRAFT_REF (main), SYSCRAFT_PUBLIC_URL, SYSCRAFT_ADMIN_EMAIL, SYSCRAFT_ADMIN_NAME,' \
+        'SYSCRAFT_ADMIN_PASSWORD_FILE, SYSCRAFT_HTTPS_PROXY (caddy|external), SYSCRAFT_INSTALL_DOCKER (1|0),' \
+        'SYSCRAFT_RELEASE_SHA256, SYSCRAFT_MIN_FREE_MB (1024).'
+      return
+      ;;
     --update)
-      [ "$#" = 2 ] && printf '%s\n' "$2" | grep -Eq '^v?(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})$' ||
+      [ "$#" = 2 ] && printf '%s\n' "$2" | grep -Eq '^v?(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})(-[0-9A-Za-z.-]+)?$' ||
         die 'Usage: sudo syscraft update <release-tag>'
-      case "$2" in *[!v0-9.]*) die 'Invalid release tag.';; esac
+      case "$2" in *[!a-zA-Z0-9._-]*) die 'Invalid release tag.';; esac
       installer_update=$2
+      SYSCRAFT_NONINTERACTIVE=1
+      ;;
+    --rollback)
+      installer_rollback=1
       SYSCRAFT_NONINTERACTIVE=1
       ;;
     --non-interactive) SYSCRAFT_NONINTERACTIVE=1;;
@@ -226,6 +375,15 @@ main() {
   exec 9>"$installer_root/install.lock"
   flock -n 9 || die 'Another SysCraft installation is running.'
   installer_temp=$(mktemp -d /tmp/syscraft-install.XXXXXX)
+
+  if [ "$installer_rollback" = 1 ]; then
+    unset SYSCRAFT_PUBLIC_URL SYSCRAFT_ADMIN_EMAIL SYSCRAFT_ADMIN_NAME SYSCRAFT_HTTPS_PROXY SYSCRAFT_REF
+    configuration
+    check_docker
+    perform_rollback
+    return 0
+  fi
+
   if [ -n "$installer_update" ]; then
     # An update uses the installed configuration even when invoked with inherited overrides.
     unset SYSCRAFT_PUBLIC_URL SYSCRAFT_ADMIN_EMAIL SYSCRAFT_ADMIN_NAME SYSCRAFT_HTTPS_PROXY SYSCRAFT_REF
@@ -234,6 +392,8 @@ main() {
   fi
   configuration
   password
+  check_disk_space
+  check_ports
   check_docker
   if [ -n "$installer_update" ]; then check_update; fi
   command -v tar >/dev/null 2>&1 || die 'Install tar, then retry.'
@@ -248,6 +408,7 @@ main() {
   installer_release=$(mktemp -d "$installer_root/releases/release.XXXXXX")
   log "Downloading $installer_repository ($installer_ref)."
   download "https://codeload.github.com/$installer_repository/tar.gz/$installer_download_ref" "$installer_temp/source.tar.gz" || die 'Source download failed. Check repository visibility and the selected ref.'
+  verify_checksum "$installer_temp/source.tar.gz"
   tar -xzf "$installer_temp/source.tar.gz" -C "$installer_release" --strip-components=1
   for installer_file in install.sh Dockerfile syscraft ops/production/compose.yaml ops/production/Caddyfile ops/containers/healthcheck.ts; do
     [ -f "$installer_release/$installer_file" ] || die "The archive is missing $installer_file.";
@@ -259,14 +420,21 @@ main() {
     installer_console=$(docker compose -f "$installer_previous/ops/production/compose.yaml" ps -q console)
     installer_previous_image=$(docker inspect --format '{{.Image}}' "$installer_console") ||
       die 'Could not identify the running console image.'
+    printf '%s\n' "$installer_previous_image" >"$installer_root/rollback-image"
+    chmod 600 "$installer_root/rollback-image"
+    docker image tag "$installer_previous_image" "syscraft:rollback-previous" >/dev/null 2>&1 || true
+    backup_before_upgrade
   fi
   printf '%s\n' "$installer_ref" >"$installer_release/source-ref"
   if [ -n "$installer_update" ]; then
+    installer_previous_ref=$(cat "$installer_previous/source-ref" 2>/dev/null || printf 'unknown')
     log 'Building the selected release and waiting for readiness.'
     if ! sh "$installer_release/syscraft" up; then
+      record_history update "$installer_previous_ref" "$installer_ref" failed_restored
       restore_runtime || die 'Update failed and the previous runtime could not be restarted. Inspect sudo syscraft logs.'
       die 'Update failed. The previous runtime is running.'
     fi
+    record_history update "$installer_previous_ref" "$installer_ref" succeeded
   else
     log 'Building containers, provisioning PostgreSQL and the administrator, and waiting for readiness.'
     printf '%s' "$installer_password" | sh "$installer_release/syscraft" setup
@@ -278,6 +446,7 @@ main() {
   elif [ -e "$installer_root/current" ]; then die "$installer_root/current must be an installer-managed symlink."; fi
   ln -s "$installer_release" "$installer_root/current.next.$$"
   mv -Tf "$installer_root/current.next.$$" "$installer_root/current"
+  prune_releases
   launcher
   printf '%s\n' "$installer_ref" >"$installer_config/install-complete"
   log "SysCraft is running. Open $SYSCRAFT_PUBLIC_URL and sign in as $SYSCRAFT_ADMIN_EMAIL."

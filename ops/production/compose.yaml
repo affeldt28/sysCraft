@@ -5,21 +5,25 @@ services:
     build:
       context: ../..
       target: production
-    image: syscraft:local
+    image: ${SYSCRAFT_IMAGE:-syscraft:local}
     command: [bun, ops/containers/prepare.ts]
     environment:
       SYSCRAFT_PUBLIC_URL: ${SYSCRAFT_PUBLIC_URL:-}
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - /etc/syscraft:/etc/syscraft
       - /var/lib/syscraft/agent:/var/lib/syscraft/agent
       - /run/syscraft:/run/syscraft
   setup:
     profiles: [setup]
-    image: syscraft:local
+    image: ${SYSCRAFT_IMAGE:-syscraft:local}
     command: [bun, --env-file=/etc/syscraft/app.env, apps/console/other/container-setup.ts]
     environment:
       SYSCRAFT_ADMIN_EMAIL: ${SYSCRAFT_ADMIN_EMAIL:-}
       SYSCRAFT_ADMIN_NAME: ${SYSCRAFT_ADMIN_NAME:-}
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - /etc/syscraft:/etc/syscraft:ro
     depends_on:
@@ -29,9 +33,18 @@ services:
     build:
       context: ../..
       target: production
-    image: syscraft:local
+    image: ${SYSCRAFT_IMAGE:-syscraft:local}
     init: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -49,10 +62,19 @@ services:
       retries: 20
       start_period: 10s
   agent:
-    image: syscraft:local
+    image: ${SYSCRAFT_IMAGE:-syscraft:local}
     init: true
     restart: unless-stopped
-    command: [sh, -c, 'set -a; . /etc/syscraft/agent.env; set +a; exec /workspace/target/release/syscraft-agent']
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    command: [sh, -c, 'set -a; . /etc/syscraft/agent.env; set +a; exec /usr/local/bin/syscraft-agent']
     volumes:
       - /var/lib/syscraft:/var/lib/syscraft
       - /etc/syscraft/agent.env:/etc/syscraft/agent.env:ro
@@ -68,6 +90,15 @@ services:
     profiles: [edge]
     image: caddy:2.11.9-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     environment:
       SYSCRAFT_PUBLIC_URL: ${SYSCRAFT_PUBLIC_URL:-}
     ports:
@@ -89,6 +120,15 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     environment:
       POSTGRES_USER: syscraft_cluster_admin
       POSTGRES_DB: postgres

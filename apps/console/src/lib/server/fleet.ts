@@ -24,7 +24,7 @@ import {
 	verifiedAgentReleaseSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
-import { agentQuery, invalidateAgentIdentityCache } from './agent';
+import { agentQuery, invalidateAgentIdentityCache, requestAgent } from './agent';
 import {
 	encryptAgentToken,
 	generateSecretToken,
@@ -1523,12 +1523,57 @@ export async function executeFleetOperation(
 				);
 				const compatible = protocolCompatible(status.api_version, status.version);
 				if (!compatible) throw new ControlError('unsupported_operation');
+				const updateBody = JSON.stringify({
+					releaseTag: release.releaseTag,
+					version: release.version,
+					protocolVersion: release.protocolVersion,
+					architecture: release.architecture,
+					sha256: release.sha256,
+					...(release.downloadUrl ? { downloadUrl: release.downloadUrl } : {}),
+				});
+				const updateReply = await requestAgent(
+					host.endpointRef,
+					'/api/v1/agent/update',
+					requestId,
+					process.env,
+					90_000,
+					{ body: updateBody },
+				);
+				invalidateAgentIdentityCache(host.endpointRef);
+				const fetchPostStatus = () =>
+					agentQuery(
+						host.endpointRef,
+						'/api/v1/status',
+						agentIdentitySchema,
+						requestId,
+						process.env,
+						{ skipCache: true },
+					);
+				let postStatus: Awaited<ReturnType<typeof fetchPostStatus>>;
+				if ((updateReply as { status?: string })?.status === 'restarting') {
+					let lastError: unknown;
+					for (let attempt = 0; attempt < 3; attempt++) {
+						try {
+							postStatus = await fetchPostStatus();
+							lastError = undefined;
+							break;
+						} catch (err) {
+							lastError = err;
+							if (attempt < 2)
+								await new Promise((resolve) => setTimeout(resolve, 250));
+						}
+					}
+					if (lastError !== undefined) throw lastError;
+				} else {
+					postStatus = await fetchPostStatus();
+				}
 				resultPayload = {
 					verifiedRelease: release.releaseTag,
 					verifiedSha256: release.sha256,
 					previousVersion: status.version,
 					targetVersion: release.version,
-					postHealthStatus: status.status,
+					postHealthStatus: postStatus!.status,
+					updateReply,
 				};
 			}
 
@@ -1557,6 +1602,29 @@ export async function executeFleetOperation(
 	};
 
 	const pending = targets.filter((t) => t.status === 'Pending');
+	const runBatches = async (items: typeof pending, batchSize: number) => {
+		for (let i = 0; i < items.length; i += batchSize) {
+			const batch = items.slice(i, i + batchSize);
+			const results = await Promise.all(batch.map(runOne));
+			const remaining = items.slice(i + batchSize);
+			const failedInBatch = results.filter((ok) => !ok).length;
+			if (remaining.length > 0 && failedInBatch / batch.length >= 0.5) {
+				for (const skipped of remaining) {
+					await database()
+						.db.update(fleetOperationTargets)
+						.set({
+							status: 'Skipped',
+							safeMessage:
+								'Previous batch exceeded failure threshold; remaining rollout halted.',
+							completedAt: new Date(),
+						})
+						.where(eq(fleetOperationTargets.id, skipped.id));
+				}
+				break;
+			}
+		}
+	};
+
 	if (parent.rolloutStrategy === 'canary' && pending.length > 0) {
 		const [canary, ...rest] = pending;
 		const canaryOk = await runOne(canary!);
@@ -1572,15 +1640,11 @@ export async function executeFleetOperation(
 					.where(eq(fleetOperationTargets.id, skipped.id));
 			}
 		} else {
-			for (let i = 0; i < rest.length; i += parent.concurrencyLimit) {
-				await Promise.all(rest.slice(i, i + parent.concurrencyLimit).map(runOne));
-			}
+			await runBatches(rest, parent.concurrencyLimit);
 		}
 	} else {
 		const batchSize = parent.rolloutStrategy === 'staggered' ? 1 : parent.concurrencyLimit;
-		for (let i = 0; i < pending.length; i += batchSize) {
-			await Promise.all(pending.slice(i, i + batchSize).map(runOne));
-		}
+		await runBatches(pending, batchSize);
 	}
 
 	const finalTargets = await database()

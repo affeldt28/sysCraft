@@ -256,6 +256,20 @@ it('enrolls two remote agents, enforces credential lifecycle, routes tunnel RPCs
 							identity,
 						}),
 					});
+				} else if (env!.path === '/api/v1/agent/update') {
+					expect(env!.headers['x-syscraft-capability']).toBeTruthy();
+					submitTunnelReply(serverId, identity, {
+						callId: env!.callId,
+						status: 200,
+						body: JSON.stringify({
+							status: 'staged_restart_required',
+							previousVersion: '0.1.0',
+							targetVersion: '0.2.0',
+							releaseTag: 'v0.2.0',
+							sha256: 'a'.repeat(64),
+							binaryPath: '/usr/local/libexec/syscraft/syscraft-agent',
+						}),
+					});
 				} else {
 					expect(env!.headers['x-syscraft-capability']).toBeTruthy();
 					submitTunnelReply(serverId, identity, {
@@ -393,7 +407,7 @@ it('enrolls two remote agents, enforces credential lifecycle, routes tunnel RPCs
 			},
 			adminId,
 		);
-		const pumpUpdate = pumpAgent(enrolledA.serverId, enrolledA.identity, 1);
+		const pumpUpdate = pumpAgent(enrolledA.serverId, enrolledA.identity, 3);
 		const executed = await executeFleetOperation(fleetOp.id, adminId);
 		await pumpUpdate;
 		expect(executed.status).toBe('PartiallyFailed');
