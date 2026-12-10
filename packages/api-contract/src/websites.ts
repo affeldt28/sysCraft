@@ -453,3 +453,13 @@ export const websiteCloneSchema = z
 	})
 	.strict();
 export type WebsiteClone = z.infer<typeof websiteCloneSchema>;
+
+export const stagingUpdateProtectionSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		stagingWebsiteId: z.uuid(),
+		accessProtection: stagingAccessProtectionSchema,
+		safetyConfig: stagingSafetyConfigSchema.optional(),
+	})
+	.strict();
+export type StagingUpdateProtection = z.infer<typeof stagingUpdateProtectionSchema>;

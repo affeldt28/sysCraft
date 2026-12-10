@@ -488,7 +488,10 @@ export async function tick() {
 							row.payload,
 							receipt.status === 'Succeeded',
 						);
-					if (row.type === 'website_deploy' && terminal) {
+					if (
+						['website_deploy', 'staging_create', 'website_clone'].includes(row.type) &&
+						terminal
+					) {
 						await (await import('./database-websites')).finishWebsiteDatabase(
 							tx,
 							row.resourceId,
@@ -558,13 +561,24 @@ export async function tick() {
 						.set({
 							provisioningStatus: receipt.status,
 							updatedAt: new Date(),
+							...(receipt.status === 'Succeeded' &&
+							['staging_create', 'staging_refresh', 'staging_promote'].includes(
+								row.type,
+							)
+								? { lastSyncedAt: new Date() }
+								: {}),
 							...(observation.success
 								? {
 										observation: observation.data,
 										observedState: observation.data.status,
 										runtime: observation.data.runtime,
 										...(receipt.status === 'Succeeded' &&
-										row.type === 'website_deploy'
+										[
+											'website_deploy',
+											'staging_create',
+											'website_clone',
+											'staging_promote',
+										].includes(row.type)
 											? { lastDeploymentAt: new Date() }
 											: {}),
 									}
