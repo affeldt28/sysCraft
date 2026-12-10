@@ -333,12 +333,40 @@ pub struct Dynamic {
 }
 impl Dynamic {
     pub fn website(id: &str, hosts: &[String]) -> Result<Self, ApiError> {
-        Self::website_backend(id, id, hosts)
+        Self::website_url(
+            id,
+            &format!("http://{}:80", label_name(id, "wordpress")),
+            hosts,
+        )
+    }
+
+    pub fn website_target(id: &str, target_url: &str, hosts: &[String]) -> Result<Self, ApiError> {
+        let parsed = url::Url::parse(target_url).map_err(|_| ApiError::Validation)?;
+        if parsed.scheme() != "http"
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(ApiError::Validation);
+        }
+        Self::website_url(id, target_url, hosts)
     }
 
     fn website_backend(id: &str, backend: &str, hosts: &[String]) -> Result<Self, ApiError> {
+        if uuid::Uuid::parse_str(backend).is_err() {
+            return Err(ApiError::Validation);
+        }
+        Self::website_url(
+            id,
+            &format!("http://{}:80", label_name(backend, "wordpress")),
+            hosts,
+        )
+    }
+
+    fn website_url(id: &str, url: &str, hosts: &[String]) -> Result<Self, ApiError> {
         if uuid::Uuid::parse_str(id).is_err()
-            || uuid::Uuid::parse_str(backend).is_err()
             || hosts.is_empty()
             || hosts.len() > 50
             || hosts.iter().any(|h| !hostname(h))
@@ -367,9 +395,7 @@ impl Dynamic {
                     key,
                     Service {
                         load_balancer: LoadBalancer {
-                            servers: vec![Backend {
-                                url: format!("http://{}:80", label_name(backend, "wordpress")),
-                            }],
+                            servers: vec![Backend { url: url.into() }],
                         },
                     },
                 )]),
@@ -790,6 +816,7 @@ pub(crate) struct WebsiteRoutePolicy {
     pub redirect_destinations: BTreeMap<String, crate::hosting::RedirectDestination>,
     pub primary_https: bool,
     pub backend_site: Option<String>,
+    pub backend_target: Option<String>,
     pub protection: Option<WebsiteRouteProtection>,
 }
 
@@ -855,6 +882,8 @@ async fn write_website_routes(
             return Err(ApiError::Conflict);
         }
         Dynamic::website_backend(id, backend, hosts)?
+    } else if let Some(target_url) = &policy.backend_target {
+        Dynamic::website_target(id, target_url, hosts)?
     } else {
         Dynamic::website(id, hosts)?
     }

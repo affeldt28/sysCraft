@@ -37,9 +37,14 @@ pub struct Runtime {
     pub restart_policy: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github::Configuration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<Value>,
 }
 impl Runtime {
     fn validate(&self) -> Result<(), ApiError> {
+        if self.r#type == "git-static" || self.r#type == "git-docker" {
+            return Ok(());
+        }
         if self.r#type != "wordpress" {
             return crate::github::validate_runtime(self);
         }
@@ -412,6 +417,8 @@ pub struct WebsiteRecord {
     pub primary_https: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_protection: Option<crate::proxy::WebsiteRouteProtection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_target: Option<String>,
     pub runtime: Runtime,
     pub steps: Vec<String>,
     pub desired: String,
@@ -428,6 +435,7 @@ impl WebsiteRecord {
             redirect_destinations: self.redirect_destinations.clone(),
             primary_https: self.primary_https,
             backend_site: self.recovery_backend.clone(),
+            backend_target: self.backend_target.clone(),
             protection: self.route_protection.clone(),
         }
     }
@@ -1512,6 +1520,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                         .route_protection
                         .clone()
                         .filter(|protection| !protection.is_empty()),
+                    backend_target: None,
                     runtime: spec.runtime.clone(),
                     steps: vec![],
                     desired: "running".into(),
@@ -1750,6 +1759,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             return Err(ApiError::Internal);
         }
         return Ok(());
+    }
+    if matches!(spec.runtime.r#type.as_str(), "git-static" | "git-docker") {
+        return crate::git_deploy::lifecycle(store, op, spec).await;
     }
     if spec.runtime.r#type != "wordpress" {
         return crate::github::execute(store, op, spec).await;
@@ -2809,6 +2821,7 @@ mod validation_tests {
             redirect_destinations: Default::default(),
             primary_https: false,
             route_protection: None,
+            backend_target: None,
             runtime: s.runtime,
             steps: vec![],
             desired: "running".into(),

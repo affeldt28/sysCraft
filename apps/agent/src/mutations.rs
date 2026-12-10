@@ -244,6 +244,9 @@ pub async fn execute(store: &Store, op: &Operation) -> Result<(), ApiError> {
     if let Action::WebsiteOperation { spec } = &op.request {
         return Box::pin(crate::hosting::execute(store, op, spec)).await;
     }
+    if let Action::GitDeployOperation { spec } = &op.request {
+        return Box::pin(crate::git_deploy::execute(store, op, spec)).await;
+    }
     if let Action::ProxyOperation { spec } = &op.request {
         return Box::pin(crate::proxy::execute(store, op, spec)).await;
     }
@@ -818,6 +821,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                     .unwrap_or(&spec.command)
             )),
             Action::WebsiteOperation { spec } => Some(format!("website_{}", spec.command)),
+            Action::GitDeployOperation { spec } => Some(format!("git_{}", spec.command)),
             _ => None,
         },
         id: op.id.clone(),

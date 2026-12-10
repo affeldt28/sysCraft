@@ -59,6 +59,9 @@ pub enum Action {
     WebsiteOperation {
         spec: Box<crate::hosting::WebsiteSpec>,
     },
+    GitDeployOperation {
+        spec: Box<crate::git_deploy::GitDeploySpec>,
+    },
     ContainerCreate {
         config: Box<ContainerConfig>,
     },
@@ -453,6 +456,7 @@ impl Operation {
             Action::BackupOperation { spec } => spec.validate(self),
             Action::DatabaseOperation { spec } => spec.validate(self),
             Action::WebsiteOperation { spec } => spec.validate(self),
+            Action::GitDeployOperation { spec } => spec.validate(self),
             Action::ProxyOperation { spec } => spec.validate(self),
             Action::ContainerCreate { config } => config.validate(),
             Action::ContainerResources { limits } => limits.validate(),
