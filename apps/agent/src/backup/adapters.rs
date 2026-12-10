@@ -398,7 +398,7 @@ async fn quiesce_volume(
 async fn capture_volume(
     store: &Store,
     op: &Operation,
-    session: &Session,
+    temporary_bytes: u64,
     volume_id: &str,
     offline: bool,
     payload: &Path,
@@ -440,7 +440,7 @@ async fn capture_volume(
     };
     super::coordinator::stage(store, op, "reading_volume_archive", 25).await?;
     let raw = payload.join("files.raw.tar");
-    let maximum = session.limits.temporary_bytes / 3;
+    let maximum = temporary_bytes / 3;
     docker_stream::archive(&docker, &container.docker_id, &path, &raw, maximum).await?;
     let normalized = payload.join("files.tar");
     normalize_archive(&raw, &normalized, maximum)?;
@@ -655,7 +655,7 @@ impl Drop for ReaderGuard {
 async fn capture_database(
     store: &Store,
     op: &Operation,
-    session: &Session,
+    limits: &super::models::Limits,
     source: &DatabaseSource,
     payload: &Path,
 ) -> std::result::Result<(Value, u64), ApiError> {
@@ -747,7 +747,7 @@ async fn capture_database(
    if routines{argv.push("--routines".into());}
 if events{argv.push("--events".into());}argv.extend(["--".into(),name.as_str().into()]);(argv,vec![])
   };
-  let bytes=docker_stream::command_to_file(&docker,&h.owned.docker_id,argv,env,Some(&output),None,session.limits.temporary_bytes/3).await?;
+  let bytes=docker_stream::command_to_file(&docker,&h.owned.docker_id,argv,env,Some(&output),None,limits.temporary_bytes/3).await?;
   h.finish().await?;
   Ok::<_,ApiError>((json!({"engine":engine,"engine_version":version,"database_name":name.as_str(),"routines":routines,"events":events,"dump_format":if engine==Engine::Postgres{"postgres_custom"}else{"mariadb_sql"}}),bytes))
  }.await;
@@ -801,7 +801,8 @@ pub async fn capture(
     private_directory(&payload)?;
     let (metadata, bytes, files) = match source {
         Source::Database { database } => {
-            let (meta, bytes) = capture_database(store, op, session, database, &payload).await?;
+            let (meta, bytes) =
+                capture_database(store, op, &session.limits, database, &payload).await?;
             (
                 meta,
                 bytes,
@@ -872,15 +873,21 @@ pub async fn capture(
             let captured = Box::pin(capture_volume(
                 store,
                 op,
-                session,
+                session.limits.temporary_bytes,
                 &component(&backend_id, "files"),
                 consistency == "offline",
                 &payload,
             ))
             .await;
             let (mut guard, volume_bytes) = captured?;
-            let database_capture =
-                Box::pin(capture_database(store, op, session, database, &payload)).await;
+            let database_capture = Box::pin(capture_database(
+                store,
+                op,
+                &session.limits,
+                database,
+                &payload,
+            ))
+            .await;
             guard.resume().await?;
             if let Some(marker) = &maintenance {
                 Box::pin(set_wordpress_backup_maintenance(store, op, marker, false)).await?;
@@ -897,7 +904,7 @@ pub async fn capture(
             let (mut guard, bytes) = capture_volume(
                 store,
                 op,
-                session,
+                session.limits.temporary_bytes,
                 volume_id,
                 consistency == "offline",
                 &payload,
@@ -2730,14 +2737,12 @@ async fn verify_maria_objects(
     Ok(())
 }
 
-async fn scoped_maria_dump(
-    session: &Session,
-    directory: &Path,
+async fn scoped_maria_dump_file(
+    source: std::path::PathBuf,
+    output: std::path::PathBuf,
+    limit: u64,
 ) -> super::Result<std::path::PathBuf> {
-    let source = directory.join("database.sql");
-    let target = session.workspace.join("database-scoped.sql");
-    let output = target.clone();
-    let limit = session.limits.temporary_bytes;
+    let target = output.clone();
     tokio::task::spawn_blocking(move || {
         use std::{
             io::{BufReader, BufWriter, Write},
@@ -2760,6 +2765,292 @@ async fn scoped_maria_dump(
     .await
     .map_err(|_| BackupError::Storage)??;
     Ok(target)
+}
+
+async fn scoped_maria_dump(
+    session: &Session,
+    directory: &Path,
+) -> super::Result<std::path::PathBuf> {
+    scoped_maria_dump_file(
+        directory.join("database.sql"),
+        session.workspace.join("database-scoped.sql"),
+        session.limits.temporary_bytes,
+    )
+    .await
+}
+
+struct ScratchWorkspace(std::path::PathBuf);
+impl Drop for ScratchWorkspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn transfer_wordpress_state(
+    store: &Store,
+    op: &Operation,
+    source_site_id: &str,
+    source_database: &DatabaseSource,
+    target_site_id: &str,
+    target_database: Option<&crate::database_websites::ManagedWebsiteDatabase>,
+    target_db_password: &str,
+    target_app: &Owned,
+    copy_files: bool,
+    copy_database: bool,
+) -> std::result::Result<(), ApiError> {
+    if source_site_id == target_site_id || (!copy_files && !copy_database) {
+        return Err(ApiError::Validation);
+    }
+    let (source_site, source_backend_id, source_backend, target_site) = {
+        let journal = store.journal.lock().await;
+        let source_site = journal
+            .websites
+            .get(source_site_id)
+            .cloned()
+            .ok_or(ApiError::Forbidden)?;
+        let source_backend_id = source_site
+            .recovery_backend
+            .clone()
+            .unwrap_or_else(|| source_site_id.to_owned());
+        let source_backend = journal
+            .websites
+            .get(&source_backend_id)
+            .cloned()
+            .ok_or(ApiError::Forbidden)?;
+        let target_site = journal
+            .websites
+            .get(target_site_id)
+            .cloned()
+            .ok_or(ApiError::Forbidden)?;
+        (source_site, source_backend_id, source_backend, target_site)
+    };
+    if source_site.deleted
+        || source_backend.deleted
+        || source_backend.restore_pending
+        || target_site.deleted
+        || source_backend.server_id != target_site.server_id
+        || source_backend.runtime.r#type != "wordpress"
+        || target_site.runtime.r#type != "wordpress"
+    {
+        return Err(ApiError::Forbidden);
+    }
+    if copy_database
+        && source_backend.managed_database.as_ref().is_none_or(|b| {
+            b.instance_id != source_database.instance_id
+                || b.database_id != source_database.database_id
+        })
+    {
+        return Err(ApiError::Forbidden);
+    }
+
+    let base_root = store
+        .path
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir);
+    let workspace = base_root.join("transfers").join(&op.id);
+    private_directory(&workspace)?;
+    let _cleanup = ScratchWorkspace(workspace.clone());
+    let payload = workspace.join("payload");
+    private_directory(&payload)?;
+    let limits = super::models::Limits::default();
+    let docker = crate::docker::connect()?;
+
+    let source_app = own(
+        store,
+        &component(&source_backend_id, "wordpress"),
+        "container",
+    )
+    .await?;
+    let source_running = verify(&docker, &source_app, store).await?["State"]["Running"] == true;
+    let source_marker = if source_running {
+        let marker = super::models::WordpressMaintenance {
+            application: source_app.clone(),
+            timestamp: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| ApiError::Internal)?
+                .as_secs(),
+        };
+        Box::pin(set_wordpress_backup_maintenance(store, op, &marker, true)).await?;
+        Some(marker)
+    } else {
+        None
+    };
+
+    let capture_outcome: std::result::Result<(), ApiError> = async {
+        if copy_files {
+            let (mut guard, _) = Box::pin(capture_volume(
+                store,
+                op,
+                limits.temporary_bytes,
+                &component(&source_backend_id, "files"),
+                true,
+                &payload,
+            ))
+            .await?;
+            let db_res = if copy_database {
+                Box::pin(capture_database(
+                    store,
+                    op,
+                    &limits,
+                    source_database,
+                    &payload,
+                ))
+                .await
+                .map(|_| ())
+            } else {
+                Ok(())
+            };
+            guard.resume().await?;
+            db_res?;
+        } else if copy_database {
+            Box::pin(capture_database(
+                store,
+                op,
+                &limits,
+                source_database,
+                &payload,
+            ))
+            .await?;
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Some(marker) = &source_marker {
+        let _ = Box::pin(set_wordpress_backup_maintenance(store, op, marker, false)).await;
+    }
+    capture_outcome?;
+
+    let target_running = verify(&docker, target_app, store).await?["State"]["Running"] == true;
+    let target_marker = if target_running {
+        let marker = super::models::WordpressMaintenance {
+            application: target_app.clone(),
+            timestamp: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| ApiError::Internal)?
+                .as_secs(),
+        };
+        Box::pin(set_wordpress_backup_maintenance(store, op, &marker, true)).await?;
+        Some(marker)
+    } else {
+        None
+    };
+
+    let apply_outcome: std::result::Result<(), ApiError> = async {
+        if copy_database {
+            let binding = target_database.ok_or(ApiError::Validation)?;
+            let import_file = scoped_maria_dump_file(
+                payload.join("database.sql"),
+                workspace.join("database-scoped.sql"),
+                limits.temporary_bytes,
+            )
+            .await?;
+            let (_, endpoint, actual) =
+                target(&docker, store, &binding.instance_id, Engine::Mariadb).await?;
+            let endpoint = endpoint.ok_or(ApiError::Conflict)?;
+            let (database, account) = crate::hosting::database_names(target_site_id);
+            let mut container = helper(
+                store,
+                op,
+                &binding.instance_id,
+                actual["Image"].as_str().ok_or(ApiError::Internal)?,
+                vec![component(&binding.instance_id, "database-network")],
+                vec![],
+            )
+            .await?;
+            let imported = async {
+                let hostname = crate::database_websites::hostname(binding);
+                let command = prepare_maria_import(
+                    &container,
+                    &hostname,
+                    &account,
+                    target_db_password,
+                    &database,
+                )
+                .await?;
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(limits.timeout_seconds),
+                    docker_stream::command_to_file(
+                        &docker,
+                        &container.owned.docker_id,
+                        command,
+                        vec![],
+                        None,
+                        Some(&import_file),
+                        limits.temporary_bytes,
+                    ),
+                )
+                .await
+                .map_err(|_| BackupError::Timeout)??;
+                Ok::<_, ApiError>(())
+            }
+            .await;
+            container.finish().await?;
+            imported?;
+            let _ = tokio::fs::remove_file(&import_file).await;
+            let tables = Client::verify_restored_database(
+                Engine::Mariadb,
+                &endpoint,
+                &Identifier::new(Engine::Mariadb, &account)?,
+                &Password::new(target_db_password.to_owned())?,
+                &Identifier::new(Engine::Mariadb, &database)?,
+            )
+            .await?;
+            if !["wp_options", "wp_posts", "wp_users"]
+                .iter()
+                .all(|table| tables.iter().any(|(name, _)| name == table))
+            {
+                return Err(BackupError::Integrity.into());
+            }
+        }
+
+        if copy_files {
+            let archive = payload.join("files.tar");
+            let transfer = workspace.join("wordpress-transfer.tar");
+            let source = archive.clone();
+            let destination = transfer.clone();
+            let expected =
+                tokio::task::spawn_blocking(move || wordpress_archive(&source, &destination))
+                    .await
+                    .map_err(|_| BackupError::Storage)??;
+            verify(&docker, target_app, store).await?;
+            docker_stream::upload_archive(
+                &docker,
+                &target_app.docker_id,
+                "/var/www/html",
+                &transfer,
+            )
+            .await?;
+            let inspected = workspace.join("wordpress-readback.tar");
+            docker_stream::archive(
+                &docker,
+                &target_app.docker_id,
+                "/var/www/html",
+                &inspected,
+                limits.temporary_bytes / 3,
+            )
+            .await?;
+            let actual = tokio::task::spawn_blocking(move || volume_signature(&inspected, true))
+                .await
+                .map_err(|_| BackupError::Storage)??;
+            if expected
+                .iter()
+                .any(|(path, entry)| actual.get(path) != Some(entry))
+            {
+                return Err(BackupError::Integrity.into());
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Some(marker) = &target_marker {
+        let _ = Box::pin(set_wordpress_backup_maintenance(store, op, marker, false)).await;
+    }
+    apply_outcome
 }
 
 pub(crate) async fn populate_wordpress(
@@ -2916,7 +3207,10 @@ fn wordpress_archive(
             .path()
             .map_err(|_| BackupError::Integrity)?
             .into_owned();
-        if path.starts_with("wp-config.php") || path.starts_with(".maintenance") {
+        if path.starts_with("wp-config.php")
+            || path.starts_with(".maintenance")
+            || path == Path::new("wp-content/mu-plugins/syscraft-staging-safety.php")
+        {
             continue;
         }
         let mut header = entry.header().clone();

@@ -350,6 +350,9 @@ async fn traefik_enforces_decisions_and_ignores_spoofed_forwarding() {
     .collect();
     let spec = syscraft_agent::hosting::WebsiteSpec {
         restore: None,
+        clone_source: None,
+        staging_safety: None,
+        route_protection: None,
         github_token: None,
         managed_database: None,
         server_id: server.clone(),
