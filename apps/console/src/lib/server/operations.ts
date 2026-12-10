@@ -377,6 +377,39 @@ export async function tick() {
 										steps: (receipt.result as { steps?: unknown }).steps,
 										failed_step: (receipt.result as { failed_step?: unknown })
 											.failed_step,
+										...(['git_deploy', 'git_rollback'].includes(row.type)
+											? {
+													commit_sha: (
+														receipt.result as { commit_sha?: unknown }
+													).commit_sha,
+													image_tag: (
+														receipt.result as { image_tag?: unknown }
+													).image_tag,
+													image_digest: (
+														receipt.result as { image_digest?: unknown }
+													).image_digest,
+													build_status: (
+														receipt.result as { build_status?: unknown }
+													).build_status,
+													deployment_status: (
+														receipt.result as {
+															deployment_status?: unknown;
+														}
+													).deployment_status,
+													log_excerpt:
+														typeof (
+															receipt.result as {
+																log_excerpt?: unknown;
+															}
+														).log_excerpt === 'string'
+															? (
+																	receipt.result as {
+																		log_excerpt: string;
+																	}
+																).log_excerpt.slice(0, 65536)
+															: null,
+												}
+											: {}),
 									},
 								}
 							: {}),
@@ -506,6 +539,13 @@ export async function tick() {
 							receipt.status === 'Succeeded',
 						);
 					}
+					if (['git_deploy', 'git_rollback'].includes(row.type) && terminal) {
+						await (await import('./git-deployments')).finishGitDeployment(
+							tx,
+							row,
+							receipt,
+						);
+					}
 					if (row.type === 'website_delete' && receipt.status === 'Succeeded')
 						await tx
 							.delete(websiteDomains)
@@ -586,6 +626,8 @@ export async function tick() {
 											'staging_create',
 											'website_clone',
 											'staging_promote',
+											'git_deploy',
+											'git_rollback',
 										].includes(row.type)
 											? { lastDeploymentAt: new Date() }
 											: {}),
