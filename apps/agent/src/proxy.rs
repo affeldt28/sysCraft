@@ -164,6 +164,84 @@ pub(crate) fn eligible_acme_hostname(value: &str) -> bool {
         .contains(&suffix)
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WebsiteRouteProtection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basic_auth_entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_cidrs: Vec<String>,
+    #[serde(default)]
+    pub block_indexing: bool,
+}
+
+impl WebsiteRouteProtection {
+    pub fn is_empty(&self) -> bool {
+        self.basic_auth_entry.is_none() && self.allowed_cidrs.is_empty() && !self.block_indexing
+    }
+
+    pub fn validate(&self) -> Result<(), ApiError> {
+        if let Some(entry) = &self.basic_auth_entry {
+            if entry.is_empty()
+                || entry.len() > 256
+                || entry
+                    .bytes()
+                    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+            {
+                return Err(ApiError::Validation);
+            }
+            let Some((user, hash)) = entry.split_once(':') else {
+                return Err(ApiError::Validation);
+            };
+            if user.len() < 3
+                || user.len() > 48
+                || !user
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            {
+                return Err(ApiError::Validation);
+            }
+            let valid_prefix = hash.starts_with("{SHA}")
+                || hash.starts_with("$2y$")
+                || hash.starts_with("$2a$")
+                || hash.starts_with("$2b$")
+                || hash.starts_with("$apr1$");
+            if !valid_prefix || hash.len() < 12 || hash.contains(':') {
+                return Err(ApiError::Validation);
+            }
+        }
+        if self.allowed_cidrs.len() > 32 {
+            return Err(ApiError::Validation);
+        }
+        for cidr in &self.allowed_cidrs {
+            if !valid_ip_or_cidr(cidr) {
+                return Err(ApiError::Validation);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn valid_ip_or_cidr(value: &str) -> bool {
+    if value.is_empty() || value.len() > 64 || value.bytes().any(|b| !b.is_ascii_graphic()) {
+        return false;
+    }
+    if let Some((ip_part, prefix_part)) = value.split_once('/') {
+        let Ok(ip) = ip_part.parse::<std::net::IpAddr>() else {
+            return false;
+        };
+        let Ok(prefix) = prefix_part.parse::<u8>() else {
+            return false;
+        };
+        match ip {
+            std::net::IpAddr::V4(_) => prefix <= 32,
+            std::net::IpAddr::V6(_) => prefix <= 128,
+        }
+    } else {
+        value.parse::<std::net::IpAddr>().is_ok()
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Router {
@@ -196,9 +274,17 @@ struct Backend {
 #[derive(Serialize)]
 struct Http {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    middlewares: BTreeMap<String, RedirectMiddleware>,
+    middlewares: BTreeMap<String, RouteMiddleware>,
     routers: BTreeMap<String, Router>,
     services: BTreeMap<String, Service>,
+}
+#[derive(Serialize)]
+#[serde(untagged)]
+enum RouteMiddleware {
+    Redirect(RedirectMiddleware),
+    BasicAuth(BasicAuthMiddleware),
+    IpAllowList(IpAllowListMiddleware),
+    Headers(HeadersMiddleware),
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -210,6 +296,36 @@ struct RedirectRegex {
     regex: &'static str,
     replacement: String,
     permanent: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BasicAuthMiddleware {
+    basic_auth: BasicAuthSpec,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BasicAuthSpec {
+    users: Vec<String>,
+    remove_header: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IpAllowListMiddleware {
+    ip_allow_list: IpAllowListSpec,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IpAllowListSpec {
+    source_range: Vec<String>,
+}
+#[derive(Serialize)]
+struct HeadersMiddleware {
+    headers: HeadersSpec,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HeadersSpec {
+    custom_response_headers: BTreeMap<String, String>,
 }
 #[derive(Serialize)]
 pub struct Dynamic {
@@ -321,13 +437,13 @@ impl Dynamic {
             let redirect = format!("{base}-https");
             self.http.middlewares.insert(
                 redirect.clone(),
-                RedirectMiddleware {
+                RouteMiddleware::Redirect(RedirectMiddleware {
                     redirect_regex: RedirectRegex {
                         regex: "^http://[^/?#]+(/.*)$",
                         replacement: format!("{origin}${{1}}"),
                         permanent: false,
                     },
-                },
+                }),
             );
             self.http
                 .routers
@@ -358,13 +474,13 @@ impl Dynamic {
             let key = format!("{base}-redirect-{hostname}");
             self.http.middlewares.insert(
                 key.clone(),
-                RedirectMiddleware {
+                RouteMiddleware::Redirect(RedirectMiddleware {
                     redirect_regex: RedirectRegex {
                         regex: "^http://[^/?#]+(/.*)$",
                         replacement: format!("{target}${{1}}"),
                         permanent: *permanent,
                     },
-                },
+                }),
             );
             self.http.routers.insert(
                 key.clone(),
@@ -376,6 +492,66 @@ impl Dynamic {
                     middlewares: vec![format!("{key}@file")],
                 },
             );
+        }
+        Ok(self)
+    }
+
+    fn with_protection(
+        mut self,
+        id: &str,
+        protection: &WebsiteRouteProtection,
+    ) -> Result<Self, ApiError> {
+        protection.validate()?;
+        if protection.is_empty() {
+            return Ok(self);
+        }
+        let base = format!("site-{id}");
+        let tls_prefix = format!("{base}-tls-");
+        let mut attached = Vec::new();
+        if !protection.allowed_cidrs.is_empty() {
+            let name = format!("{base}-allow");
+            self.http.middlewares.insert(
+                name.clone(),
+                RouteMiddleware::IpAllowList(IpAllowListMiddleware {
+                    ip_allow_list: IpAllowListSpec {
+                        source_range: protection.allowed_cidrs.clone(),
+                    },
+                }),
+            );
+            attached.push(format!("{name}@file"));
+        }
+        if let Some(entry) = &protection.basic_auth_entry {
+            let name = format!("{base}-auth");
+            self.http.middlewares.insert(
+                name.clone(),
+                RouteMiddleware::BasicAuth(BasicAuthMiddleware {
+                    basic_auth: BasicAuthSpec {
+                        users: vec![entry.clone()],
+                        remove_header: true,
+                    },
+                }),
+            );
+            attached.push(format!("{name}@file"));
+        }
+        if protection.block_indexing {
+            let name = format!("{base}-noindex");
+            self.http.middlewares.insert(
+                name.clone(),
+                RouteMiddleware::Headers(HeadersMiddleware {
+                    headers: HeadersSpec {
+                        custom_response_headers: BTreeMap::from([(
+                            "X-Robots-Tag".into(),
+                            "noindex, nofollow".into(),
+                        )]),
+                    },
+                }),
+            );
+            attached.push(format!("{name}@file"));
+        }
+        for (router_name, router) in &mut self.http.routers {
+            if router_name == &base || router_name.starts_with(&tls_prefix) {
+                router.middlewares.extend(attached.iter().cloned());
+            }
         }
         Ok(self)
     }
@@ -527,15 +703,28 @@ pub(crate) fn effective(actual: &Value, expected: &Value) -> bool {
         .is_none_or(|items| {
             items.iter().all(|(name, configuration)| {
                 let observed = &actual["middlewares"][format!("{name}@file")];
-                let spec = &configuration["redirectRegex"];
-                if !spec.is_object() {
-                    return true;
+                if observed["status"] != "enabled" {
+                    return false;
                 }
-                let redirect = &observed["redirectRegex"];
-                observed["status"] == "enabled"
-                    && redirect["regex"] == spec["regex"]
-                    && redirect["replacement"] == spec["replacement"]
-                    && redirect["permanent"].as_bool().unwrap_or(false) == spec["permanent"]
+                if configuration["redirectRegex"].is_object() {
+                    let spec = &configuration["redirectRegex"];
+                    let redirect = &observed["redirectRegex"];
+                    return redirect["regex"] == spec["regex"]
+                        && redirect["replacement"] == spec["replacement"]
+                        && redirect["permanent"].as_bool().unwrap_or(false) == spec["permanent"];
+                }
+                if configuration["ipAllowList"].is_object() {
+                    return observed["ipAllowList"]["sourceRange"]
+                        == configuration["ipAllowList"]["sourceRange"];
+                }
+                if configuration["basicAuth"].is_object() {
+                    return observed["basicAuth"]["users"] == configuration["basicAuth"]["users"];
+                }
+                if configuration["headers"].is_object() {
+                    return observed["headers"]["customResponseHeaders"]
+                        == configuration["headers"]["customResponseHeaders"];
+                }
+                true
             })
         });
     middlewares_match
@@ -601,6 +790,7 @@ pub(crate) struct WebsiteRoutePolicy {
     pub redirect_destinations: BTreeMap<String, crate::hosting::RedirectDestination>,
     pub primary_https: bool,
     pub backend_site: Option<String>,
+    pub protection: Option<WebsiteRouteProtection>,
 }
 
 /// The old live file survives until an atomic rename. Failure restores and verifies its contents.
@@ -678,6 +868,9 @@ async fn write_website_routes(
             bound_http_port(&observed)?,
             policy.primary_https,
         )?;
+    }
+    if let Some(protection) = &policy.protection {
+        dynamic = dynamic.with_protection(id, protection)?;
     }
     if let Some(security) = store
         .journal
@@ -1335,5 +1528,76 @@ mod tests {
             format!("http://{}:80", label_name(&staging, "wordpress")),
         );
         assert!(Dynamic::website_backend(&live, "external.example", &hosts).is_err());
+    }
+
+    #[test]
+    fn route_protection_adds_and_validates_basic_auth_ip_allowlist_and_noindex() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let hosts = ["staging.example.com".to_owned()];
+        let protection = WebsiteRouteProtection {
+            basic_auth_entry: Some("qa-reviewer:{SHA}5en6G6MezRroT3XKqkdPOmY/BfQ=".into()),
+            allowed_cidrs: vec!["192.0.2.0/24".into(), "2001:db8::/32".into()],
+            block_indexing: true,
+        };
+        let dynamic = Dynamic::website(&id, &hosts)
+            .unwrap()
+            .with_protection(&id, &protection)
+            .unwrap();
+        let expected = serde_json::to_value(dynamic).unwrap();
+        let base = format!("site-{id}");
+        assert_eq!(
+            expected["http"]["middlewares"][format!("{base}-allow")]["ipAllowList"]["sourceRange"],
+            json!(["192.0.2.0/24", "2001:db8::/32"])
+        );
+        assert_eq!(
+            expected["http"]["middlewares"][format!("{base}-auth")]["basicAuth"]["removeHeader"],
+            true
+        );
+        assert_eq!(
+            expected["http"]["middlewares"][format!("{base}-noindex")]["headers"]["customResponseHeaders"]
+                ["X-Robots-Tag"],
+            "noindex, nofollow"
+        );
+        assert_eq!(
+            expected["http"]["routers"][&base]["middlewares"],
+            json!([
+                format!("{base}-allow@file"),
+                format!("{base}-auth@file"),
+                format!("{base}-noindex@file")
+            ])
+        );
+
+        let mut actual = json!({"routers":{},"services":{},"middlewares":{}});
+        for kind in ["routers", "services", "middlewares"] {
+            for (name, v) in expected["http"][kind].as_object().unwrap() {
+                let mut item = v.clone();
+                item["status"] = json!("enabled");
+                actual[kind][format!("{name}@file")] = item;
+            }
+        }
+        assert!(effective(&actual, &expected));
+
+        // Reject tampered CIDR range or newline injection in basic auth.
+        actual["middlewares"][format!("{base}-allow@file")]["ipAllowList"]["sourceRange"] =
+            json!(["0.0.0.0/0"]);
+        assert!(!effective(&actual, &expected));
+        assert!(
+            WebsiteRouteProtection {
+                basic_auth_entry: Some("qa:{SHA}abc\n--api.insecure=true".into()),
+                allowed_cidrs: vec![],
+                block_indexing: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            WebsiteRouteProtection {
+                basic_auth_entry: None,
+                allowed_cidrs: vec!["not-a-cidr/99".into()],
+                block_indexing: false,
+            }
+            .validate()
+            .is_err()
+        );
     }
 }

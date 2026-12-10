@@ -317,6 +317,8 @@ pub struct WebsiteRecord {
     pub redirect_destinations: BTreeMap<String, RedirectDestination>,
     #[serde(default)]
     pub primary_https: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_protection: Option<crate::proxy::WebsiteRouteProtection>,
     pub runtime: Runtime,
     pub steps: Vec<String>,
     pub desired: String,
@@ -333,6 +335,7 @@ impl WebsiteRecord {
             redirect_destinations: self.redirect_destinations.clone(),
             primary_https: self.primary_https,
             backend_site: self.recovery_backend.clone(),
+            protection: self.route_protection.clone(),
         }
     }
 }
@@ -1183,6 +1186,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     redirects: Default::default(),
                     redirect_destinations: Default::default(),
                     primary_https: false,
+                    route_protection: None,
                     runtime: spec.runtime.clone(),
                     steps: vec![],
                     desired: "running".into(),
@@ -2412,6 +2416,7 @@ mod validation_tests {
             redirects: Default::default(),
             redirect_destinations: Default::default(),
             primary_https: false,
+            route_protection: None,
             runtime: s.runtime,
             steps: vec![],
             desired: "running".into(),
