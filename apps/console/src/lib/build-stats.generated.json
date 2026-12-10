@@ -1,37 +1,37 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 125,
-	"totalLinesAdded": 124926,
-	"totalLinesRemoved": 45175,
-	"totalTokens": 1055907298,
+	"totalCommits": 128,
+	"totalLinesAdded": 126763,
+	"totalLinesRemoved": 45192,
+	"totalTokens": 1061881723,
 	"totalSessions": 14,
-	"totalTurns": 203,
+	"totalTurns": 204,
 	"sourceCode": {
-		"files": 345,
-		"totalLines": 67219,
-		"nonBlankLines": 65953
+		"files": 352,
+		"totalLines": 68811,
+		"nonBlankLines": 67406
 	},
 	"productionCode": {
-		"files": 275,
-		"totalLines": 54900,
-		"nonBlankLines": 53860
+		"files": 281,
+		"totalLines": 56366,
+		"nonBlankLines": 55192
 	},
 	"testCode": {
-		"files": 70,
-		"totalLines": 12319,
-		"nonBlankLines": 12093
+		"files": 71,
+		"totalLines": 12445,
+		"nonBlankLines": 12214
 	},
 	"allTrackedText": {
-		"files": 472,
-		"totalLines": 79751,
-		"nonBlankLines": 77636
+		"files": 483,
+		"totalLines": 81571,
+		"nonBlankLines": 79286
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 270,
-			"totalLines": 39405,
-			"nonBlankLines": 38666,
+			"files": 275,
+			"totalLines": 39916,
+			"nonBlankLines": 39160,
 			"isSource": true
 		},
 		{
@@ -43,9 +43,9 @@
 		},
 		{
 			"category": "Python",
-			"files": 8,
-			"totalLines": 2008,
-			"nonBlankLines": 1787,
+			"files": 10,
+			"totalLines": 3089,
+			"nonBlankLines": 2746,
 			"isSource": true
 		},
 		{
@@ -71,9 +71,9 @@
 		},
 		{
 			"category": "Config & Infra",
-			"files": 42,
-			"totalLines": 9012,
-			"nonBlankLines": 8797,
+			"files": 46,
+			"totalLines": 9240,
+			"nonBlankLines": 8994,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 125,
-			"linesAdded": 124926,
-			"linesRemoved": 45175,
+			"commits": 128,
+			"linesAdded": 126763,
+			"linesRemoved": 45192,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -127,12 +127,12 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 16,
-			"linesAdded": 9971,
-			"linesRemoved": 426,
+			"commits": 18,
+			"linesAdded": 11664,
+			"linesRemoved": 443,
 			"sessions": 4,
-			"turns": 24,
-			"tokens": 99259896
+			"turns": 25,
+			"tokens": 105234321
 		}
 	]
 }

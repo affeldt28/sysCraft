@@ -27,8 +27,8 @@
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
 			"sessions": 4,
-			"turns": 24,
-			"tokens": 99259896
+			"turns": 25,
+			"tokens": 105234321
 		}
 	]
 }
