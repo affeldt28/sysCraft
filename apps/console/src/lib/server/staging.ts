@@ -113,7 +113,7 @@ function stagingOriginUrl(
 
 type Transaction = Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0];
 
-async function sourceManagedDatabaseForAgent(tx: Transaction, siteId: string) {
+export async function sourceManagedDatabaseForAgent(tx: Transaction, siteId: string) {
 	const [association] = await tx
 		.select()
 		.from(databaseAssociations)

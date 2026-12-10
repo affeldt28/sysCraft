@@ -41,6 +41,7 @@ export function agentOperationBody(payload: string) {
 	const {
 		controlTransition: _transition,
 		backupTransition: _backup,
+		cloneImportPlan: _clone,
 		...body
 	} = unseal(payload) as Record<string, unknown>;
 	return JSON.stringify(body);
@@ -473,6 +474,13 @@ export async function tick() {
 					);
 				if (row.resourceType === 'backup_repository') {
 					await (await import('./backups')).applyBackupResult(tx, row, receipt);
+					if (row.type === 'backup_clone_export' && terminal) {
+						await (await import('./cloning')).finishCrossServerCloneExport(
+							tx,
+							row,
+							receipt,
+						);
+					}
 				}
 				if (row.resourceType === 'website') {
 					if (
