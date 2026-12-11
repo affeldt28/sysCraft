@@ -272,6 +272,7 @@ export async function tick() {
 		await initializeDatabase();
 		await (await import('./github')).drainGithubPushes();
 		await (await import('./backups')).scheduleBackups();
+		await (await import('./maintenance')).scheduleMaintenance();
 		(await import('./security-sync')).scheduleSecuritySync();
 		(await import('./certificate-monitor')).scheduleCertificateMonitoring();
 		const owner = crypto.randomUUID();
@@ -541,6 +542,13 @@ export async function tick() {
 					}
 					if (['git_deploy', 'git_rollback'].includes(row.type) && terminal) {
 						await (await import('./git-deployments')).finishGitDeployment(
+							tx,
+							row,
+							receipt,
+						);
+					}
+					if (row.type === 'website_wordpress' && terminal) {
+						await (await import('./maintenance')).finishMaintenanceOperation(
 							tx,
 							row,
 							receipt,
