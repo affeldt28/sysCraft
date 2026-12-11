@@ -590,7 +590,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
 													{option.label}
 												</span>
 												<span
-													className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+													className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium ${
 														selected
 															? 'bg-primary text-primary-foreground'
 															: 'bg-muted text-muted-foreground'
