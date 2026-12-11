@@ -1,6 +1,6 @@
 import { MAX_WEBSITE_BINARY_UPLOAD_BYTES, type WebsiteFileEntry } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, type FormEvent, type ReactNode, useState } from 'react';
+import { type ChangeEvent, type ReactNode, useState } from 'react';
 import { Badge, Card, DataTable, Modal, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,8 +65,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 	const [ackSensitiveDelete, setAckSensitiveDelete] = useState(false);
 
 	const createDir = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
+		mutationFn: async () => {
 			const clean = folderName.trim().replace(/^\/+|\/+$/g, '');
 			const fullPath = currentDir ? `${currentDir}/${clean}` : clean;
 			return unwrap(
@@ -104,9 +103,8 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 	});
 
 	const saveText = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
-			return unwrap(
+		mutationFn: async () =>
+			unwrap(
 				await mutateWebsiteFile({
 					data: {
 						websiteId: id,
@@ -117,8 +115,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						allowSensitiveConfig: ackSensitiveEdit,
 					},
 				}),
-			);
-		},
+			),
 		onSuccess: () => {
 			setEditorOpen(false);
 			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
@@ -163,8 +160,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 	});
 
 	const submitRename = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
+		mutationFn: async () => {
 			if (!renameTarget) return;
 			return unwrap(
 				await mutateWebsiteFile({
@@ -345,7 +341,13 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						})}
 					</nav>
 
-					<form className="flex items-center gap-2" onSubmit={(e) => createDir.mutate(e)}>
+					<form
+						className="flex items-center gap-2"
+						onSubmit={(e) => {
+							e.preventDefault();
+							createDir.mutate();
+						}}
+					>
 						<Input
 							value={folderName}
 							onChange={(e) => setFolderName(e.target.value)}
@@ -448,7 +450,13 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				title={editEtag ? `Edit ${editPath}` : 'Create UTF-8 text file'}
 				description="Text edits are UTF-8 validated, capped at 512 KiB, and guarded against concurrent modification."
 			>
-				<form className="space-y-4" onSubmit={(e) => saveText.mutate(e)}>
+				<form
+					className="space-y-4"
+					onSubmit={(e) => {
+						e.preventDefault();
+						saveText.mutate();
+					}}
+				>
 					<Field label="Relative file path">
 						<Input
 							required
@@ -509,7 +517,13 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				title="Rename file or directory"
 			>
 				{renameTarget && (
-					<form className="space-y-4" onSubmit={(e) => submitRename.mutate(e)}>
+					<form
+						className="space-y-4"
+						onSubmit={(e) => {
+							e.preventDefault();
+							submitRename.mutate();
+						}}
+					>
 						<Field label="New relative path">
 							<Input
 								required

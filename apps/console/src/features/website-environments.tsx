@@ -4,7 +4,7 @@ import type {
 	PublicEnvironmentVariable,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Badge, Card, DataTable, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -76,8 +76,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	}, [current, selectedName]);
 
 	const saveEnv = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
+		mutationFn: async () => {
 			const domains = domainsText
 				.split(',')
 				.map((s) => s.trim())
@@ -106,8 +105,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	});
 
 	const saveVar = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
+		mutationFn: async () => {
 			if (!current) throw new Error('Save environment configuration first.');
 			return unwrap(
 				await upsertEnvironmentVariable({
@@ -247,7 +245,13 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 
 			<div className="mb-5 grid gap-5 lg:grid-cols-2">
 				<Card title="Environment profile">
-					<form className="space-y-3" onSubmit={(e) => saveEnv.mutate(e)}>
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							saveEnv.mutate();
+						}}
+					>
 						<div className="grid gap-3 sm:grid-cols-2">
 							<Field label="Environment scope">
 								<SearchableSelect
@@ -337,7 +341,13 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 				</Card>
 
 				<Card title="Add environment variable">
-					<form className="space-y-3" onSubmit={(e) => saveVar.mutate(e)}>
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							saveVar.mutate();
+						}}
+					>
 						<Field label="Key (uppercase identifier)">
 							<Input
 								required

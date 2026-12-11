@@ -1,6 +1,6 @@
 import type { MaintenanceUpdateMode } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -267,9 +267,8 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 	}, [query.data?.policy]);
 
 	const savePolicy = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
-			return unwrap(
+		mutationFn: async () =>
+			unwrap(
 				await upsertMaintenancePolicy({
 					data: {
 						websiteId: id,
@@ -283,8 +282,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 						backupMaxAgeHours: Number(backupMaxAgeHours) || 24,
 					},
 				}),
-			);
-		},
+			),
 		onSuccess: () =>
 			Promise.all([
 				cache.invalidateQueries({ queryKey: ['website-maintenance', id] }),
@@ -355,7 +353,13 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 
 			<div className="mb-5 grid gap-5 lg:grid-cols-2">
 				<Card title="Maintenance policy">
-					<form className="space-y-3" onSubmit={(e) => savePolicy.mutate(e)}>
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							savePolicy.mutate();
+						}}
+					>
 						<label className="flex items-center gap-2 text-sm">
 							<Input
 								type="checkbox"

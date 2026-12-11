@@ -4,7 +4,7 @@ import type {
 	PublicGitCredential,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Badge, Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -144,9 +144,8 @@ export function GitDeploymentsConsole() {
 	const [logRecord, setLogRecord] = useState<PublicDeploymentRecord | null>(null);
 
 	const saveCredential = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
-			return unwrap(
+		mutationFn: async () =>
+			unwrap(
 				await createGitCredential({
 					data: {
 						idempotencyKey: crypto.randomUUID(),
@@ -160,8 +159,7 @@ export function GitDeploymentsConsole() {
 								}),
 					},
 				}),
-			);
-		},
+			),
 		onSuccess: () => {
 			setCredName('');
 			setCredUsername('');
@@ -178,8 +176,7 @@ export function GitDeploymentsConsole() {
 	});
 
 	const deploySite = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
+		mutationFn: async () => {
 			const envVars = parseEnvLines(envLines);
 			return unwrap(
 				await createGitWebsite({
@@ -246,7 +243,13 @@ export function GitDeploymentsConsole() {
 
 			<div className="mb-6 grid gap-5 lg:grid-cols-2">
 				<Card title="Deploy Git application">
-					<form className="space-y-3" onSubmit={(e) => deploySite.mutate(e)}>
+					<form
+						className="space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							deploySite.mutate();
+						}}
+					>
 						<div className="grid gap-3 sm:grid-cols-2">
 							<Field label="Application name">
 								<Input
@@ -398,7 +401,13 @@ export function GitDeploymentsConsole() {
 				</Card>
 
 				<Card title="Repository credentials">
-					<form className="mb-5 space-y-3" onSubmit={(e) => saveCredential.mutate(e)}>
+					<form
+						className="mb-5 space-y-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							saveCredential.mutate();
+						}}
+					>
 						<div className="grid gap-3 sm:grid-cols-2">
 							<Field label="Credential name">
 								<Input
@@ -589,9 +598,8 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 	const [ackDbUnchanged, setAckDbUnchanged] = useState(false);
 
 	const trigger = useMutation({
-		mutationFn: async (event: FormEvent) => {
-			event.preventDefault();
-			return unwrap(
+		mutationFn: async () =>
+			unwrap(
 				await triggerGitDeployment({
 					data: {
 						idempotencyKey: crypto.randomUUID(),
@@ -601,8 +609,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 						commitSha: commitSha.trim() || undefined,
 					},
 				}),
-			);
-		},
+			),
 		onSuccess: () => {
 			setTag('');
 			setCommitSha('');
@@ -668,7 +675,10 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 				<Card title="Trigger new deployment" className="mb-5">
 					<form
 						className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end"
-						onSubmit={(e) => trigger.mutate(e)}
+						onSubmit={(e) => {
+							e.preventDefault();
+							trigger.mutate();
+						}}
 					>
 						<Field label="Branch">
 							<Input
