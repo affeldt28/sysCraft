@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Card, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
+import { ArrowLeft } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -249,10 +250,17 @@ export function CreateGithubWebsite({
 						: 'Deploy Compose from GitHub'
 				}
 				description="Choose a repository, configure the deployment, and connect a hostname."
-			/>
-			<Button variant="outline" onClick={onBack} disabled={create.isPending}>
-				Change website type
-			</Button>
+			>
+				<Button
+					type="button"
+					variant="outline"
+					onClick={onBack}
+					disabled={create.isPending}
+				>
+					<ArrowLeft size={14} aria-hidden="true" />
+					All website types
+				</Button>
+			</PageHeader>
 			{app.data && (!app.data.configured || app.data.installations.length === 0) ? (
 				<Card title="Connect GitHub first">
 					<p>

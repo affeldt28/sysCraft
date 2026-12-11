@@ -63,23 +63,19 @@ test(
 			timeout: 5000,
 		});
 		await page.goto('/websites/new');
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
+		await page.getByRole('button', { name: /WordPress/i }).click();
 		await page.getByLabel('Website name', { exact: true }).fill('Browser WordPress');
 		await page.getByLabel('Site title', { exact: true }).fill('Browser WordPress site');
 		await page.getByRole('combobox', { name: 'Server', exact: true }).click();
 		await page.getByRole('option', { name: 'Hosting test host', exact: true }).click();
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await page
 			.getByLabel('Primary hostname', { exact: true })
 			.fill('browser-wordpress.localhost');
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await page.getByLabel('WordPress administrator', { exact: true }).fill('browser-owner');
 		await page.getByLabel('Administrator email', { exact: true }).fill('browser@example.test');
 		await page
 			.getByLabel('Administrator password', { exact: true })
 			.fill('browser-isolated-site-password-123!');
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await expect(page.getByText('Browser WordPress', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Provision WordPress', exact: true }).click();
 		await expect(

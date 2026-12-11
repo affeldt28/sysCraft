@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 			id: string;
 			name: string;
 			hostname: string;
+			status?: string;
 			isLocal?: boolean;
 			transportMode?: string;
 		};
@@ -307,13 +308,14 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(parsed.success).toBe(true);
 	});
 
-	it('prefills local server, random WordPress details, adm_ username, and user email', async () => {
+	it('prefills local server, random WordPress details, adm_ username, and user email on single-page Plesk setup', async () => {
 		mocks.servers = [
 			{
 				server: {
 					id: 'remote-1',
 					name: 'Remote EU',
 					hostname: 'eu.example.com',
+					status: 'Connected',
 					isLocal: false,
 				},
 			},
@@ -322,6 +324,7 @@ describe('CreateHostedWebsite defaults', () => {
 					id: 'local-1',
 					name: 'Local host',
 					hostname: 'local-host',
+					status: 'Connected',
 					isLocal: true,
 				},
 			},
@@ -335,25 +338,29 @@ describe('CreateHostedWebsite defaults', () => {
 			</RuntimeProvider>,
 		);
 
-		// Step 1 -> Step 2
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		// Screen 1 -> 1-click WordPress card opens single-page setup directly.
+		fireEvent.click(screen.getByRole('button', { name: /WordPress/i }));
 
 		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
 		const titleInput = screen.getByLabelText('Site title') as HTMLInputElement;
 		expect(nameInput.value).toMatch(/^wordpress-[a-z0-9]{5}$/);
 		expect(titleInput.value).toMatch(/^WordPress [A-Z0-9]{5}$/);
 		await waitFor(() =>
-			expect(screen.getByRole('combobox').textContent).toContain('Local host'),
+			expect(screen.getByRole('combobox', { name: 'Server' }).textContent).toContain(
+				'Local host',
+			),
 		);
+		expect(screen.getAllByText('Local').length).toBeGreaterThanOrEqual(1);
 
-		// Step 2 -> Step 3
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		// 1-click local domain helper populates Primary hostname from generated slug.
+		fireEvent.click(screen.getByRole('button', { name: `Use ${nameInput.value}.localhost` }));
+		expect((screen.getByLabelText('Primary hostname') as HTMLInputElement).value).toBe(
+			`${nameInput.value}.localhost`,
+		);
 		fireEvent.change(screen.getByLabelText('Primary hostname'), {
 			target: { value: 'quick-wp.localhost' },
 		});
 
-		// Step 3 -> Step 4
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		const adminUserInput = screen.getByLabelText('WordPress administrator') as HTMLInputElement;
 		const adminEmailInput = screen.getByLabelText('Administrator email') as HTMLInputElement;
 		const adminPassInput = screen.getByLabelText('Administrator password') as HTMLInputElement;
@@ -373,10 +380,16 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(regeneratedPassword).toHaveLength(24);
 		expect(regeneratedPassword).not.toBe(initialPassword);
 
-		// Step 4 -> Step 5 -> Step 6 -> Provision
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-		fireEvent.submit(screen.getByRole('button', { name: 'Continue' }).closest('form')!);
-		fireEvent.click(screen.getByRole('button', { name: 'Provision WordPress' }));
+		// Expand collapsed Hosting & PHP settings accordion.
+		const customizeResources = screen.getByRole('button', { name: /Customize/i });
+		expect(customizeResources.getAttribute('aria-expanded')).toBe('false');
+		fireEvent.click(customizeResources);
+		expect(screen.getByLabelText('PHP memory (MiB)')).toBeTruthy();
+
+		// Provision directly from single-page form.
+		fireEvent.submit(
+			screen.getByRole('button', { name: 'Provision WordPress' }).closest('form')!,
+		);
 
 		await waitFor(() => expect(mocks.addWebsite).toHaveBeenCalledOnce());
 		expect(mocks.addWebsite.mock.calls[0]?.[0].data).toMatchObject({
@@ -390,7 +403,7 @@ describe('CreateHostedWebsite defaults', () => {
 		});
 	});
 
-	it('renders an icon card grid instead of a dropdown and routes selected options', async () => {
+	it('renders a 1-click icon card grid instead of a dropdown and routes selected options', async () => {
 		render(
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
@@ -399,33 +412,27 @@ describe('CreateHostedWebsite defaults', () => {
 			</RuntimeProvider>,
 		);
 
-		const group = screen.getByRole('radiogroup', { name: 'Website type' });
-		expect(group).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Add a website' })).toBeTruthy();
 		expect(screen.queryByRole('combobox', { name: 'Website type' })).toBeNull();
 
-		const wpRadio = screen.getByRole('radio', { name: /WordPress/i });
-		const ghStaticRadio = screen.getByRole('radio', { name: /GitHub · Static build/i });
-		const ghComposeRadio = screen.getByRole('radio', { name: /GitHub · Docker Compose/i });
-		const gitRepoRadio = screen.getByRole('radio', { name: /Git Repository/i });
+		const wpCard = screen.getByRole('button', { name: /WordPress/i });
+		const ghStaticCard = screen.getByRole('button', { name: /GitHub · Static build/i });
+		const ghComposeCard = screen.getByRole('button', { name: /GitHub · Docker Compose/i });
+		const gitRepoCard = screen.getByRole('button', { name: /Git Repository/i });
+		expect(wpCard).toBeTruthy();
+		expect(ghComposeCard).toBeTruthy();
 
-		expect(wpRadio.getAttribute('aria-checked')).toBe('true');
-		expect(ghStaticRadio.getAttribute('aria-checked')).toBe('false');
-		expect(ghComposeRadio.getAttribute('aria-checked')).toBe('false');
-		expect(gitRepoRadio.getAttribute('aria-checked')).toBe('false');
-
-		// Selecting Git Repository and clicking Continue navigates to /deployments.
-		fireEvent.click(gitRepoRadio);
-		expect(gitRepoRadio.getAttribute('aria-checked')).toBe('true');
-		expect(wpRadio.getAttribute('aria-checked')).toBe('false');
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		// Clicking Git Repository navigates directly to /deployments.
+		fireEvent.click(gitRepoCard);
 		expect(mocks.navigate).toHaveBeenCalledWith({ to: '/deployments' });
 
-		// Selecting GitHub · Static build and clicking Continue opens the GitHub deployment view.
-		fireEvent.click(ghStaticRadio);
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		// Clicking GitHub · Static build opens the GitHub deployment view and supports returning.
+		fireEvent.click(ghStaticCard);
 		expect(
 			await screen.findByRole('heading', { name: 'Deploy static site from GitHub' }),
 		).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'All website types' }));
+		expect(await screen.findByRole('heading', { name: 'Add a website' })).toBeTruthy();
 	});
 
 	it('auto-selects local server even when servers finish loading after editing fields', async () => {
@@ -443,7 +450,7 @@ describe('CreateHostedWebsite defaults', () => {
 			</RuntimeProvider>,
 		);
 
-		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		fireEvent.click(screen.getByRole('button', { name: /WordPress/i }));
 		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
 		fireEvent.change(nameInput, { target: { value: 'custom-site' } });
 
@@ -455,6 +462,7 @@ describe('CreateHostedWebsite defaults', () => {
 							id: 'remote-eu',
 							name: 'Remote EU',
 							hostname: 'eu.example.com',
+							status: 'Connected',
 							isLocal: false,
 							transportMode: 'outbound',
 						},
@@ -464,6 +472,7 @@ describe('CreateHostedWebsite defaults', () => {
 							id: 'local-panel',
 							name: 'Panel Host',
 							hostname: 'panel.example.com',
+							status: 'Connected',
 							isLocal: true,
 							transportMode: 'static',
 						},
@@ -474,7 +483,9 @@ describe('CreateHostedWebsite defaults', () => {
 		});
 
 		await waitFor(() =>
-			expect(screen.getByRole('combobox').textContent).toContain('Panel Host'),
+			expect(screen.getByRole('combobox', { name: 'Server' }).textContent).toContain(
+				'Panel Host',
+			),
 		);
 	});
 });

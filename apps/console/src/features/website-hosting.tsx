@@ -10,7 +10,14 @@ import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
-import { Check } from '@/components/ui/icons';
+import {
+	ArrowLeft,
+	ArrowRight,
+	Check,
+	ChevronDown,
+	RefreshCw,
+	Server as ServerIcon,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
@@ -413,7 +420,7 @@ function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 		return (
 			<div
 				aria-hidden="true"
-				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary"
+				className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-accent text-accent-foreground"
 			>
 				<svg viewBox="0 0 24 24" className="size-6" fill="none">
 					<circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.75" />
@@ -432,7 +439,7 @@ function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 		return (
 			<div
 				aria-hidden="true"
-				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+				className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-info/25 bg-info-surface text-info"
 			>
 				<svg viewBox="0 0 24 24" className="size-6" fill="none">
 					<rect
@@ -460,7 +467,7 @@ function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 		return (
 			<div
 				aria-hidden="true"
-				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+				className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-chart-3/30 bg-chart-3/10 text-chart-3"
 			>
 				<svg viewBox="0 0 24 24" className="size-6" fill="none">
 					<rect
@@ -503,7 +510,7 @@ function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 	return (
 		<div
 			aria-hidden="true"
-			className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+			className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-success/25 bg-success-surface text-success"
 		>
 			<svg viewBox="0 0 24 24" className="size-6" fill="none">
 				<circle cx="7" cy="6.5" r="2.25" stroke="currentColor" strokeWidth="1.75" />
@@ -524,19 +531,27 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 	id: WebsiteOptionId;
 	title: string;
 	badge: string;
+	recommended?: boolean;
+	tags: ReadonlyArray<string>;
+	cta: string;
 	description: string;
 }> = [
 	{
 		id: 'wordpress',
 		title: 'WordPress',
-		badge: 'Managed CMS',
+		badge: 'Recommended',
+		recommended: true,
+		tags: ['PHP 8.4', 'MariaDB', 'Staging'],
+		cta: 'Configure WordPress site',
 		description:
-			'Managed WordPress with persistent storage, isolated MariaDB database, and staging support.',
+			'Managed WordPress with persistent storage, isolated database credentials, and one-click staging.',
 	},
 	{
 		id: 'github-static',
 		title: 'GitHub · Static build',
 		badge: 'Static site',
+		tags: ['Build & serve', 'Auto-deploy'],
+		cta: 'Connect GitHub repo',
 		description:
 			'Build and serve static frontend assets automatically from a connected GitHub repository.',
 	},
@@ -544,6 +559,8 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 		id: 'github-compose',
 		title: 'GitHub · Docker Compose',
 		badge: 'Containers',
+		tags: ['Docker Compose', 'Multi-service'],
+		cta: 'Configure Compose stack',
 		description:
 			'Run a multi-service Docker Compose workload from a connected GitHub repository.',
 	},
@@ -551,15 +568,16 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 		id: 'git-repo',
 		title: 'Git Repository',
 		badge: 'HTTPS / SSH',
+		tags: ['Static / Dockerfile', 'Rollback'],
+		cta: 'Open Git deployments',
 		description:
-			'Deploy a static build or Dockerfile from any public or private Git repository.',
+			'Deploy a static build or Dockerfile from any public or private Git repository with revision rollback.',
 	},
 ];
 
 export function CreateHostedWebsite() {
-	const [selectedOption, setSelectedOption] = useState<WebsiteOptionId>('wordpress');
-	const [activeGithubType, setActiveGithubType] = useState<
-		'github-static' | 'github-compose' | null
+	const [activeType, setActiveType] = useState<
+		'wordpress' | 'github-static' | 'github-compose' | null
 	>(null);
 	const navigate = useNavigate(),
 		cache = useQueryClient();
@@ -568,16 +586,15 @@ export function CreateHostedWebsite() {
 	const serverTouched = useRef(false);
 	const [showPassword, setShowPassword] = useState(false);
 	const [copiedPassword, setCopiedPassword] = useState(false);
+	const [showAlias, setShowAlias] = useState(false);
+	const [showResources, setShowResources] = useState(false);
 	const hosts = useQuery({
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
-	const defaultServerId = useMemo(
-		() => (hosts.data?.servers ? selectDefaultServerId(hosts.data.servers) : ''),
-		[hosts.data?.servers],
-	);
-	const [stage, setStage] = useState(0),
-		[runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
+	const servers = hosts.data?.servers ?? [];
+	const defaultServerId = useMemo(() => selectDefaultServerId(servers), [servers]);
+	const [runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
 		[values, setValues] = useState(() => ({
 			name: '',
 			title: '',
@@ -594,6 +611,7 @@ export function CreateHostedWebsite() {
 	const effectiveServerId = serverTouched.current
 		? values.serverId
 		: values.serverId || defaultServerId;
+	const selectedServer = servers.find(({ server }) => server.id === effectiveServerId) ?? null;
 	useEffect(() => {
 		setReady(true);
 		const identity = generateWordPressSiteIdentity();
@@ -631,12 +649,20 @@ export function CreateHostedWebsite() {
 			await navigate({ to: '/websites/$websiteId', params: { websiteId: site.id } });
 		},
 	});
-	const text = (name: keyof typeof values, label: string, type = 'text', required = true) => (
+	const text = (
+		name: keyof typeof values,
+		label: string,
+		type = 'text',
+		required = true,
+		placeholder?: string,
+		extraClassName?: string,
+	) => (
 		<Field label={label}>
 			<Input
-				className={inputClass}
+				className={`${inputClass}${extraClassName ? ` ${extraClassName}` : ''}`}
 				type={type}
 				required={required}
+				placeholder={placeholder}
 				maxLength={name === 'adminPassword' ? 128 : undefined}
 				minLength={name === 'adminPassword' ? 16 : undefined}
 				autoComplete={name === 'adminPassword' ? 'new-password' : undefined}
@@ -649,302 +675,543 @@ export function CreateHostedWebsite() {
 			/>
 		</Field>
 	);
-	const advanceFromTypeStep = (option: WebsiteOptionId) => {
-		if (option === 'wordpress') {
-			setStage(1);
-			return;
-		}
+	const handleSelectOption = (option: WebsiteOptionId) => {
 		if (option === 'git-repo') {
 			void navigate({ to: '/deployments' });
 			return;
 		}
-		setActiveGithubType(option);
+		setActiveType(option);
 	};
-	if (activeGithubType)
+	if (activeType === 'github-static' || activeType === 'github-compose')
 		return (
 			<CreateGithubWebsite
-				type={activeGithubType}
+				type={activeType}
 				defaults={defaults}
-				onBack={() => setActiveGithubType(null)}
+				onBack={() => setActiveType(null)}
 			/>
 		);
+	if (activeType === null) {
+		return (
+			<>
+				<PageHeader
+					title="Add a website"
+					description="Choose how you want to create and deploy your new website."
+				/>
+				<div className="grid gap-5 md:grid-cols-2">
+					{WEBSITE_CREATION_OPTIONS.map((option) => (
+						<button
+							key={option.id}
+							type="button"
+							onClick={() => handleSelectOption(option.id)}
+							className={`group flex h-full cursor-pointer flex-col justify-between rounded-lg border bg-card p-5 text-left hover:border-primary/60 hover:bg-muted/30 hover:shadow-soft ${
+								option.recommended ? 'border-primary/35' : 'border-border'
+							}`}
+						>
+							<div className="space-y-4">
+								<div className="flex items-start justify-between gap-3">
+									<WebsiteOptionArt id={option.id} />
+									<span
+										className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+											option.recommended
+												? 'border border-primary/25 bg-accent text-accent-foreground'
+												: 'border border-border bg-muted text-muted-foreground'
+										}`}
+									>
+										{option.badge}
+									</span>
+								</div>
+								<div className="space-y-1.5">
+									<h2 className="font-heading text-base font-semibold text-foreground">
+										{option.title}
+									</h2>
+									<p className="text-sm leading-relaxed text-muted-foreground">
+										{option.description}
+									</p>
+								</div>
+								<div className="flex flex-wrap gap-1.5">
+									{option.tags.map((tag) => (
+										<span
+											key={tag}
+											className="inline-flex items-center rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground"
+										>
+											{tag}
+										</span>
+									))}
+								</div>
+							</div>
+							<div className="mt-5 flex items-center justify-between border-t border-border pt-3.5 text-xs font-medium text-accent-text">
+								<span>{option.cta}</span>
+								<ArrowRight
+									size={14}
+									aria-hidden="true"
+									className="transition-transform group-hover:translate-x-0.5"
+								/>
+							</div>
+						</button>
+					))}
+				</div>
+			</>
+		);
+	}
+	const passwordLength = values.adminPassword.length;
+	const passwordStrong = passwordLength >= 16;
 	return (
 		<>
 			<PageHeader
-				title="Create website"
-				description="A website uses shared database and HTTP services, with its own files and database account."
-			/>
-			<Card>
-				<p className="text-sm mb-6">
-					Step {stage + 1} of 6 ·{' '}
-					{
-						[
-							'Website type',
-							'Website and server',
-							'Domains',
-							'WordPress administrator',
-							'Resources',
-							'Review and provision',
-						][stage]
-					}
-				</p>
-				<form
-					onSubmit={(e) => {
-						e.preventDefault();
-						if (stage === 0) advanceFromTypeStep(selectedOption);
-						else if (stage < 5) setStage((prev) => prev + 1);
-						else create.mutate();
-					}}
+				title="Create WordPress website"
+				description="Configure your domain, server placement, and WordPress administrator credentials in one place."
+			>
+				<Button
+					type="button"
+					variant="outline"
+					onClick={() => setActiveType(null)}
+					disabled={create.isPending}
 				>
-					<fieldset disabled={!ready || create.isPending} className="space-y-4">
-						{stage === 0 && (
-							<div className="space-y-4">
-								<p className="text-sm font-medium">Website type</p>
-								<div
-									role="radiogroup"
-									aria-label="Website type"
-									className="grid gap-4 sm:grid-cols-2"
-								>
-									{WEBSITE_CREATION_OPTIONS.map((option, idx) => {
-										const isSelected = selectedOption === option.id;
-										return (
-											<button
-												key={option.id}
-												type="button"
-												role="radio"
-												aria-checked={isSelected}
-												onClick={() => setSelectedOption(option.id)}
-												onDoubleClick={() => advanceFromTypeStep(option.id)}
-												onKeyDown={(e) => {
-													if (
-														![
-															'ArrowRight',
-															'ArrowDown',
-															'ArrowLeft',
-															'ArrowUp',
-														].includes(e.key)
-													) {
-														return;
+					<ArrowLeft size={14} aria-hidden="true" />
+					All website types
+				</Button>
+			</PageHeader>
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					create.mutate();
+				}}
+			>
+				<fieldset disabled={!ready || create.isPending}>
+					<div className="grid items-start gap-6 lg:grid-cols-12">
+						<div className="space-y-5 lg:col-span-8">
+							<Card
+								title="Domain & hosting"
+								description="Choose the primary domain and target server where WordPress will run."
+							>
+								<div className="space-y-4">
+									<div className="space-y-2">
+										{text(
+											'hostname',
+											'Primary hostname',
+											'text',
+											true,
+											'example.com or mysite.localhost',
+										)}
+										{!values.hostname && values.name && (
+											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+												<span>Quick local domain:</span>
+												<button
+													type="button"
+													onClick={() =>
+														setValues((prev) => ({
+															...prev,
+															hostname: `${prev.name}.localhost`,
+														}))
 													}
-													e.preventDefault();
-													const delta =
-														e.key === 'ArrowRight' ||
-														e.key === 'ArrowDown'
-															? 1
-															: -1;
-													const next =
-														WEBSITE_CREATION_OPTIONS[
-															(idx +
-																delta +
-																WEBSITE_CREATION_OPTIONS.length) %
-																WEBSITE_CREATION_OPTIONS.length
-														]!;
-													setSelectedOption(next.id);
+													className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+												>
+													Use {values.name}.localhost
+												</button>
+											</div>
+										)}
+									</div>
+
+									<div className="space-y-2">
+										<Field label="Server">
+											<SearchableSelect
+												aria-label="Server"
+												value={effectiveServerId}
+												required
+												onChange={(e) => {
+													serverTouched.current = true;
+													setValues((prev) => ({
+														...prev,
+														serverId: e.target.value,
+													}));
 												}}
-												className={`group flex cursor-pointer items-start gap-3.5 rounded-lg border p-4 text-left transition-colors ${
-													isSelected
-														? 'border-primary bg-primary/5 ring-1 ring-primary/15'
-														: 'border-border bg-card hover:border-primary/50 hover:bg-muted/40'
-												}`}
 											>
-												<WebsiteOptionArt id={option.id} />
-												<div className="min-w-0 flex-1 space-y-1.5">
-													<div className="flex items-center justify-between gap-2">
-														<span className="font-semibold text-sm text-foreground">
-															{option.title}
-														</span>
-														<span
-															className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full border ${
-																isSelected
-																	? 'border-primary bg-primary text-primary-foreground'
-																	: 'border-border bg-background text-transparent'
-															}`}
-														>
-															<Check size={12} aria-hidden="true" />
-														</span>
-													</div>
-													<span className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-														{option.badge}
+												<option value="">
+													{hosts.isLoading && !hosts.data
+														? 'Loading servers…'
+														: 'Choose server'}
+												</option>
+												{servers.map(({ server }) => (
+													<option key={server.id} value={server.id}>
+														{server.name}
+													</option>
+												))}
+											</SearchableSelect>
+										</Field>
+										{selectedServer && (
+											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+												<ServerIcon size={13} aria-hidden="true" />
+												<span className="font-mono text-foreground">
+													{selectedServer.server.hostname}
+												</span>
+												{selectedServer.server.isLocal && (
+													<span className="inline-flex items-center rounded-full border border-primary/20 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
+														Local
 													</span>
-													<p className="text-xs leading-relaxed text-muted-foreground">
-														{option.description}
-													</p>
-												</div>
-											</button>
-										);
-									})}
-								</div>
-							</div>
-						)}
-						{stage === 4 && <RuntimeFields value={runtime} onChange={setRuntime} />}
-						{stage === 1 && (
-							<>
-								{text('name', 'Website name')}
-								{text('title', 'Site title')}
-								{text('description', 'Description', 'text', false)}
-								<Field label="Server">
-									<SearchableSelect
-										value={effectiveServerId}
-										required
-										onChange={(e) => {
-											serverTouched.current = true;
-											setValues((prev) => ({
-												...prev,
-												serverId: e.target.value,
-											}));
-										}}
-									>
-										<option value="">
-											{hosts.isLoading && !hosts.data
-												? 'Loading servers…'
-												: 'Choose server'}
-										</option>
-										{hosts.data?.servers.map(({ server }) => (
-											<option key={server.id} value={server.id}>
-												{server.name}
-											</option>
-										))}
-									</SearchableSelect>
-								</Field>
-								{hosts.error && <p role="alert">{hosts.error.message}</p>}
-								<p className="text-sm">Runtime: WordPress with Apache.</p>
-							</>
-						)}
-						{stage === 2 && (
-							<>
-								{text('hostname', 'Primary hostname')}
-								{text(
-									'developmentHostname',
-									'Additional development hostname',
-									'text',
-									false,
-								)}
-								<p className="text-sm text-muted-foreground">
-									For local development use a name such as mysite.localhost. HTTP
-									uses port 8080 by default; domain DNS must point to your server.
-									TLS is not configured automatically.
-								</p>
-							</>
-						)}
-						{stage === 3 && (
-							<>
-								{text('adminUsername', 'WordPress administrator')}
-								{text('adminEmail', 'Administrator email', 'email')}
-								<div className="space-y-2">
-									{text(
-										'adminPassword',
-										'Administrator password',
-										showPassword ? 'text' : 'password',
-									)}
-									<div className="flex flex-wrap gap-2">
+												)}
+												<Badge status={selectedServer.server.status} />
+											</div>
+										)}
+										{hosts.error && (
+											<p role="alert" className="text-xs text-destructive">
+												{hosts.error.message}
+											</p>
+										)}
+									</div>
+
+									<div className="space-y-3 border-t border-border pt-3">
 										<Button
 											type="button"
-											variant="outline"
-											onClick={() => setShowPassword((prev) => !prev)}
+											variant="ghost"
+											onClick={() => setShowAlias((prev) => !prev)}
+											aria-expanded={
+												showAlias || Boolean(values.developmentHostname)
+											}
+											className="h-auto px-0 py-1 text-xs text-accent-text hover:bg-transparent hover:underline"
 										>
-											{showPassword ? 'Hide' : 'Show'}
+											{showAlias || values.developmentHostname
+												? 'Hide development alias'
+												: '+ Add development alias'}
 										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											onClick={async () => {
-												try {
-													await navigator.clipboard?.writeText(
-														values.adminPassword,
-													);
-													setCopiedPassword(true);
-												} catch {
-													setCopiedPassword(false);
-												}
-											}}
-										>
-											{copiedPassword ? 'Copied' : 'Copy'}
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											onClick={() => {
-												setCopiedPassword(false);
-												setValues((prev) => ({
-													...prev,
-													adminPassword: generateWordPressPassword(),
-												}));
-											}}
-										>
-											Regenerate
-										</Button>
+										{(showAlias || Boolean(values.developmentHostname)) &&
+											text(
+												'developmentHostname',
+												'Additional development hostname',
+												'text',
+												false,
+												'dev.mysite.localhost',
+											)}
+										<p className="text-xs text-muted-foreground">
+											HTTP uses port 8080 by default for local `.localhost`
+											testing; point DNS records to your server before adding
+											public domains.
+										</p>
 									</div>
 								</div>
-								<Field label="Site language">
-									<SearchableSelect
-										value={values.language}
-										onChange={(e) => {
-											const nextLang = e.target.value;
-											setValues((prev) => ({ ...prev, language: nextLang }));
-										}}
+							</Card>
+
+							<Card
+								title="Website details"
+								description="Display identity, internal resource slug, and WordPress locale."
+							>
+								<div className="space-y-4">
+									<div className="grid gap-4 sm:grid-cols-2">
+										<div className="space-y-1.5">
+											{text('name', 'Website name')}
+											<Button
+												type="button"
+												variant="ghost"
+												onClick={() => {
+													const identity =
+														generateWordPressSiteIdentity();
+													setValues((prev) => ({
+														...prev,
+														name: identity.name,
+														title: identity.title,
+													}));
+												}}
+												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
+											>
+												<RefreshCw size={12} aria-hidden="true" />
+												Regenerate name &amp; title
+											</Button>
+										</div>
+										{text('title', 'Site title')}
+									</div>
+									<div className="grid gap-4 sm:grid-cols-2">
+										<Field label="Site language">
+											<SearchableSelect
+												aria-label="Site language"
+												value={values.language}
+												onChange={(e) => {
+													const nextLang = e.target.value;
+													setValues((prev) => ({
+														...prev,
+														language: nextLang,
+													}));
+												}}
+											>
+												{[
+													['en_US', 'English'],
+													['de_DE', 'Deutsch'],
+													['fr_FR', 'Français'],
+													['es_ES', 'Español'],
+													['it_IT', 'Italiano'],
+													['nl_NL', 'Nederlands'],
+												].map(([code, label]) => (
+													<option key={code} value={code}>
+														{label}
+													</option>
+												))}
+											</SearchableSelect>
+										</Field>
+										{text(
+											'description',
+											'Description',
+											'text',
+											false,
+											'Optional site notes',
+										)}
+									</div>
+								</div>
+							</Card>
+
+							<Card
+								title="WordPress administrator"
+								description="Pre-generated wp-admin account for signing into your new WordPress dashboard."
+							>
+								<div className="space-y-4">
+									<div className="grid gap-4 sm:grid-cols-2">
+										<div className="space-y-1.5">
+											{text(
+												'adminUsername',
+												'WordPress administrator',
+												'text',
+												true,
+												'adm_xxxxx',
+												'font-mono',
+											)}
+											<Button
+												type="button"
+												variant="ghost"
+												onClick={() =>
+													setValues((prev) => ({
+														...prev,
+														adminUsername: generateWordPressUsername(),
+													}))
+												}
+												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
+											>
+												<RefreshCw size={12} aria-hidden="true" />
+												New username
+											</Button>
+										</div>
+										{text('adminEmail', 'Administrator email', 'email')}
+									</div>
+
+									<div className="space-y-2 border-t border-border pt-3">
+										<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+											<span className="text-muted-foreground">
+												Password policy (minimum 16 characters)
+											</span>
+											<span
+												className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${
+													passwordStrong
+														? 'bg-success-surface text-success'
+														: 'bg-warning-surface text-warning'
+												}`}
+											>
+												{passwordStrong
+													? `Strong · ${passwordLength} chars`
+													: `${passwordLength}/16 chars required`}
+											</span>
+										</div>
+										{text(
+											'adminPassword',
+											'Administrator password',
+											showPassword ? 'text' : 'password',
+											true,
+											undefined,
+											'font-mono',
+										)}
+										<div className="flex flex-wrap gap-2">
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => setShowPassword((prev) => !prev)}
+											>
+												{showPassword ? 'Hide' : 'Show'}
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												onClick={async () => {
+													try {
+														await navigator.clipboard?.writeText(
+															values.adminPassword,
+														);
+														setCopiedPassword(true);
+													} catch {
+														setCopiedPassword(false);
+													}
+												}}
+											>
+												{copiedPassword ? 'Copied' : 'Copy'}
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => {
+													setCopiedPassword(false);
+													setValues((prev) => ({
+														...prev,
+														adminPassword: generateWordPressPassword(),
+													}));
+												}}
+											>
+												Regenerate
+											</Button>
+										</div>
+										<p className="text-xs text-muted-foreground">
+											The password is encrypted for provisioning and is never
+											returned by the website API.
+										</p>
+									</div>
+								</div>
+							</Card>
+
+							<Card>
+								<div className="flex flex-wrap items-center justify-between gap-3">
+									<div className="space-y-1">
+										<h2 className="font-heading text-base font-semibold">
+											Hosting &amp; PHP settings
+										</h2>
+										<p className="text-xs text-muted-foreground">
+											PHP {runtime.php.version} ·{' '}
+											{runtime.php.opcache ? 'OPcache on' : 'OPcache off'} ·{' '}
+											{runtime.memory_mib} MiB container · {runtime.cpu_cores}{' '}
+											CPU cores · {runtime.restart_policy}
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="outline"
+										aria-expanded={showResources}
+										onClick={() => setShowResources((prev) => !prev)}
 									>
-										{[
-											['en_US', 'English'],
-											['de_DE', 'Deutsch'],
-											['fr_FR', 'Français'],
-											['es_ES', 'Español'],
-											['it_IT', 'Italiano'],
-											['nl_NL', 'Nederlands'],
-										].map(([code, label]) => (
-											<option key={code} value={code}>
-												{label}
-											</option>
-										))}
-									</SearchableSelect>
-								</Field>
-								<p className="text-sm">
-									The password is encrypted for provisioning and is never returned
-									by the website API.
-								</p>
-							</>
-						)}
-						{stage === 5 && (
-							<div className="space-y-3">
-								<p>
-									<strong>{values.name}</strong> · {values.hostname}
-								</p>
-								<p>
-									WordPress · PHP {runtime.php.version} · {runtime.memory_mib} MiB
-									· {runtime.cpu_cores} CPU cores
-								</p>
-								<p>
-									The agent will prepare shared services, reserve a restricted
-									database account, create persistent files, configure the
-									hostname route, and install WordPress.
-								</p>
-								<p>
-									HTTP development hosting only. No automatic backups or recovery
-									point are created.
-								</p>
-							</div>
-						)}
-						{create.error && <p role="alert">{create.error.message}</p>}
-						<div className="flex gap-3 pt-4">
-							{stage > 0 && (
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => setStage(stage - 1)}
-								>
-									Back
-								</Button>
-							)}
-							<Button type="submit">
-								{create.isPending
-									? 'Queuing website…'
-									: stage === 5
-										? 'Provision WordPress'
-										: 'Continue'}
-							</Button>
+										{showResources ? 'Hide settings' : 'Customize'}
+										<ChevronDown
+											size={14}
+											aria-hidden="true"
+											className={
+												showResources
+													? 'rotate-180 transition-transform'
+													: 'transition-transform'
+											}
+										/>
+									</Button>
+								</div>
+								{showResources && (
+									<div className="mt-4 border-t border-border pt-4">
+										<RuntimeFields value={runtime} onChange={setRuntime} />
+									</div>
+								)}
+							</Card>
 						</div>
-					</fieldset>
-				</form>
-			</Card>
+
+						<div className="lg:col-span-4 lg:sticky lg:top-6">
+							<Card>
+								<div className="space-y-4">
+									<div className="flex items-center gap-3 border-b border-border pb-3">
+										<WebsiteOptionArt id="wordpress" />
+										<div>
+											<h2 className="font-heading text-base font-semibold">
+												Provisioning summary
+											</h2>
+											<p className="text-xs text-muted-foreground">
+												Ready to deploy on your selected host
+											</p>
+										</div>
+									</div>
+
+									<dl className="divide-y divide-border text-xs">
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Domain</dt>
+											<dd className="min-w-0 truncate font-mono font-medium text-foreground">
+												{values.hostname || 'Not set yet'}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Server</dt>
+											<dd className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+												<span className="truncate">
+													{selectedServer
+														? selectedServer.server.name
+														: 'Choose a server'}
+												</span>
+												{selectedServer?.server.isLocal && (
+													<span className="shrink-0 rounded-full border border-primary/20 bg-accent px-1.5 py-0.2 text-[10px] font-medium text-accent-foreground">
+														Local
+													</span>
+												)}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Site slug</dt>
+											<dd className="min-w-0 truncate font-mono text-foreground">
+												{values.name || '—'}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Admin user</dt>
+											<dd className="min-w-0 truncate font-mono text-foreground">
+												{values.adminUsername || '—'}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Admin email</dt>
+											<dd className="min-w-0 truncate text-foreground">
+												{values.adminEmail || '—'}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Stack</dt>
+											<dd className="text-foreground">
+												PHP {runtime.php.version} · {runtime.memory_mib} MiB
+											</dd>
+										</div>
+									</dl>
+
+									<div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+										<p className="font-medium text-foreground">
+											Included automatically
+										</p>
+										<div className="flex items-center gap-2">
+											<Check
+												size={13}
+												aria-hidden="true"
+												className="shrink-0 text-success"
+											/>
+											<span>Isolated persistent WordPress volume</span>
+										</div>
+										<div className="flex items-center gap-2">
+											<Check
+												size={13}
+												aria-hidden="true"
+												className="shrink-0 text-success"
+											/>
+											<span>Dedicated MariaDB database &amp; user</span>
+										</div>
+										<div className="flex items-center gap-2">
+											<Check
+												size={13}
+												aria-hidden="true"
+												className="shrink-0 text-success"
+											/>
+											<span>Managed HTTP virtual host route</span>
+										</div>
+									</div>
+
+									{create.error && (
+										<p
+											role="alert"
+											className="rounded-md border border-destructive/25 bg-danger-surface px-3 py-2 text-xs text-destructive"
+										>
+											{create.error.message}
+										</p>
+									)}
+
+									<Button type="submit" className="w-full">
+										{create.isPending
+											? 'Queuing website…'
+											: 'Provision WordPress'}
+									</Button>
+								</div>
+							</Card>
+						</div>
+					</div>
+				</fieldset>
+			</form>
 		</>
 	);
 }
