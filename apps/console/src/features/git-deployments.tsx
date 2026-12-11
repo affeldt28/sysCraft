@@ -52,12 +52,18 @@ export function GitWebsiteTabs({ id, active }: { id: string; active: string }) {
 	return (
 		<Tabs
 			active={active}
-			items={['overview', 'domains', 'deployments', 'settings', 'logs', 'activity'].map(
-				(tab) => ({
-					label: tab[0]!.toUpperCase() + tab.slice(1),
-					href: `/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`,
-				}),
-			)}
+			items={[
+				'overview',
+				'domains',
+				'deployments',
+				'environments',
+				'settings',
+				'logs',
+				'activity',
+			].map((tab) => ({
+				label: tab[0]!.toUpperCase() + tab.slice(1),
+				href: `/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`,
+			}))}
 		/>
 	);
 }

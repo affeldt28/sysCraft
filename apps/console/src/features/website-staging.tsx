@@ -42,6 +42,7 @@ function WebsiteTabs({ id }: { id: string }) {
 				'wordpress',
 				'staging',
 				'maintenance',
+				'environments',
 				'security',
 				'settings',
 				'logs',
