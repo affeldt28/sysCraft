@@ -1969,7 +1969,7 @@ dependencies = [
 
 [[package]]
 name = "syscraft-agent"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "bollard",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "syscraft-core"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "thiserror",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "syscraft-database"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "getrandom 0.4.3",
  "rustls",
