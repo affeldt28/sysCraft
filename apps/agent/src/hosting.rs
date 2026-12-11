@@ -40,8 +40,23 @@ pub struct Runtime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<Value>,
 }
+const DEFAULT_NGINX_IMAGE: &str = "nginx:1.27-alpine";
+
 impl Runtime {
     fn validate(&self) -> Result<(), ApiError> {
+        if self.r#type == "default-nginx" {
+            if self.github.is_some()
+                || self.git.is_some()
+                || !self.cpu_cores.is_finite()
+                || !(0.1..=16.).contains(&self.cpu_cores)
+                || !(256..=16384).contains(&self.memory_mib)
+                || !["no", "always", "on-failure", "unless-stopped"]
+                    .contains(&self.restart_policy.as_str())
+            {
+                return Err(ApiError::Validation);
+            }
+            return Ok(());
+        }
         if self.r#type == "git-static" || self.r#type == "git-docker" {
             return Ok(());
         }
@@ -268,6 +283,9 @@ impl WebsiteSpec {
         self.runtime.validate()?;
         if (self.command == "domain") != self.domain_change.is_some() {
             return Err(ApiError::Validation);
+        }
+        if self.runtime.r#type == "default-nginx" {
+            return validate_default_nginx(self, op);
         }
         if self.runtime.r#type != "wordpress" {
             if self.domain_change.is_some() {
@@ -1661,7 +1679,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }
         crate::proxy::edit_website_routes(store, &spec.server_id, &op.resource_id, &hosts, &policy)
             .await?;
-        if origin_changed {
+        if origin_changed && spec.runtime.r#type == "wordpress" {
             let changed = change_wordpress_origin(
                 &docker,
                 store,
@@ -1684,7 +1702,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                     .redirects
                     .insert(spec.hostnames[0].clone(), permanent);
             }
-            let outcome = if origin_updated && (target_https || redirect_old_primary.is_some()) {
+            let outcome = if spec.runtime.r#type != "wordpress"
+                || (origin_updated && (target_https || redirect_old_primary.is_some()))
+            {
                 crate::proxy::edit_website_routes(
                     store,
                     &spec.server_id,
@@ -1759,6 +1779,9 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             return Err(ApiError::Internal);
         }
         return Ok(());
+    }
+    if spec.runtime.r#type == "default-nginx" {
+        return execute_default_nginx(store, op, spec, &docker, routing_http_port).await;
     }
     if matches!(spec.runtime.r#type.as_str(), "git-static" | "git-docker") {
         return crate::git_deploy::lifecycle(store, op, spec).await;
@@ -2574,6 +2597,9 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     let site = j.websites.get(id).cloned().ok_or(ApiError::NotFound)?;
     let resources = j.resources.clone();
     drop(j);
+    if site.runtime.r#type == "default-nginx" {
+        return observe_default_nginx(store, id, &site).await;
+    }
     if site.runtime.r#type != "wordpress" {
         return crate::github::observe(store, id, &site).await;
     }
@@ -2930,4 +2956,405 @@ mod command_tests {
         assert!(script.contains("syscraft_staging_external_blocked"));
         assert!(script.contains("X-Robots-Tag: noindex, nofollow"));
     }
+
+    #[test]
+    fn validates_default_nginx_specs_and_escapes_welcome_html() {
+        let site_id = uuid::Uuid::new_v4().to_string();
+        let server_id = uuid::Uuid::new_v4().to_string();
+        let op = Operation {
+            id: uuid::Uuid::new_v4().to_string(),
+            resource_id: site_id.clone(),
+            project_id: site_id,
+            server_identity: "local".into(),
+            docker_id: None,
+            request: Action::ContainerStart,
+        };
+        let valid_spec: WebsiteSpec = serde_json::from_value(json!({
+            "server_id": server_id,
+            "command": "deploy",
+            "wordpress_command": null,
+            "slug": null,
+            "purge_data": false,
+            "purge_database": false,
+            "acknowledge_no_backup": false,
+            "title": "Marketing <script>alert(1)</script>",
+            "hostnames": ["marketing.localhost"],
+            "database_root_password": "a".repeat(64),
+            "runtime": {
+                "type": "default-nginx",
+                "version_policy": "stable",
+                "php": {
+                    "version": "8.4",
+                    "memory_mib": 128,
+                    "upload_mib": 64,
+                    "execution_seconds": 60,
+                    "opcache": true
+                },
+                "cpu_cores": 1.0,
+                "memory_mib": 512,
+                "restart_policy": "unless-stopped"
+            },
+            "secrets": {
+                "database_password": "b".repeat(64),
+                "admin_password": "",
+                "admin_username": "",
+                "admin_email": "",
+                "language": "en_US",
+                "salts": {}
+            }
+        }))
+        .unwrap();
+        assert!(valid_spec.validate(&op).is_ok());
+
+        let html = default_nginx_welcome_html(&valid_spec.title, &valid_spec.hostnames[0]);
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(html.contains("marketing.localhost"));
+    }
+}
+
+fn validate_default_nginx(spec: &WebsiteSpec, op: &Operation) -> Result<(), ApiError> {
+    if uuid::Uuid::parse_str(&spec.server_id).is_err()
+        || op.project_id != op.resource_id
+        || spec.managed_database.is_some()
+        || spec.purge_database
+        || spec.restore.is_some()
+        || spec.clone_source.is_some()
+        || spec.wordpress_command.is_some()
+        || spec.slug.is_some()
+        || spec.hostnames.is_empty()
+        || spec.hostnames.len() > 50
+        || spec
+            .hostnames
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != spec.hostnames.len()
+        || spec.hostnames.iter().any(|v| !hostname(v))
+        || ![
+            "deploy",
+            "configure",
+            "domain",
+            "start",
+            "stop",
+            "restart",
+            "delete",
+        ]
+        .contains(&spec.command.as_str())
+        || (spec.purge_data && (spec.command != "delete" || !spec.acknowledge_no_backup))
+    {
+        return Err(ApiError::Validation);
+    }
+    if let Some(protection) = &spec.route_protection {
+        protection.validate()?;
+    }
+    Ok(())
+}
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub(crate) fn default_nginx_welcome_html(title: &str, hostname: &str) -> String {
+    let safe_title = escape_html(title);
+    let safe_host = escape_html(hostname);
+    format!(
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>{safe_title} — SysCraft</title>\n  <style>\n    body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f7f7fa; color: #18181f; display: grid; min-height: 100vh; place-items: center; padding: 24px; }}\n    main {{ max-width: 560px; width: 100%; background: #ffffff; border: 1px solid #e4e4eb; border-radius: 10px; padding: 32px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.06); }}\n    .badge {{ display: inline-block; font-size: 12px; font-weight: 600; color: #b81575; background: #fce7f3; border: 1px solid #f9a8d4; border-radius: 999px; padding: 3px 10px; margin-bottom: 14px; }}\n    h1 {{ margin: 0 0 10px; font-size: 22px; }}\n    p {{ margin: 0 0 14px; line-height: 1.55; color: #525260; font-size: 14px; }}\n    code {{ font-family: ui-monospace, monospace; background: #f0f0f5; padding: 2px 6px; border-radius: 4px; color: #18181f; }}\n  </style>\n</head>\n<body>\n  <main>\n    <span class=\"badge\">SysCraft · Default Nginx Site</span>\n    <h1>{safe_title}</h1>\n    <p>This site is active and routed to <code>{safe_host}</code> via an isolated <code>nginx:1.27-alpine</code> container managed by SysCraft.</p>\n    <p>Replace <code>index.html</code> from the website Files tab or deploy another application service to this domain anytime.</p>\n  </main>\n</body>\n</html>\n"
+    )
+}
+
+async fn execute_default_nginx(
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+    docker: &Docker,
+    routing_http_port: u16,
+) -> Result<(), ApiError> {
+    if matches!(spec.command.as_str(), "deploy" | "configure") {
+        let shared = &spec.server_id;
+        let proxy = crate::proxy::ensure(
+            store,
+            op,
+            shared,
+            &crate::proxy::Settings {
+                http_port: routing_http_port,
+                https_port: std::env::var("SYSCRAFT_HOSTING_HTTPS_PORT")
+                    .unwrap_or_else(|_| "8443".into())
+                    .parse()
+                    .map_err(|_| ApiError::Validation)?,
+                access_logs: false,
+                acme: None,
+            },
+        )
+        .await?;
+        step(store, op, "shared_http_proxy").await?;
+
+        let network = resource(
+            store,
+            op,
+            &op.resource_id,
+            "network",
+            Action::NetworkCreate {
+                name: label_name(&op.resource_id, "network"),
+            },
+        )
+        .await?;
+        let files = resource(
+            store,
+            op,
+            &op.resource_id,
+            "files",
+            Action::VolumeCreate {
+                name: label_name(&op.resource_id, "files"),
+            },
+        )
+        .await?;
+        attach_shared(docker, store, &network, &proxy).await?;
+        step(store, op, "private_storage_network").await?;
+
+        let container_name = label_name(&op.resource_id, "nginx");
+        let app = resource(
+            store,
+            op,
+            &op.resource_id,
+            "nginx",
+            Action::ContainerCreate {
+                config: Box::new({
+                    let mut c = config(
+                        container_name.clone(),
+                        DEFAULT_NGINX_IMAGE.into(),
+                        BTreeMap::new(),
+                        vec![Mount {
+                            resource_id: files.resource_id,
+                            destination: "/usr/share/nginx/html".into(),
+                            read_only: false,
+                        }],
+                        vec![network.resource_id],
+                        spec.runtime.memory_mib,
+                        spec.runtime.cpu_cores,
+                    );
+                    c.restart_policy = spec.runtime.restart_policy.clone();
+                    c
+                }),
+            },
+        )
+        .await?;
+        start(docker, store, &app).await?;
+        if exec(
+            docker,
+            &app.docker_id,
+            vec![
+                "test".into(),
+                "-f".into(),
+                "/usr/share/nginx/html/index.html".into(),
+            ],
+            vec![],
+            None,
+        )
+        .await
+        .is_err()
+        {
+            let html = default_nginx_welcome_html(&spec.title, &spec.hostnames[0]);
+            upload(
+                docker,
+                &app.docker_id,
+                "/usr/share/nginx/html",
+                "index.html",
+                html.as_bytes(),
+            )
+            .await?;
+        }
+        step(store, op, "nginx_runtime").await?;
+
+        {
+            let mut j = store.journal.lock().await;
+            if let Some(site) = j.websites.get_mut(&op.resource_id) {
+                site.backend_target = Some(format!("http://{container_name}:80"));
+                site.desired = "running".into();
+                site.deleted = false;
+                site.retained_data = true;
+                site.retained_database = false;
+                site.runtime = spec.runtime.clone();
+            }
+            store.save(&j).await?;
+        }
+        crate::proxy::apply_website(store, &spec.server_id, &op.resource_id, &spec.hostnames)
+            .await?;
+        step(store, op, "hostname_route").await?;
+    } else {
+        let app = own(store, &component(&op.resource_id, "nginx"), "container").await;
+        if app.is_ok() || spec.command != "delete" {
+            let app = app?;
+            verify(docker, &app, store).await?;
+            let action = match spec.command.as_str() {
+                "start" => Action::ContainerStart,
+                "stop" | "delete" => Action::ContainerStop,
+                "restart" => Action::ContainerRestart,
+                _ => return Err(ApiError::Validation),
+            };
+            execute_internal(
+                store,
+                &child(
+                    op,
+                    &op.resource_id,
+                    "nginx",
+                    action,
+                    Some(app.docker_id.clone()),
+                ),
+                false,
+            )
+            .await?;
+        }
+        if spec.command == "delete" {
+            if let Ok(proxy) = own(store, &component(&spec.server_id, "proxy"), "container").await {
+                verify(docker, &proxy, store).await?;
+                upload(
+                    docker,
+                    &proxy.docker_id,
+                    "/etc/traefik/dynamic",
+                    &format!("site-{}.yaml", op.resource_id),
+                    b"{}",
+                )
+                .await?;
+            }
+            if let Ok(c) = own(store, &component(&op.resource_id, "nginx"), "container").await {
+                verify(docker, &c, store).await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "nginx",
+                        Action::ContainerStop,
+                        Some(c.docker_id.clone()),
+                    ),
+                    false,
+                )
+                .await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "nginx",
+                        Action::ContainerDelete,
+                        Some(c.docker_id),
+                    ),
+                    false,
+                )
+                .await?;
+            }
+            if spec.purge_data {
+                let files = own(store, &component(&op.resource_id, "files"), "volume").await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "files",
+                        Action::VolumeDelete,
+                        Some(files.docker_id),
+                    ),
+                    false,
+                )
+                .await?;
+            }
+        }
+        let mut j = store.journal.lock().await;
+        if let Some(site) = j.websites.get_mut(&op.resource_id) {
+            match spec.command.as_str() {
+                "stop" => site.desired = "stopped".into(),
+                "start" | "restart" => site.desired = "running".into(),
+                "delete" => {
+                    site.desired = "deleted".into();
+                    site.deleted = true;
+                    site.retained_data = !spec.purge_data;
+                    site.retained_database = false;
+                }
+                _ => {}
+            }
+            store.save(&j).await?;
+        }
+    }
+
+    let observed = observe(store, &op.resource_id).await?;
+    let mut j = store.journal.lock().await;
+    if let Some(r) = j.operations.get_mut(&op.id) {
+        r.result = Some(observed);
+    }
+    store.save(&j).await
+}
+
+async fn observe_default_nginx(
+    store: &Store,
+    id: &str,
+    site: &WebsiteRecord,
+) -> Result<Value, ApiError> {
+    let resources = store.journal.lock().await.resources.clone();
+    let app = resources.get(&component(id, "nginx"));
+    let mut status = if site.deleted {
+        "deleted"
+    } else {
+        "provisioning"
+    };
+    let mut healthy = None;
+    let mut drift = vec![];
+    if !site.deleted
+        && let Some(app) = app
+    {
+        match connect() {
+            Ok(docker) => match verify(&docker, app, store).await {
+                Ok(actual) => {
+                    status = if actual["State"]["Running"] == true {
+                        healthy = Some(true);
+                        "running"
+                    } else {
+                        "stopped"
+                    };
+                    if status != site.desired {
+                        drift.push("runtime_state");
+                    }
+                    if actual["HostConfig"]["RestartPolicy"]["Name"].as_str()
+                        != Some(&site.runtime.restart_policy)
+                    {
+                        drift.push("restart_policy");
+                    }
+                }
+                Err(ApiError::NotFound) => {
+                    status = "missing";
+                    drift.push("runtime_missing");
+                }
+                Err(error) => return Err(error),
+            },
+            Err(_) => status = "unavailable",
+        }
+    }
+    Ok(json!({
+        "status": status,
+        "healthy": healthy,
+        "container_id": app.filter(|_| !site.deleted).map(|a| a.docker_id.clone()),
+        "volume_id": resources.get(&component(id, "files")).filter(|_| site.retained_data).map(|a| a.docker_id.clone()),
+        "network_id": resources.get(&component(id, "network")).map(|a| a.docker_id.clone()),
+        "database_name": "",
+        "database_user": "",
+        "http_port": crate::proxy::http_port(store, &site.server_id, http_port()?).await?,
+        "runtime": site.runtime,
+        "primary_https": site.primary_https,
+        "steps": site.steps,
+        "wordpress": null,
+        "drift": drift,
+        "retained_data": site.retained_data,
+        "retained_database": false,
+    }))
 }
