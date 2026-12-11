@@ -39,5 +39,18 @@ export async function createInitialAdmin(input: unknown) {
 			result: 'Success',
 		});
 	});
+	try {
+		const { ensureDefaultMariaDbInstance } = await import('./databases');
+		await ensureDefaultMariaDbInstance(id);
+	} catch (error) {
+		process.stderr.write(
+			`${JSON.stringify({
+				level: 'warn',
+				component: 'initial_admin',
+				message: 'default MariaDB bootstrap skipped',
+				detail: error instanceof Error ? error.message : String(error),
+			})}\n`,
+		);
+	}
 	return { id };
 }

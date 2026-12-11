@@ -29,6 +29,25 @@ try {
 			'local',
 		],
 	);
+	const admin = await pool.query<{ id: string }>(
+		'SELECT id FROM "user" WHERE role = \'admin\' ORDER BY id LIMIT 1',
+	);
+	const adminId = admin.rows[0]?.id;
+	if (adminId && process.env.BETTER_AUTH_SECRET && process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY) {
+		try {
+			const { ensureDefaultMariaDbInstance } = await import('../src/lib/server/databases');
+			await ensureDefaultMariaDbInstance(adminId);
+		} catch (error) {
+			process.stderr.write(
+				`${JSON.stringify({
+					level: 'warn',
+					component: 'container_setup',
+					message: 'default MariaDB bootstrap skipped',
+					detail: error instanceof Error ? error.message : String(error),
+				})}\n`,
+			);
+		}
+	}
 } finally {
 	await pool.end();
 }

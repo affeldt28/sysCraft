@@ -21,6 +21,7 @@ export async function managedWebsiteDatabase(
 	tx: Transaction,
 	site: typeof websites.$inferSelect,
 	create = false,
+	preferredInstanceId?: string,
 ) {
 	let [association] = await tx
 		.select()
@@ -28,6 +29,30 @@ export async function managedWebsiteDatabase(
 		.where(eq(databaseAssociations.websiteId, site.id));
 	if (!association && !create) return null; // Existing installations remain on their original server and password.
 	let instanceId = association?.instanceId;
+	if (!instanceId && preferredInstanceId) {
+		const [selected] = await tx
+			.select()
+			.from(databaseInstances)
+			.where(
+				and(
+					eq(databaseInstances.id, preferredInstanceId),
+					isNull(databaseInstances.deletedAt),
+				),
+			)
+			.limit(1);
+		if (
+			!selected ||
+			selected.serverId !== site.serverId ||
+			selected.engine !== 'mariadb' ||
+			selected.purpose !== 'hosting'
+		) {
+			throw new ControlError('validation_error');
+		}
+		if (selected.observedState !== 'ready') {
+			throw new ControlError('conflict');
+		}
+		instanceId = selected.id;
+	}
 	if (!instanceId) {
 		const [available] = await tx
 			.select()

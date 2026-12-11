@@ -25,6 +25,7 @@ import { checkNextCertificate } from './certificate-monitor';
 import { createDatabaseInstance } from './databases';
 import { closeDatabase, database, initializeDatabase } from './db';
 import {
+	databaseAssociations,
 	databaseInstances,
 	operations,
 	servers,
@@ -33,6 +34,7 @@ import {
 	websites,
 } from './db/schema';
 import { inspectDns } from './domain-dns';
+import { unseal } from './operation-security';
 import {
 	createWebsite,
 	inspectWebsiteDomain,
@@ -258,3 +260,148 @@ it('rejects destructive, unsupported and cross-command arguments before dispatch
 		}).success,
 	).toBe(false);
 });
+
+it('selects an explicit MariaDB instance for WordPress and deploys default-nginx without a database', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-websites-db-select-')),
+		previous = { ...process.env };
+	process.env.SYSCRAFT_DEV_MANAGED = '1';
+	process.env.SYSCRAFT_DEV_DATABASE = directory;
+	process.env.BETTER_AUTH_SECRET = 'b'.repeat(64);
+	process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY = 'c'.repeat(64);
+	delete process.env.SYSCRAFT_AGENTS;
+	try {
+		await initializeDatabase();
+		const db = database().db;
+		await db
+			.insert(user)
+			.values({ id: 'admin', name: 'Admin', email: 'admin@test.example', role: 'admin' });
+		const [host] = await db.select().from(servers);
+
+		const primaryJob = await createDatabaseInstance(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				serverId: host!.id,
+				name: 'MariaDB Primary',
+				engine: 'mariadb',
+				version: '11.8',
+				cpu_cores: 1,
+				memory_mib: 512,
+				max_connections: 50,
+			},
+			'admin',
+		);
+		const secondaryJob = await createDatabaseInstance(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				serverId: host!.id,
+				name: 'MariaDB Secondary',
+				engine: 'mariadb',
+				version: '11.8',
+				cpu_cores: 1,
+				memory_mib: 512,
+				max_connections: 50,
+			},
+			'admin',
+		);
+		const pgJob = await createDatabaseInstance(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				serverId: host!.id,
+				name: 'Postgres App',
+				engine: 'postgres',
+				version: '18',
+				cpu_cores: 1,
+				memory_mib: 512,
+				max_connections: 50,
+			},
+			'admin',
+		);
+		for (const job of [primaryJob, secondaryJob, pgJob]) {
+			await db
+				.update(operations)
+				.set({ status: 'Succeeded', payload: null })
+				.where(eq(operations.id, job.id));
+			await db
+				.update(databaseInstances)
+				.set({ observedState: 'ready' })
+				.where(eq(databaseInstances.id, job.resourceId));
+		}
+
+		const wpSite = await createWebsite(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				name: 'Custom DB WordPress',
+				title: 'Custom DB Site',
+				description: '',
+				serverId: host!.id,
+				hostname: 'wp-custom-db.localhost',
+				databaseInstanceId: secondaryJob.resourceId,
+				runtime: wordpressRuntime.defaultConfiguration,
+				adminUsername: 'adm_custom',
+				adminEmail: 'admin@test.example',
+				adminPassword: 'private-password-not-stored',
+				language: 'en_US',
+			},
+			'admin',
+		);
+		const [assoc] = await db
+			.select()
+			.from(databaseAssociations)
+			.where(eq(databaseAssociations.websiteId, wpSite.id));
+		expect(assoc?.instanceId).toBe(secondaryJob.resourceId);
+
+		await expect(
+			createWebsite(
+				{
+					idempotencyKey: crypto.randomUUID(),
+					name: 'Wrong Engine Site',
+					title: 'Wrong Engine Site',
+					description: '',
+					serverId: host!.id,
+					hostname: 'wp-wrong-engine.localhost',
+					databaseInstanceId: pgJob.resourceId,
+					runtime: wordpressRuntime.defaultConfiguration,
+					adminUsername: 'adm_wrong',
+					adminEmail: 'admin@test.example',
+					adminPassword: 'private-password-not-stored',
+					language: 'en_US',
+				},
+				'admin',
+			),
+		).rejects.toMatchObject({ code: 'validation_error' });
+
+		const nginxSite = await createWebsite(
+			{
+				idempotencyKey: crypto.randomUUID(),
+				name: 'Default Welcome',
+				title: 'Welcome Nginx',
+				description: 'Default domain site',
+				serverId: host!.id,
+				hostname: 'welcome.localhost',
+				language: 'en_US',
+				runtime: {
+					...wordpressRuntime.defaultConfiguration,
+					type: 'default-nginx',
+					cpu_cores: 0.5,
+					memory_mib: 256,
+					restart_policy: 'unless-stopped',
+				},
+			},
+			'admin',
+		);
+		expect(nginxSite.type).toBe('default-nginx');
+		const [nginxJob] = await db
+			.select()
+			.from(operations)
+			.where(eq(operations.resourceId, nginxSite.id));
+		const payload = unseal(nginxJob!.payload!) as {
+			request: { spec: { managed_database: unknown; runtime: { type: string } } };
+		};
+		expect(payload.request.spec.runtime.type).toBe('default-nginx');
+		expect(payload.request.spec.managed_database).toBeNull();
+	} finally {
+		await closeDatabase();
+		process.env = previous;
+		await rm(directory, { recursive: true, force: true });
+	}
+}, 15000);

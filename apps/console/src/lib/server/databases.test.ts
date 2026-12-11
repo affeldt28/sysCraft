@@ -13,6 +13,7 @@ import { applyDatabaseTransition } from './database-transitions';
 import {
 	commandDatabaseInstance,
 	createDatabaseInstance,
+	ensureDefaultMariaDbInstance,
 	listDatabaseInstances,
 	provisionDatabase,
 	revealDatabaseCredential,
@@ -27,6 +28,7 @@ import {
 	servers,
 	user,
 } from './db/schema';
+import { createInitialAdmin } from './initial-admin';
 import { unseal } from './operation-security';
 import { agentOperationBody, cancelOperation } from './operations';
 
@@ -211,6 +213,47 @@ it('authorizes, encrypts, deduplicates and serializes instance operations withou
 				)
 			).password,
 		).toBe(password);
+	} finally {
+		await closeDatabase();
+		process.env = previous;
+		await rm(directory, { recursive: true, force: true });
+	}
+}, 15000);
+
+it('deploys a single default MariaDB instance on first setup idempotently', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'syscraft-default-mariadb-test-')),
+		previous = { ...process.env };
+	Object.assign(process.env, {
+		SYSCRAFT_DEV_MANAGED: '1',
+		SYSCRAFT_DEV_DATABASE: directory,
+		BETTER_AUTH_SECRET: 'b'.repeat(64),
+		SYSCRAFT_DATABASE_ENCRYPTION_KEY: 'c'.repeat(64),
+	});
+	delete process.env.SYSCRAFT_AGENTS;
+	try {
+		const { id: adminId } = await createInitialAdmin({
+			email: 'setup@example.test',
+			name: 'Setup Admin',
+			password: 'Strong-Setup-Password-123!',
+		});
+		const db = database().db;
+		const instances = await db.select().from(databaseInstances);
+		expect(instances).toHaveLength(1);
+		expect(instances[0]).toMatchObject({
+			name: 'Default MariaDB',
+			engine: 'mariadb',
+			version: '11.8',
+			purpose: 'hosting',
+		});
+		const jobs = await db.select().from(operations);
+		expect(jobs).toHaveLength(1);
+		expect(jobs[0]).toMatchObject({
+			type: 'database_instance_deploy',
+			resourceId: instances[0]?.id,
+		});
+		expect(await ensureDefaultMariaDbInstance(adminId)).toBeNull();
+		expect(await db.select().from(databaseInstances)).toHaveLength(1);
+		expect(await db.select().from(operations)).toHaveLength(1);
 	} finally {
 		await closeDatabase();
 		process.env = previous;

@@ -1,4 +1,5 @@
 import '@tanstack/react-start/server-only';
+import { createHash } from 'node:crypto';
 import {
 	databaseInstanceCommandSchema,
 	databaseInstanceCreateSchema,
@@ -924,6 +925,57 @@ export async function inspectDatabaseCatalog(id: string, databaseId?: string) {
 			8000,
 			{ body },
 		),
+	);
+}
+
+export async function ensureDefaultMariaDbInstance(actorId: string) {
+	const db = database().db;
+	const [localHost] = await db
+		.select()
+		.from(servers)
+		.where(eq(servers.endpointRef, 'local'))
+		.limit(1);
+	if (!localHost) return null;
+
+	const [existing] = await db
+		.select({ id: databaseInstances.id })
+		.from(databaseInstances)
+		.where(
+			and(
+				eq(databaseInstances.serverId, localHost.id),
+				eq(databaseInstances.engine, 'mariadb'),
+				eq(databaseInstances.purpose, 'hosting'),
+				isNull(databaseInstances.deletedAt),
+			),
+		)
+		.limit(1);
+	if (existing) return null;
+
+	if (!process.env.BETTER_AUTH_SECRET || !process.env.SYSCRAFT_DATABASE_ENCRYPTION_KEY) {
+		return null;
+	}
+	if (!(await resolveAgentIdentity(localHost.endpointRef))) {
+		return null;
+	}
+
+	const hex = createHash('sha256').update(`default-mariadb:${localHost.id}`).digest('hex');
+	const variant = ((Number.parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80)
+		.toString(16)
+		.padStart(2, '0');
+	const idempotencyKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+
+	return await createDatabaseInstance(
+		{
+			idempotencyKey,
+			serverId: localHost.id,
+			name: 'Default MariaDB',
+			engine: 'mariadb',
+			version: '11.8',
+			cpu_cores: 1,
+			memory_mib: 512,
+			max_connections: 100,
+		},
+		actorId,
 	);
 }
 

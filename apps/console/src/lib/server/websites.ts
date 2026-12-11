@@ -12,7 +12,7 @@ import {
 	websiteEnvironmentKindSchema,
 	websiteObservationSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
@@ -26,6 +26,7 @@ import {
 	hostingInfrastructure,
 	managedDatabases,
 	operations,
+	projects,
 	servers,
 	websiteComponents,
 	websiteDomains,
@@ -73,6 +74,7 @@ export function publicWebsite(row: typeof websites.$inferSelect) {
 		description: row.description,
 		primaryDomain: row.primaryDomain,
 		serverId: row.serverId,
+		projectId: row.projectId ?? null,
 		sourceWebsiteId: row.sourceWebsiteId ?? null,
 		environmentKind: (envParsed.success
 			? envParsed.data
@@ -337,6 +339,13 @@ export async function reserveWebsite(
 		)
 			throw new ControlError('conflict');
 	}
+	if (input.projectId) {
+		const [project] = await tx
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(eq(projects.id, input.projectId), isNull(projects.deletedAt)));
+		if (!project) throw new ControlError('not_found');
+	}
 	const id = restore?.siteId ?? crypto.randomUUID();
 	await tx.insert(dockerResources).values({
 		id,
@@ -375,6 +384,7 @@ export async function reserveWebsite(
 			description: input.description,
 			primaryDomain: input.hostname,
 			serverId: input.serverId,
+			projectId: input.projectId ?? null,
 			runtime: input.runtime,
 			createdBy: actor,
 			creationKey: input.idempotencyKey,
@@ -422,7 +432,7 @@ export async function reserveWebsite(
 					restore: restore?.source,
 					managed_database:
 						input.runtime.type === 'wordpress'
-							? await managedWebsiteDatabase(tx, row!, true)
+							? await managedWebsiteDatabase(tx, row!, true, input.databaseInstanceId)
 							: null,
 				},
 			},

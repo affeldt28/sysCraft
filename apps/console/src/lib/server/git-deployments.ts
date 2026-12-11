@@ -23,6 +23,7 @@ import {
 	gitCredentials,
 	hostingInfrastructure,
 	operations,
+	projects,
 	servers,
 	websiteDeployments,
 	websiteDomains,
@@ -382,6 +383,14 @@ export async function createGitWebsite(raw: GitWebsiteCreate, actor: string) {
 			.where(eq(websiteDomains.hostname, input.hostname));
 		if (conflictDomain) throw new ControlError('conflict');
 
+		if (input.projectId) {
+			const [project] = await tx
+				.select({ id: projects.id })
+				.from(projects)
+				.where(and(eq(projects.id, input.projectId), isNull(projects.deletedAt)));
+			if (!project) throw new ControlError('not_found');
+		}
+
 		const websiteId = crypto.randomUUID();
 		const operationId = crypto.randomUUID();
 		const deploymentId = crypto.randomUUID();
@@ -412,6 +421,7 @@ export async function createGitWebsite(raw: GitWebsiteCreate, actor: string) {
 				description: input.description,
 				primaryDomain: input.hostname,
 				serverId: input.serverId,
+				projectId: input.projectId ?? null,
 				runtime,
 				createdBy: actor,
 				creationKey: input.idempotencyKey,
