@@ -15,6 +15,7 @@ import {
 	installGithubApp,
 } from '@/lib/github.functions';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
+import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { addWebsite } from '@/lib/websites.functions';
@@ -120,14 +121,20 @@ export function CreateGithubWebsite({
 	type,
 	onBack,
 	defaults,
+	projectId: initialProjectId,
 }: {
 	type: 'github-static' | 'github-compose';
 	onBack: () => void;
 	defaults: WebsiteRuntime;
+	projectId?: string;
 }) {
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const app = useQuery({ queryKey: ['github'], queryFn: async () => unwrap(await getGithub()) });
+	const projectsQuery = useQuery({
+		queryKey: ['projects'],
+		queryFn: async () => unwrap(await getProjects()),
+	});
 	const serverTouched = useRef(false);
 	const hosts = useQuery({
 		queryKey: keys.overview,
@@ -144,6 +151,7 @@ export function CreateGithubWebsite({
 		queryFn: async () => unwrap(await getGithubRepositories({ data: installation })),
 	});
 	const [repositoryId, setRepositoryId] = useState(0);
+	const [projectId, setProjectId] = useState(initialProjectId ?? '');
 	const [values, setValues] = useState({
 		name: '',
 		serverId: '',
@@ -176,6 +184,7 @@ export function CreateGithubWebsite({
 						title: values.name,
 						description: '',
 						serverId: effectiveServerId,
+						...(projectId ? { projectId } : {}),
 						hostname: values.hostname,
 						language: 'en_US',
 						runtime: {
@@ -203,7 +212,10 @@ export function CreateGithubWebsite({
 			);
 		},
 		onSuccess: async (site) => {
-			await cache.invalidateQueries({ queryKey: ['websites'] });
+			await Promise.all([
+				cache.invalidateQueries({ queryKey: ['websites'] }),
+				cache.invalidateQueries({ queryKey: ['projects'] }),
+			]);
 			await navigate({ to: '/websites/$websiteId', params: { websiteId: site.id } });
 		},
 	});
@@ -313,6 +325,23 @@ export function CreateGithubWebsite({
 								</FieldGroup>
 								<FieldGroup asChild>
 									<label>
+										<span>Project</span>
+										<SearchableSelect
+											aria-label="Project"
+											value={projectId}
+											onChange={(event) => setProjectId(event.target.value)}
+										>
+											<option value="">No project (standalone)</option>
+											{(projectsQuery.data ?? []).map((proj) => (
+												<option key={proj.id} value={proj.id}>
+													{proj.name}
+												</option>
+											))}
+										</SearchableSelect>
+									</label>
+								</FieldGroup>
+								<FieldGroup asChild>
+									<label>
 										<span>GitHub account</span>
 										<SearchableSelect
 											required
@@ -411,7 +440,7 @@ export function CreateGithubWebsite({
 							.map((error, index) => (
 								<FieldError key={index}>{error?.message}</FieldError>
 							))}
-						<Button type="submit" disabled={!selected || !values.serverId}>
+						<Button type="submit" disabled={!selected || !effectiveServerId}>
 							{create.isPending ? 'Queuing deployment…' : 'Deploy website'}
 						</Button>
 					</fieldset>

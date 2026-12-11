@@ -51,6 +51,7 @@ const navigationGroups = [
 		label: 'Hosting',
 		items: [
 			{ label: 'Overview', href: '/', icon: LayoutDashboard },
+			{ label: 'Projects', href: '/projects', icon: Box },
 			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
 			{ label: 'Deployments', href: '/deployments', icon: Terminal },
 			{ label: 'Maintenance', href: '/maintenance', icon: RefreshCw },

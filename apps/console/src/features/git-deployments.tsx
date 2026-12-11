@@ -20,6 +20,7 @@ import {
 	triggerGitDeployment,
 } from '@/lib/git-deployments.functions';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
+import { getProjects } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite } from '@/lib/websites.functions';
 
@@ -103,7 +104,7 @@ function DeploymentLogModal({
 	);
 }
 
-export function GitDeploymentsConsole() {
+export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?: string } = {}) {
 	const cache = useQueryClient();
 	const deploymentsQuery = useQuery({
 		queryKey: ['git-deployments', 'all'],
@@ -118,6 +119,10 @@ export function GitDeploymentsConsole() {
 		queryKey: ['infrastructure'],
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
+	const projectsQuery = useQuery({
+		queryKey: ['projects'],
+		queryFn: async () => unwrap(await getProjects()),
+	});
 
 	const [credName, setCredName] = useState('');
 	const [credAuthType, setCredAuthType] = useState<'https_token' | 'ssh_key'>('https_token');
@@ -129,6 +134,7 @@ export function GitDeploymentsConsole() {
 	const [appName, setAppName] = useState('');
 	const [hostname, setHostname] = useState('');
 	const [serverId, setServerId] = useState('');
+	const [projectId, setProjectId] = useState(initialProjectId ?? '');
 	const [repoUrl, setRepoUrl] = useState('');
 	const [branch, setBranch] = useState('main');
 	const [tag, setTag] = useState('');
@@ -186,6 +192,7 @@ export function GitDeploymentsConsole() {
 						title: appName.trim(),
 						description: '',
 						serverId,
+						...(projectId ? { projectId } : {}),
 						hostname: hostname.trim(),
 						cpuCores: 1,
 						memoryMib: 512,
@@ -279,6 +286,19 @@ export function GitDeploymentsConsole() {
 									{servers.map((srv) => (
 										<option key={srv.id} value={srv.id}>
 											{srv.name} ({srv.hostname})
+										</option>
+									))}
+								</SearchableSelect>
+							</Field>
+							<Field label="Project (optional)">
+								<SearchableSelect
+									value={projectId}
+									onChange={(e) => setProjectId(e.target.value)}
+								>
+									<option value="">No project</option>
+									{(projectsQuery.data ?? []).map((proj) => (
+										<option key={proj.id} value={proj.id}>
+											{proj.name}
 										</option>
 									))}
 								</SearchableSelect>

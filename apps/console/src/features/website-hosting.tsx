@@ -20,8 +20,10 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { getDatabaseInstances } from '@/lib/databases.functions';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
+import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import {
@@ -413,9 +415,83 @@ export function generateWordPressPassword(length = 24): string {
 
 export { selectDefaultServerId };
 
-type WebsiteOptionId = 'wordpress' | 'github-static' | 'github-compose' | 'git-repo';
+type WebsiteOptionId =
+	| 'default-nginx'
+	| 'wordpress'
+	| 'github-static'
+	| 'github-compose'
+	| 'git-repo';
+
+function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
+	if (visible) {
+		return (
+			<svg viewBox="0 0 24 24" className="size-4" fill="none" aria-hidden="true">
+				<path
+					d="M3 3l18 18M10.58 10.58A2 2 0 0 0 13.42 13.42M9.88 5.09A9.77 9.77 0 0 1 12 4.88c5 0 9.27 3.11 10.75 7.12a10.6 10.6 0 0 1-4.12 5.18M6.61 6.61A10.73 10.73 0 0 0 1.25 12c1.48 4.01 5.75 7.12 10.75 7.12 1.84 0 3.57-.42 5.09-1.15"
+					stroke="currentColor"
+					strokeWidth="1.75"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+				/>
+			</svg>
+		);
+	}
+	return (
+		<svg viewBox="0 0 24 24" className="size-4" fill="none" aria-hidden="true">
+			<path
+				d="M1.25 12C2.73 7.99 7 4.88 12 4.88S21.27 7.99 22.75 12C21.27 16.01 17 19.12 12 19.12S2.73 16.01 1.25 12Z"
+				stroke="currentColor"
+				strokeWidth="1.75"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+			<circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.75" />
+		</svg>
+	);
+}
+
+function ClipboardCopyIcon() {
+	return (
+		<svg viewBox="0 0 24 24" className="size-4" fill="none" aria-hidden="true">
+			<rect
+				x="9"
+				y="9"
+				width="11"
+				height="11"
+				rx="2"
+				stroke="currentColor"
+				strokeWidth="1.75"
+			/>
+			<path
+				d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"
+				stroke="currentColor"
+				strokeWidth="1.75"
+				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
 
 function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
+	if (id === 'default-nginx') {
+		return (
+			<div
+				aria-hidden="true"
+				className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+			>
+				<svg viewBox="0 0 24 24" className="size-6" fill="none">
+					<circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+					<path
+						d="M8.5 16V8l7 8V8"
+						stroke="currentColor"
+						strokeWidth="1.75"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			</div>
+		);
+	}
 	if (id === 'wordpress') {
 		return (
 			<div
@@ -547,6 +623,15 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 			'Managed WordPress with persistent storage, isolated database credentials, and one-click staging.',
 	},
 	{
+		id: 'default-nginx',
+		title: 'Default Nginx site',
+		badge: 'Default web',
+		tags: ['Nginx 1.27', 'Static HTML', 'File Manager'],
+		cta: 'Configure Nginx site',
+		description:
+			'Lightweight Nginx welcome container with persistent web root and built-in File Manager access.',
+	},
+	{
 		id: 'github-static',
 		title: 'GitHub · Static build',
 		badge: 'Static site',
@@ -575,15 +660,22 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 	},
 ];
 
-export function CreateHostedWebsite() {
+export function CreateHostedWebsite({
+	initialType,
+	initialProjectId,
+}: {
+	initialType?: 'default-nginx' | 'wordpress' | 'github-static' | 'github-compose';
+	initialProjectId?: string;
+} = {}) {
 	const [activeType, setActiveType] = useState<
-		'wordpress' | 'github-static' | 'github-compose' | null
-	>(null);
+		'default-nginx' | 'wordpress' | 'github-static' | 'github-compose' | null
+	>(initialType ?? null);
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const { user } = useRuntime();
 	const [ready, setReady] = useState(false);
 	const serverTouched = useRef(false);
+	const databaseTouched = useRef(false);
 	const [showPassword, setShowPassword] = useState(false);
 	const [copiedPassword, setCopiedPassword] = useState(false);
 	const [showAlias, setShowAlias] = useState(false);
@@ -591,6 +683,14 @@ export function CreateHostedWebsite() {
 	const hosts = useQuery({
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
+	});
+	const dbInstances = useQuery({
+		queryKey: ['database-instances'],
+		queryFn: async () => unwrap(await getDatabaseInstances()),
+	});
+	const projectsQuery = useQuery({
+		queryKey: ['projects'],
+		queryFn: async () => unwrap(await getProjects()),
 	});
 	const servers = hosts.data?.servers ?? [];
 	const defaultServerId = useMemo(() => selectDefaultServerId(servers), [servers]);
@@ -600,6 +700,8 @@ export function CreateHostedWebsite() {
 			title: '',
 			description: '',
 			serverId: '',
+			projectId: initialProjectId ?? '',
+			databaseInstanceId: '',
 			hostname: '',
 			developmentHostname: '',
 			adminUsername: '',
@@ -612,6 +714,33 @@ export function CreateHostedWebsite() {
 		? values.serverId
 		: values.serverId || defaultServerId;
 	const selectedServer = servers.find(({ server }) => server.id === effectiveServerId) ?? null;
+	const serverMariaDbInstances = useMemo(
+		() =>
+			(dbInstances.data ?? []).filter(
+				(inst) =>
+					inst.engine === 'mariadb' &&
+					inst.purpose === 'hosting' &&
+					inst.serverId === effectiveServerId,
+			),
+		[dbInstances.data, effectiveServerId],
+	);
+	const defaultDatabaseInstanceId = useMemo(
+		() =>
+			serverMariaDbInstances.find((inst) => inst.observedState === 'ready')?.id ??
+			serverMariaDbInstances[0]?.id ??
+			'',
+		[serverMariaDbInstances],
+	);
+	const touchedDbValid =
+		databaseTouched.current &&
+		serverMariaDbInstances.some((inst) => inst.id === values.databaseInstanceId);
+	const effectiveDatabaseInstanceId = touchedDbValid
+		? values.databaseInstanceId
+		: defaultDatabaseInstanceId;
+	const selectedDatabaseInstance =
+		serverMariaDbInstances.find((inst) => inst.id === effectiveDatabaseInstanceId) ?? null;
+	const selectedProject =
+		(projectsQuery.data ?? []).find((proj) => proj.id === values.projectId) ?? null;
 	useEffect(() => {
 		setReady(true);
 		const identity = generateWordPressSiteIdentity();
@@ -630,22 +759,55 @@ export function CreateHostedWebsite() {
 		setValues((prev) => (prev.adminEmail ? prev : { ...prev, adminEmail: user.email }));
 	}, [user?.email]);
 	const create = useMutation({
-		mutationFn: async () =>
-			unwrap(
+		mutationFn: async () => {
+			if (activeType === 'default-nginx') {
+				return unwrap(
+					await addWebsite({
+						data: {
+							idempotencyKey: key,
+							name: values.name,
+							title: values.title,
+							description: values.description,
+							serverId: effectiveServerId,
+							...(values.projectId ? { projectId: values.projectId } : {}),
+							hostname: values.hostname,
+							developmentHostname: values.developmentHostname || undefined,
+							language: 'en_US',
+							runtime: {
+								...defaults,
+								type: 'default-nginx',
+								cpu_cores: runtime.cpu_cores,
+								memory_mib: Math.max(256, runtime.memory_mib),
+								restart_policy: runtime.restart_policy,
+							},
+						},
+					}),
+				);
+			}
+			const { databaseInstanceId: _ignoredDb, projectId: _ignoredProj, ...rest } = values;
+			return unwrap(
 				await addWebsite({
 					data: {
-						...values,
+						...rest,
 						serverId: effectiveServerId,
+						...(values.projectId ? { projectId: values.projectId } : {}),
+						...(effectiveDatabaseInstanceId
+							? { databaseInstanceId: effectiveDatabaseInstanceId }
+							: {}),
 						language: values.language as 'en_US',
 						developmentHostname: values.developmentHostname || undefined,
 						runtime,
 						idempotencyKey: key,
 					},
 				}),
-			),
+			);
+		},
 		onSuccess: async (site) => {
 			setValues((v) => ({ ...v, adminPassword: '' }));
-			await cache.invalidateQueries({ queryKey: ['websites'] });
+			await Promise.all([
+				cache.invalidateQueries({ queryKey: ['websites'] }),
+				cache.invalidateQueries({ queryKey: ['projects'] }),
+			]);
 			await navigate({ to: '/websites/$websiteId', params: { websiteId: site.id } });
 		},
 	});
@@ -687,6 +849,7 @@ export function CreateHostedWebsite() {
 			<CreateGithubWebsite
 				type={activeType}
 				defaults={defaults}
+				projectId={values.projectId || undefined}
 				onBack={() => setActiveType(null)}
 			/>
 		);
@@ -750,6 +913,168 @@ export function CreateHostedWebsite() {
 						</button>
 					))}
 				</div>
+			</>
+		);
+	}
+	if (activeType === 'default-nginx') {
+		return (
+			<>
+				<PageHeader
+					title="Create Nginx website"
+					description="Deploy an isolated Nginx web root with its own welcome page and File Manager access."
+				>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => setActiveType(null)}
+						disabled={create.isPending}
+					>
+						<ArrowLeft size={14} aria-hidden="true" />
+						All website types
+					</Button>
+				</PageHeader>
+				<form
+					onSubmit={(e) => {
+						e.preventDefault();
+						create.mutate();
+					}}
+				>
+					<fieldset disabled={!ready || create.isPending}>
+						<div className="grid items-start gap-6 lg:grid-cols-12">
+							<div className="space-y-5 lg:col-span-8">
+								<Card
+									title="Domain & hosting"
+									description="Assign the domain and target server where Nginx will serve files."
+								>
+									<div className="space-y-4">
+										{text(
+											'hostname',
+											'Primary hostname',
+											'text',
+											true,
+											'example.com or site.localhost',
+										)}
+										<div className="grid gap-4 sm:grid-cols-2">
+											<Field label="Server">
+												<SearchableSelect
+													aria-label="Server"
+													value={effectiveServerId}
+													required
+													onChange={(e) => {
+														serverTouched.current = true;
+														setValues((prev) => ({
+															...prev,
+															serverId: e.target.value,
+														}));
+													}}
+												>
+													<option value="">Choose server</option>
+													{servers.map(({ server }) => (
+														<option key={server.id} value={server.id}>
+															{server.name}
+														</option>
+													))}
+												</SearchableSelect>
+											</Field>
+											<Field label="Project">
+												<SearchableSelect
+													aria-label="Project"
+													value={values.projectId}
+													onChange={(e) =>
+														setValues((prev) => ({
+															...prev,
+															projectId: e.target.value,
+														}))
+													}
+												>
+													<option value="">
+														No project (standalone website)
+													</option>
+													{(projectsQuery.data ?? []).map((proj) => (
+														<option key={proj.id} value={proj.id}>
+															{proj.name}
+														</option>
+													))}
+												</SearchableSelect>
+											</Field>
+										</div>
+									</div>
+								</Card>
+								<Card
+									title="Website details"
+									description="Display name and internal slug for managing this site."
+								>
+									<div className="grid gap-4 sm:grid-cols-2">
+										{text('name', 'Website name')}
+										{text('title', 'Site title')}
+									</div>
+								</Card>
+							</div>
+							<div className="lg:col-span-4 lg:sticky lg:top-6">
+								<Card>
+									<div className="space-y-4">
+										<div className="flex items-center gap-3 border-b border-border pb-3">
+											<WebsiteOptionArt id="default-nginx" />
+											<div>
+												<h2 className="font-heading text-base font-semibold">
+													Provisioning summary
+												</h2>
+												<p className="text-xs text-muted-foreground">
+													Ready to deploy Nginx container
+												</p>
+											</div>
+										</div>
+										<dl className="divide-y divide-border text-xs">
+											<div className="flex items-center justify-between gap-3 py-2">
+												<dt className="text-muted-foreground">Domain</dt>
+												<dd className="min-w-0 truncate font-mono font-medium text-foreground">
+													{values.hostname || 'Not set yet'}
+												</dd>
+											</div>
+											<div className="flex items-center justify-between gap-3 py-2">
+												<dt className="text-muted-foreground">Server</dt>
+												<dd className="truncate font-medium text-foreground">
+													{selectedServer
+														? selectedServer.server.name
+														: 'Choose a server'}
+												</dd>
+											</div>
+											{selectedProject && (
+												<div className="flex items-center justify-between gap-3 py-2">
+													<dt className="text-muted-foreground">
+														Project
+													</dt>
+													<dd className="truncate text-foreground">
+														{selectedProject.name}
+													</dd>
+												</div>
+											)}
+											<div className="flex items-center justify-between gap-3 py-2">
+												<dt className="text-muted-foreground">Runtime</dt>
+												<dd className="text-foreground">
+													Nginx 1.27 Alpine
+												</dd>
+											</div>
+										</dl>
+										{create.error && (
+											<p
+												role="alert"
+												className="rounded-md border border-destructive/25 bg-danger-surface px-3 py-2 text-xs text-destructive"
+											>
+												{create.error.message}
+											</p>
+										)}
+										<Button type="submit" className="w-full">
+											{create.isPending
+												? 'Queuing website…'
+												: 'Provision Nginx site'}
+										</Button>
+									</div>
+								</Card>
+							</div>
+						</div>
+					</fieldset>
+				</form>
 			</>
 		);
 	}
@@ -857,6 +1182,72 @@ export function CreateHostedWebsite() {
 												{hosts.error.message}
 											</p>
 										)}
+									</div>
+
+									<div className="grid gap-4 sm:grid-cols-2">
+										<div className="space-y-1.5">
+											<Field label="Database instance">
+												<SearchableSelect
+													aria-label="Database instance"
+													value={effectiveDatabaseInstanceId}
+													onChange={(e) => {
+														databaseTouched.current = true;
+														setValues((prev) => ({
+															...prev,
+															databaseInstanceId: e.target.value,
+														}));
+													}}
+												>
+													<option value="">
+														{dbInstances.isLoading && !dbInstances.data
+															? 'Loading MariaDB instances…'
+															: serverMariaDbInstances.length
+																? 'Select MariaDB instance'
+																: 'No MariaDB instance on this server'}
+													</option>
+													{serverMariaDbInstances.map((inst) => (
+														<option key={inst.id} value={inst.id}>
+															{inst.name} · MariaDB {inst.version} (
+															{inst.observedState})
+														</option>
+													))}
+												</SearchableSelect>
+											</Field>
+											{!dbInstances.isLoading &&
+												serverMariaDbInstances.length === 0 && (
+													<p className="text-xs text-muted-foreground">
+														WordPress requires a ready MariaDB instance
+														on the target server.{' '}
+														<NavLink
+															href="/databases/instances/new"
+															className="text-accent-text underline"
+														>
+															Deploy MariaDB instance
+														</NavLink>
+													</p>
+												)}
+										</div>
+										<Field label="Project">
+											<SearchableSelect
+												aria-label="Project"
+												value={values.projectId}
+												onChange={(e) =>
+													setValues((prev) => ({
+														...prev,
+														projectId: e.target.value,
+													}))
+												}
+											>
+												<option value="">
+													No project (standalone website)
+												</option>
+												{(projectsQuery.data ?? []).map((proj) => (
+													<option key={proj.id} value={proj.id}>
+														{proj.name}
+													</option>
+												))}
+											</SearchableSelect>
+										</Field>
 									</div>
 
 									<div className="space-y-3 border-t border-border pt-3">
@@ -1006,51 +1397,105 @@ export function CreateHostedWebsite() {
 													: `${passwordLength}/16 chars required`}
 											</span>
 										</div>
-										{text(
-											'adminPassword',
-											'Administrator password',
-											showPassword ? 'text' : 'password',
-											true,
-											undefined,
-											'font-mono',
-										)}
-										<div className="flex flex-wrap gap-2">
-											<Button
-												type="button"
-												variant="outline"
-												onClick={() => setShowPassword((prev) => !prev)}
+										<div className="space-y-2 text-sm">
+											<label htmlFor="wp-admin-password" className="block">
+												Administrator password
+											</label>
+											<div
+												className="relative"
+												data-testid="wp-password-field"
 											>
-												{showPassword ? 'Hide' : 'Show'}
-											</Button>
-											<Button
-												type="button"
-												variant="outline"
-												onClick={async () => {
-													try {
-														await navigator.clipboard?.writeText(
-															values.adminPassword,
-														);
-														setCopiedPassword(true);
-													} catch {
+												<Input
+													id="wp-admin-password"
+													className={`${inputClass} pr-28 font-mono`}
+													type={showPassword ? 'text' : 'password'}
+													required
+													minLength={16}
+													maxLength={128}
+													autoComplete="new-password"
+													value={values.adminPassword}
+													onChange={(e) => {
 														setCopiedPassword(false);
-													}
-												}}
-											>
-												{copiedPassword ? 'Copied' : 'Copy'}
-											</Button>
-											<Button
-												type="button"
-												variant="outline"
-												onClick={() => {
-													setCopiedPassword(false);
-													setValues((prev) => ({
-														...prev,
-														adminPassword: generateWordPressPassword(),
-													}));
-												}}
-											>
-												Regenerate
-											</Button>
+														setValues((prev) => ({
+															...prev,
+															adminPassword: e.target.value,
+														}));
+													}}
+												/>
+												<div className="absolute inset-y-1 right-1 flex items-center gap-0.5">
+													<button
+														type="button"
+														aria-label={
+															showPassword
+																? 'Hide password'
+																: 'Show password'
+														}
+														title={
+															showPassword
+																? 'Hide password'
+																: 'Show password'
+														}
+														onClick={() =>
+															setShowPassword((prev) => !prev)
+														}
+														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													>
+														<PasswordVisibilityIcon
+															visible={showPassword}
+														/>
+													</button>
+													<button
+														type="button"
+														aria-label={
+															copiedPassword
+																? 'Password copied'
+																: 'Copy password'
+														}
+														title={
+															copiedPassword
+																? 'Password copied'
+																: 'Copy password'
+														}
+														onClick={async () => {
+															try {
+																await navigator.clipboard?.writeText(
+																	values.adminPassword,
+																);
+																setCopiedPassword(true);
+															} catch {
+																setCopiedPassword(false);
+															}
+														}}
+														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													>
+														{copiedPassword ? (
+															<Check
+																size={15}
+																aria-hidden="true"
+																className="text-success"
+															/>
+														) : (
+															<ClipboardCopyIcon />
+														)}
+													</button>
+													<button
+														type="button"
+														aria-label="Regenerate password"
+														title="Regenerate password"
+														onClick={() => {
+															setCopiedPassword(false);
+															setValues((prev) => ({
+																...prev,
+																adminPassword:
+																	generateWordPressPassword(),
+															}));
+														}}
+														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													>
+														<RefreshCw size={15} aria-hidden="true" />
+													</button>
+												</div>
+											</div>
 										</div>
 										<p className="text-xs text-muted-foreground">
 											The password is encrypted for provisioning and is never
@@ -1136,6 +1581,22 @@ export function CreateHostedWebsite() {
 												)}
 											</dd>
 										</div>
+										<div className="flex items-center justify-between gap-3 py-2">
+											<dt className="text-muted-foreground">Database</dt>
+											<dd className="min-w-0 truncate text-foreground">
+												{selectedDatabaseInstance
+													? `${selectedDatabaseInstance.name} (${selectedDatabaseInstance.observedState})`
+													: 'Not selected'}
+											</dd>
+										</div>
+										{selectedProject && (
+											<div className="flex items-center justify-between gap-3 py-2">
+												<dt className="text-muted-foreground">Project</dt>
+												<dd className="min-w-0 truncate text-foreground">
+													{selectedProject.name}
+												</dd>
+											</div>
+										)}
 										<div className="flex items-center justify-between gap-3 py-2">
 											<dt className="text-muted-foreground">Site slug</dt>
 											<dd className="min-w-0 truncate font-mono text-foreground">
@@ -1440,6 +1901,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 	}
 	const wp = observation?.wordpress;
 	const gitConfig = site.runtime.git;
+	const isDefaultNginx = site.runtime.type === 'default-nginx';
 	const list = (kind: 'plugins' | 'themes') =>
 		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
 	const tabNames = gitConfig
@@ -1453,19 +1915,30 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				'logs',
 				'activity',
 			]
-		: [
-				'overview',
-				'domains',
-				'wordpress',
-				'staging',
-				'maintenance',
-				'environments',
-				'files',
-				'security',
-				'settings',
-				'logs',
-				'activity',
-			];
+		: isDefaultNginx
+			? [
+					'overview',
+					'domains',
+					'environments',
+					'files',
+					'security',
+					'settings',
+					'logs',
+					'activity',
+				]
+			: [
+					'overview',
+					'domains',
+					'wordpress',
+					'staging',
+					'maintenance',
+					'environments',
+					'files',
+					'security',
+					'settings',
+					'logs',
+					'activity',
+				];
 	return (
 		<>
 			<PageHeader
@@ -1475,7 +1948,9 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						? site.runtime.type === 'git-static'
 							? 'Git static site'
 							: 'Git container app'
-						: 'WordPress'
+						: isDefaultNginx
+							? 'Default Nginx site'
+							: 'WordPress'
 				} · ${site.observedState}`}
 				children={
 					<div className="flex gap-2">
@@ -1485,7 +1960,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									Deployments
 								</Button>
 							</NavLink>
-						) : (
+						) : !isDefaultNginx ? (
 							<NavLink href={`/websites/${id}/clone`}>
 								<Button
 									type="button"
@@ -1495,7 +1970,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									Clone
 								</Button>
 							</NavLink>
-						)}
+						) : null}
 						{(['start', 'stop', 'restart'] as const).map((action) => (
 							<Button
 								key={action}
@@ -1579,6 +2054,11 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									{gitConfig.repositoryUrl} ({gitConfig.tag ?? gitConfig.branch})
 								</p>
 							</>
+						) : isDefaultNginx ? (
+							<p>
+								Nginx 1.27 Alpine · {site.runtime.memory_mib} MiB ·{' '}
+								{site.runtime.cpu_cores} CPU cores
+							</p>
 						) : (
 							<p>
 								PHP {site.runtime.php.version} · {site.runtime.memory_mib} MiB ·{' '}
@@ -1615,18 +2095,30 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					</Card>
 					<Card title="Persistent resources">
 						<p>Files: {observation?.volume_id ?? 'Not provisioned'}</p>
-						<p>
-							Database:{' '}
-							{site.database ? (
-								<NavLink href={`/databases/${site.database.id}`}>
-									{site.database.name} · {site.database.instanceName}
-								</NavLink>
-							) : (
-								<>{observation?.database_name ?? 'Pending'} · Existing MariaDB</>
-							)}
-							server
-						</p>
-						<p>Database user: {observation?.database_user ?? 'Pending'}</p>
+						{isDefaultNginx ? (
+							<p className="text-sm text-muted-foreground">
+								Static welcome root managed via the Files tab (no database
+								required).
+							</p>
+						) : (
+							<>
+								<p>
+									Database:{' '}
+									{site.database ? (
+										<NavLink href={`/databases/${site.database.id}`}>
+											{site.database.name} · {site.database.instanceName}
+										</NavLink>
+									) : (
+										<>
+											{observation?.database_name ?? 'Pending'} · Existing
+											MariaDB
+										</>
+									)}{' '}
+									server
+								</p>
+								<p>Database user: {observation?.database_user ?? 'Pending'}</p>
+							</>
+						)}
 						<p>Private network: {observation?.network_id ?? 'Pending'}</p>
 						<p className="text-sm mt-3">
 							Deleting a website keeps its files and database unless you explicitly

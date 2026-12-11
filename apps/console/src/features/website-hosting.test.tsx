@@ -11,6 +11,27 @@ const mocks = vi.hoisted(() => ({
 	addWebsite: vi.fn(),
 	navigate: vi.fn(),
 	site: {} as Record<string, unknown>,
+	databaseInstances: [] as Array<{
+		id: string;
+		name: string;
+		engine: string;
+		version: string;
+		purpose: string;
+		serverId: string;
+		observedState: string;
+	}>,
+	projects: [] as Array<{
+		id: string;
+		name: string;
+		slug: string;
+		description: string;
+		serverId: string;
+		status: 'active' | 'suspended';
+		domainCount: number;
+		createdAt: string;
+		updatedAt: string;
+		websites: unknown[];
+	}>,
 	servers: [] as Array<{
 		server: {
 			id: string;
@@ -43,6 +64,12 @@ vi.mock('@/lib/github.functions', () => ({
 	getGithubRepositories: async () => ({ data: [], error: null }),
 	createGithubApp: vi.fn(),
 	installGithubApp: vi.fn(),
+}));
+vi.mock('@/lib/databases.functions', () => ({
+	getDatabaseInstances: async () => ({ data: mocks.databaseInstances, error: null }),
+}));
+vi.mock('@/lib/projects.functions', () => ({
+	getProjects: async () => ({ data: mocks.projects, error: null }),
 }));
 vi.mock('./docker-management', () => ({ OperationPanel: () => <p>Persisted operations</p> }));
 vi.mock('./docker-logs', () => ({ DockerLogs: () => <p>Live logs</p> }));
@@ -114,6 +141,8 @@ beforeEach(() => {
 	mocks.addWebsite.mockResolvedValue({ data: { id: 'new-site-id' }, error: null });
 	mocks.navigate.mockReset();
 	mocks.servers = [];
+	mocks.databaseInstances = [];
+	mocks.projects = [];
 	mocks.getInfrastructureImpl = null;
 	mocks.site = {
 		id: 'site',
@@ -330,6 +359,27 @@ describe('CreateHostedWebsite defaults', () => {
 			},
 		];
 
+		mocks.databaseInstances = [
+			{
+				id: 'db-primary',
+				name: 'Default MariaDB',
+				engine: 'mariadb',
+				version: '11.8',
+				purpose: 'hosting',
+				serverId: 'local-1',
+				observedState: 'ready',
+			},
+			{
+				id: 'db-secondary',
+				name: 'Customer MariaDB',
+				engine: 'mariadb',
+				version: '11.8',
+				purpose: 'hosting',
+				serverId: 'local-1',
+				observedState: 'ready',
+			},
+		];
+
 		render(
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
@@ -352,6 +402,12 @@ describe('CreateHostedWebsite defaults', () => {
 		);
 		expect(screen.getAllByText('Local').length).toBeGreaterThanOrEqual(1);
 
+		const dbCombobox = screen.getByRole('combobox', { name: 'Database instance' });
+		await waitFor(() => expect(dbCombobox.textContent).toContain('Default MariaDB'));
+		fireEvent.click(dbCombobox);
+		fireEvent.click(await screen.findByRole('option', { name: /Customer MariaDB/i }));
+		expect(dbCombobox.textContent).toContain('Customer MariaDB');
+
 		// 1-click local domain helper populates Primary hostname from generated slug.
 		fireEvent.click(screen.getByRole('button', { name: `Use ${nameInput.value}.localhost` }));
 		expect((screen.getByLabelText('Primary hostname') as HTMLInputElement).value).toBe(
@@ -371,11 +427,19 @@ describe('CreateHostedWebsite defaults', () => {
 		const initialPassword = adminPassInput.value;
 		expect(initialPassword).toHaveLength(24);
 
-		fireEvent.click(screen.getByRole('button', { name: 'Show' }));
-		expect(adminPassInput.type).toBe('text');
-		expect(screen.getByRole('button', { name: 'Hide' })).toBeTruthy();
+		const passwordField = screen.getByTestId('wp-password-field');
+		const showBtn = screen.getByRole('button', { name: 'Show password' });
+		const copyBtn = screen.getByRole('button', { name: 'Copy password' });
+		const regenBtn = screen.getByRole('button', { name: 'Regenerate password' });
+		expect(passwordField.contains(showBtn)).toBe(true);
+		expect(passwordField.contains(copyBtn)).toBe(true);
+		expect(passwordField.contains(regenBtn)).toBe(true);
 
-		fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+		fireEvent.click(showBtn);
+		expect(adminPassInput.type).toBe('text');
+		expect(screen.getByRole('button', { name: 'Hide password' })).toBeTruthy();
+
+		fireEvent.click(regenBtn);
 		const regeneratedPassword = adminPassInput.value;
 		expect(regeneratedPassword).toHaveLength(24);
 		expect(regeneratedPassword).not.toBe(initialPassword);
@@ -396,6 +460,7 @@ describe('CreateHostedWebsite defaults', () => {
 			name: nameInput.value,
 			title: titleInput.value,
 			serverId: 'local-1',
+			databaseInstanceId: 'db-secondary',
 			hostname: 'quick-wp.localhost',
 			adminUsername: adminUserInput.value,
 			adminEmail: 'owner@example.com',
@@ -416,18 +481,28 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(screen.queryByRole('combobox', { name: 'Website type' })).toBeNull();
 
 		const wpCard = screen.getByRole('button', { name: /WordPress/i });
+		const nginxCard = screen.getByRole('button', { name: /Default Nginx site/i });
 		const ghStaticCard = screen.getByRole('button', { name: /GitHub · Static build/i });
 		const ghComposeCard = screen.getByRole('button', { name: /GitHub · Docker Compose/i });
 		const gitRepoCard = screen.getByRole('button', { name: /Git Repository/i });
 		expect(wpCard).toBeTruthy();
+		expect(nginxCard).toBeTruthy();
+		expect(ghStaticCard).toBeTruthy();
 		expect(ghComposeCard).toBeTruthy();
 
 		// Clicking Git Repository navigates directly to /deployments.
 		fireEvent.click(gitRepoCard);
 		expect(mocks.navigate).toHaveBeenCalledWith({ to: '/deployments' });
 
+		// Clicking Default Nginx site opens streamlined Nginx view without WordPress credentials.
+		fireEvent.click(nginxCard);
+		expect(await screen.findByRole('heading', { name: 'Create Nginx website' })).toBeTruthy();
+		expect(screen.queryByLabelText('Administrator password')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'All website types' }));
+		expect(await screen.findByRole('heading', { name: 'Add a website' })).toBeTruthy();
+
 		// Clicking GitHub · Static build opens the GitHub deployment view and supports returning.
-		fireEvent.click(ghStaticCard);
+		fireEvent.click(screen.getByRole('button', { name: /GitHub · Static build/i }));
 		expect(
 			await screen.findByRole('heading', { name: 'Deploy static site from GitHub' }),
 		).toBeTruthy();
