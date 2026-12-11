@@ -46,6 +46,7 @@ function WordPressTabs({ id, active }: { id: string; active: string }) {
 				'staging',
 				'maintenance',
 				'environments',
+				'files',
 				'security',
 				'settings',
 				'logs',

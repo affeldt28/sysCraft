@@ -1,0 +1,601 @@
+import { MAX_WEBSITE_BINARY_UPLOAD_BYTES, type WebsiteFileEntry } from '@syscraft/api-contract';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ChangeEvent, type FormEvent, type ReactNode, useState } from 'react';
+import { Badge, Card, DataTable, Modal, PageHeader, Tabs } from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { unwrap } from '@/lib/providers';
+import { getWebsiteFiles, mutateWebsiteFile, readWebsiteFile } from '@/lib/website-files.functions';
+import { getWebsite } from '@/lib/websites.functions';
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<label className="block space-y-1.5 text-sm">
+			<span>{label}</span>
+			{children}
+		</label>
+	);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+	let binary = '';
+	const chunk = 0x8000;
+	for (let i = 0; i < bytes.length; i += chunk) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+	}
+	return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+	const binary = atob(b64);
+	const buf = new ArrayBuffer(binary.length);
+	const out = new Uint8Array(buf);
+	for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+	return out;
+}
+
+export function WebsiteFilesTab({ id }: { id: string }) {
+	const cache = useQueryClient();
+	const siteQuery = useQuery({
+		queryKey: ['website', id],
+		queryFn: async () => unwrap(await getWebsite({ data: id })),
+	});
+
+	const [currentDir, setCurrentDir] = useState('');
+	const filesQuery = useQuery({
+		queryKey: ['website-files', id, currentDir],
+		queryFn: async () =>
+			unwrap(await getWebsiteFiles({ data: { websiteId: id, path: currentDir } })),
+	});
+
+	const [folderName, setFolderName] = useState('');
+	const [uploadError, setUploadError] = useState('');
+	const [editorOpen, setEditorOpen] = useState(false);
+	const [editPath, setEditPath] = useState('');
+	const [editContent, setEditContent] = useState('');
+	const [editEtag, setEditEtag] = useState<string | undefined>(undefined);
+	const [editSensitive, setEditSensitive] = useState(false);
+	const [ackSensitiveEdit, setAckSensitiveEdit] = useState(false);
+
+	const [renameTarget, setRenameTarget] = useState<WebsiteFileEntry | null>(null);
+	const [renamePath, setRenamePath] = useState('');
+	const [ackSensitiveRename, setAckSensitiveRename] = useState(false);
+
+	const [deleteTarget, setDeleteTarget] = useState<WebsiteFileEntry | null>(null);
+	const [ackSensitiveDelete, setAckSensitiveDelete] = useState(false);
+
+	const createDir = useMutation({
+		mutationFn: async (event: FormEvent) => {
+			event.preventDefault();
+			const clean = folderName.trim().replace(/^\/+|\/+$/g, '');
+			const fullPath = currentDir ? `${currentDir}/${clean}` : clean;
+			return unwrap(
+				await mutateWebsiteFile({
+					data: { websiteId: id, action: 'mkdir', path: fullPath },
+				}),
+			);
+		},
+		onSuccess: () => {
+			setFolderName('');
+			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
+		},
+	});
+
+	const openEditor = useMutation({
+		mutationFn: async (entry: WebsiteFileEntry) =>
+			unwrap(
+				await readWebsiteFile({
+					data: { websiteId: id, path: entry.path, download: false },
+				}),
+			),
+		onSuccess: (file) => {
+			setEditPath(file.path);
+			setEditContent(file.content);
+			setEditEtag(file.etag);
+			setEditSensitive(
+				file.sensitive ||
+					['wp-config.php', '.htaccess', '.user.ini'].includes(
+						file.path.split('/').at(-1) ?? '',
+					),
+			);
+			setAckSensitiveEdit(false);
+			setEditorOpen(true);
+		},
+	});
+
+	const saveText = useMutation({
+		mutationFn: async (event: FormEvent) => {
+			event.preventDefault();
+			return unwrap(
+				await mutateWebsiteFile({
+					data: {
+						websiteId: id,
+						action: 'write_text',
+						path: editPath.trim(),
+						content: editContent,
+						...(editEtag ? { expectedEtag: editEtag } : {}),
+						allowSensitiveConfig: ackSensitiveEdit,
+					},
+				}),
+			);
+		},
+		onSuccess: () => {
+			setEditorOpen(false);
+			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
+		},
+	});
+
+	const uploadFile = useMutation({
+		mutationFn: async ({ path, b64 }: { path: string; b64: string }) =>
+			unwrap(
+				await mutateWebsiteFile({
+					data: {
+						websiteId: id,
+						action: 'upload_base64',
+						path,
+						contentBase64: b64,
+						allowSensitiveConfig: false,
+					},
+				}),
+			),
+		onSuccess: () => cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] }),
+	});
+
+	const downloadFile = useMutation({
+		mutationFn: async (entry: WebsiteFileEntry) => {
+			const res = unwrap(
+				await readWebsiteFile({
+					data: { websiteId: id, path: entry.path, download: true },
+				}),
+			);
+			const blob = new Blob([base64ToBytes(res.content)], {
+				type: 'application/octet-stream',
+			});
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = entry.name;
+			document.body.appendChild(link);
+			link.click();
+			link.remove();
+			URL.revokeObjectURL(url);
+		},
+	});
+
+	const submitRename = useMutation({
+		mutationFn: async (event: FormEvent) => {
+			event.preventDefault();
+			if (!renameTarget) return;
+			return unwrap(
+				await mutateWebsiteFile({
+					data: {
+						websiteId: id,
+						action: 'rename',
+						path: renameTarget.path,
+						newPath: renamePath.trim(),
+						allowSensitiveConfig: ackSensitiveRename,
+					},
+				}),
+			);
+		},
+		onSuccess: () => {
+			setRenameTarget(null);
+			setAckSensitiveRename(false);
+			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
+		},
+	});
+
+	const confirmDelete = useMutation({
+		mutationFn: async () => {
+			if (!deleteTarget) return;
+			return unwrap(
+				await mutateWebsiteFile({
+					data: {
+						websiteId: id,
+						action: 'delete',
+						path: deleteTarget.path,
+						allowSensitiveConfig: ackSensitiveDelete,
+					},
+				}),
+			);
+		},
+		onSuccess: () => {
+			setDeleteTarget(null);
+			setAckSensitiveDelete(false);
+			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
+		},
+	});
+
+	async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
+		setUploadError('');
+		const file = event.target.files?.[0];
+		event.target.value = '';
+		if (!file) return;
+		if (file.size > MAX_WEBSITE_BINARY_UPLOAD_BYTES) {
+			setUploadError('Uploads are limited to 1 MiB per file.');
+			return;
+		}
+		const buf = await file.arrayBuffer();
+		const targetPath = currentDir ? `${currentDir}/${file.name}` : file.name;
+		uploadFile.mutate({ path: targetPath, b64: bytesToBase64(new Uint8Array(buf)) });
+	}
+
+	const site = siteQuery.data;
+	const isGit = Boolean(site?.runtime.git);
+	const tabNames = isGit
+		? [
+				'overview',
+				'domains',
+				'deployments',
+				'environments',
+				'files',
+				'settings',
+				'logs',
+				'activity',
+			]
+		: [
+				'overview',
+				'domains',
+				'wordpress',
+				'staging',
+				'maintenance',
+				'environments',
+				'files',
+				'security',
+				'settings',
+				'logs',
+				'activity',
+			];
+
+	const segments = currentDir ? currentDir.split('/') : [];
+	const rows = (filesQuery.data?.entries ?? []).map((entry) => ({ ...entry, id: entry.path }));
+	const isEditingSensitive =
+		editSensitive ||
+		['wp-config.php', '.htaccess', '.user.ini'].includes(editPath.split('/').at(-1) ?? '');
+
+	return (
+		<>
+			<PageHeader
+				title={site ? `${site.name} · Files` : 'Website Files'}
+				description={
+					site
+						? `${site.primaryDomain} · Restricted access strictly confined to SysCraft-managed website storage`
+						: undefined
+				}
+			>
+				<div className="flex flex-wrap gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => {
+							setEditPath(currentDir ? `${currentDir}/` : '');
+							setEditContent('');
+							setEditEtag(undefined);
+							setEditSensitive(false);
+							setAckSensitiveEdit(false);
+							setEditorOpen(true);
+						}}
+					>
+						New file
+					</Button>
+					<label className="inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-muted">
+						<span>Upload file</span>
+						<input type="file" className="hidden" onChange={handleFileSelect} />
+					</label>
+				</div>
+			</PageHeader>
+			<Tabs
+				active={`/websites/${id}/files`}
+				items={tabNames.map((v) => ({
+					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
+					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
+				}))}
+			/>
+
+			{(siteQuery.error ||
+				filesQuery.error ||
+				createDir.error ||
+				openEditor.error ||
+				saveText.error ||
+				uploadFile.error ||
+				downloadFile.error ||
+				submitRename.error ||
+				confirmDelete.error ||
+				uploadError) && (
+				<p
+					className="mb-4 rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive"
+					role="alert"
+				>
+					{uploadError ||
+						(
+							siteQuery.error ??
+							filesQuery.error ??
+							createDir.error ??
+							openEditor.error ??
+							saveText.error ??
+							uploadFile.error ??
+							downloadFile.error ??
+							submitRename.error ??
+							confirmDelete.error
+						)?.message}
+				</p>
+			)}
+
+			<Card title="Managed website directory" className="mb-5">
+				<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+					<nav
+						aria-label="Directory breadcrumb"
+						className="flex flex-wrap items-center gap-1 text-sm"
+					>
+						<Button type="button" variant="outline" onClick={() => setCurrentDir('')}>
+							/ (site root)
+						</Button>
+						{segments.map((seg, idx) => {
+							const target = segments.slice(0, idx + 1).join('/');
+							return (
+								<Button
+									key={target}
+									type="button"
+									variant="outline"
+									onClick={() => setCurrentDir(target)}
+								>
+									/ {seg}
+								</Button>
+							);
+						})}
+					</nav>
+
+					<form className="flex items-center gap-2" onSubmit={(e) => createDir.mutate(e)}>
+						<Input
+							value={folderName}
+							onChange={(e) => setFolderName(e.target.value)}
+							placeholder="New folder name"
+							aria-label="New folder name"
+							required
+						/>
+						<Button type="submit" variant="outline" disabled={createDir.isPending}>
+							Create folder
+						</Button>
+					</form>
+				</div>
+
+				<DataTable
+					rows={rows}
+					empty="This directory is empty."
+					columns={[
+						{
+							key: 'name',
+							label: 'Name',
+							value: (row) => row.name,
+							render: (row) => (
+								<div className="flex items-center gap-2">
+									{row.kind === 'directory' ? (
+										<button
+											type="button"
+											className="font-medium underline"
+											onClick={() => setCurrentDir(row.path)}
+										>
+											{row.name}/
+										</button>
+									) : (
+										<span className="font-mono text-xs">{row.name}</span>
+									)}
+									{row.sensitive && <Badge status="Protected" />}
+								</div>
+							),
+						},
+						{ key: 'kind', label: 'Type', value: (row) => row.kind },
+						{
+							key: 'size',
+							label: 'Size',
+							value: (row) => (row.kind === 'directory' ? '—' : `${row.size} B`),
+						},
+						{
+							key: 'actions',
+							label: 'Actions',
+							value: () => '',
+							render: (row) => (
+								<div className="flex flex-wrap gap-2">
+									{row.kind === 'file' && (
+										<>
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => openEditor.mutate(row)}
+											>
+												Edit
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => downloadFile.mutate(row)}
+											>
+												Download
+											</Button>
+										</>
+									)}
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() => {
+											setRenameTarget(row);
+											setRenamePath(row.path);
+											setAckSensitiveRename(false);
+										}}
+									>
+										Rename
+									</Button>
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() => {
+											setDeleteTarget(row);
+											setAckSensitiveDelete(false);
+										}}
+									>
+										Delete
+									</Button>
+								</div>
+							),
+						},
+					]}
+				/>
+			</Card>
+
+			<Modal
+				open={editorOpen}
+				onOpenChange={setEditorOpen}
+				title={editEtag ? `Edit ${editPath}` : 'Create UTF-8 text file'}
+				description="Text edits are UTF-8 validated, capped at 512 KiB, and guarded against concurrent modification."
+			>
+				<form className="space-y-4" onSubmit={(e) => saveText.mutate(e)}>
+					<Field label="Relative file path">
+						<Input
+							required
+							readOnly={Boolean(editEtag)}
+							value={editPath}
+							onChange={(e) => setEditPath(e.target.value)}
+							placeholder="wp-content/custom.css"
+						/>
+					</Field>
+					<Field label="File content (UTF-8)">
+						<textarea
+							className="min-h-64 w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
+							value={editContent}
+							onChange={(e) => setEditContent(e.target.value)}
+						/>
+					</Field>
+					{isEditingSensitive && (
+						<label className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+							<Input
+								type="checkbox"
+								className="mt-0.5 h-4 w-4"
+								checked={ackSensitiveEdit}
+								onChange={(e) => setAckSensitiveEdit(e.target.checked)}
+							/>
+							<span>
+								Confirm modifying protected configuration file ({editPath}); invalid
+								syntax may break the live site.
+							</span>
+						</label>
+					)}
+					<div className="flex justify-end gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setEditorOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							disabled={
+								saveText.isPending ||
+								!editPath.trim() ||
+								(isEditingSensitive && !ackSensitiveEdit)
+							}
+						>
+							{saveText.isPending ? 'Saving…' : 'Save file'}
+						</Button>
+					</div>
+				</form>
+			</Modal>
+
+			<Modal
+				open={Boolean(renameTarget)}
+				onOpenChange={(open) => {
+					if (!open) setRenameTarget(null);
+				}}
+				title="Rename file or directory"
+			>
+				{renameTarget && (
+					<form className="space-y-4" onSubmit={(e) => submitRename.mutate(e)}>
+						<Field label="New relative path">
+							<Input
+								required
+								value={renamePath}
+								onChange={(e) => setRenamePath(e.target.value)}
+							/>
+						</Field>
+						{renameTarget.sensitive && (
+							<label className="flex items-center gap-2 text-xs">
+								<Input
+									type="checkbox"
+									className="h-4 w-4"
+									checked={ackSensitiveRename}
+									onChange={(e) => setAckSensitiveRename(e.target.checked)}
+								/>
+								Confirm renaming protected configuration file
+							</label>
+						)}
+						<div className="flex justify-end gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setRenameTarget(null)}
+							>
+								Cancel
+							</Button>
+							<Button
+								type="submit"
+								disabled={
+									submitRename.isPending ||
+									(renameTarget.sensitive && !ackSensitiveRename)
+								}
+							>
+								Rename
+							</Button>
+						</div>
+					</form>
+				)}
+			</Modal>
+
+			<Modal
+				open={Boolean(deleteTarget)}
+				onOpenChange={(open) => {
+					if (!open) setDeleteTarget(null);
+				}}
+				title="Confirm file deletion"
+				description="Deleting managed website files is permanent unless covered by backups."
+			>
+				{deleteTarget && (
+					<div className="space-y-4 text-sm">
+						<p>
+							Delete <code>{deleteTarget.path}</code>?
+						</p>
+						{deleteTarget.sensitive && (
+							<label className="flex items-center gap-2 text-xs">
+								<Input
+									type="checkbox"
+									className="h-4 w-4"
+									checked={ackSensitiveDelete}
+									onChange={(e) => setAckSensitiveDelete(e.target.checked)}
+								/>
+								Confirm deleting protected configuration file
+							</label>
+						)}
+						<div className="flex justify-end gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setDeleteTarget(null)}
+							>
+								Cancel
+							</Button>
+							<Button
+								type="button"
+								disabled={
+									confirmDelete.isPending ||
+									(deleteTarget.sensitive && !ackSensitiveDelete)
+								}
+								onClick={() => confirmDelete.mutate()}
+							>
+								Confirm delete
+							</Button>
+						</div>
+					</div>
+				)}
+			</Modal>
+		</>
+	);
+}

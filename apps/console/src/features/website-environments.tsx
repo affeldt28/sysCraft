@@ -156,7 +156,16 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	const site = siteQuery.data;
 	const isGit = Boolean(site?.runtime.git);
 	const tabNames = isGit
-		? ['overview', 'domains', 'deployments', 'environments', 'settings', 'logs', 'activity']
+		? [
+				'overview',
+				'domains',
+				'deployments',
+				'environments',
+				'files',
+				'settings',
+				'logs',
+				'activity',
+			]
 		: [
 				'overview',
 				'domains',
@@ -164,6 +173,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 				'staging',
 				'maintenance',
 				'environments',
+				'files',
 				'security',
 				'settings',
 				'logs',

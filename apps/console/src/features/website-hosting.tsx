@@ -816,7 +816,16 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 	const list = (kind: 'plugins' | 'themes') =>
 		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
 	const tabNames = gitConfig
-		? ['overview', 'domains', 'deployments', 'environments', 'settings', 'logs', 'activity']
+		? [
+				'overview',
+				'domains',
+				'deployments',
+				'environments',
+				'files',
+				'settings',
+				'logs',
+				'activity',
+			]
 		: [
 				'overview',
 				'domains',
@@ -824,6 +833,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				'staging',
 				'maintenance',
 				'environments',
+				'files',
 				'security',
 				'settings',
 				'logs',

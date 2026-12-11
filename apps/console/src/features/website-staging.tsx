@@ -43,6 +43,7 @@ function WebsiteTabs({ id }: { id: string }) {
 				'staging',
 				'maintenance',
 				'environments',
+				'files',
 				'security',
 				'settings',
 				'logs',

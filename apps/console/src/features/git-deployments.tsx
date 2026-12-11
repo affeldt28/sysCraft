@@ -57,6 +57,7 @@ export function GitWebsiteTabs({ id, active }: { id: string; active: string }) {
 				'domains',
 				'deployments',
 				'environments',
+				'files',
 				'settings',
 				'logs',
 				'activity',
