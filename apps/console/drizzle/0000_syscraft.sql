@@ -656,6 +656,41 @@ CREATE TABLE "website_domains" (
 	"certificate_check_claimed_at" timestamp with time zone
 );
 --> statement-breakpoint
+CREATE TABLE "website_environment_variables" (
+	"id" text PRIMARY KEY NOT NULL,
+	"environment_id" text NOT NULL,
+	"key" text NOT NULL,
+	"is_secret" boolean DEFAULT false NOT NULL,
+	"plain_value" text,
+	"encrypted_envelope" text,
+	"fingerprint" text,
+	"updated_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "website_env_vars_env_key" UNIQUE("environment_id","key")
+);
+--> statement-breakpoint
+CREATE TABLE "website_environments" (
+	"id" text PRIMARY KEY NOT NULL,
+	"website_id" text NOT NULL,
+	"name" text NOT NULL,
+	"label" text NOT NULL,
+	"domains" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"cpu_cores" double precision,
+	"memory_mib" integer,
+	"access_mode" text DEFAULT 'public' NOT NULL,
+	"allowed_cidrs" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"auto_deploy_branch" text,
+	"pending_restart" boolean DEFAULT false NOT NULL,
+	"last_applied_at" timestamp with time zone,
+	"updated_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "website_environments_site_name" UNIQUE("website_id","name"),
+	CONSTRAINT "website_environment_name" CHECK ("website_environments"."name" IN ('production','staging','development')),
+	CONSTRAINT "website_environment_access_mode" CHECK ("website_environments"."access_mode" IN ('public','basic_auth','ip_allowlist','basic_auth_and_ip'))
+);
+--> statement-breakpoint
 CREATE TABLE "websites" (
 	"id" text PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
@@ -913,6 +948,14 @@ ALTER TABLE "website_deployments" ADD CONSTRAINT "website_deployments_operation_
 ALTER TABLE "website_deployments" ADD CONSTRAINT "website_deployments_actor_user_id_fk" FOREIGN KEY ("actor") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "website_domains" ADD CONSTRAINT "website_domains_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_environment_variables" ADD CONSTRAINT "website_environment_variables_environment_id_website_environments_id_fk" FOREIGN KEY ("environment_id") REFERENCES "public"."website_environments"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_environment_variables" ADD CONSTRAINT "website_environment_variables_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_environments" ADD CONSTRAINT "website_environments_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "website_environments" ADD CONSTRAINT "website_environments_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "websites" ADD CONSTRAINT "websites_id_docker_resources_id_fk" FOREIGN KEY ("id") REFERENCES "public"."docker_resources"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint

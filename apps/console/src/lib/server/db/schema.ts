@@ -1197,3 +1197,57 @@ export const notifications = pgTable(
 		check('system_notification_severity', sql`${t.severity} IN ('info','warning','critical')`),
 	],
 );
+
+export const websiteEnvironments = pgTable(
+	'website_environments',
+	{
+		id: text('id').primaryKey(),
+		websiteId: text('website_id')
+			.notNull()
+			.references(() => websites.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		label: text('label').notNull(),
+		domains: jsonb('domains').$type<string[]>().notNull().default([]),
+		cpuCores: doublePrecision('cpu_cores'),
+		memoryMib: integer('memory_mib'),
+		accessMode: text('access_mode').notNull().default('public'),
+		allowedCidrs: jsonb('allowed_cidrs').$type<string[]>().notNull().default([]),
+		autoDeployBranch: text('auto_deploy_branch'),
+		pendingRestart: boolean('pending_restart').notNull().default(false),
+		lastAppliedAt: time('last_applied_at'),
+		updatedBy: text('updated_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		unique('website_environments_site_name').on(t.websiteId, t.name),
+		check('website_environment_name', sql`${t.name} IN ('production','staging','development')`),
+		check(
+			'website_environment_access_mode',
+			sql`${t.accessMode} IN ('public','basic_auth','ip_allowlist','basic_auth_and_ip')`,
+		),
+	],
+);
+
+export const websiteEnvironmentVariables = pgTable(
+	'website_environment_variables',
+	{
+		id: text('id').primaryKey(),
+		environmentId: text('environment_id')
+			.notNull()
+			.references(() => websiteEnvironments.id, { onDelete: 'cascade' }),
+		key: text('key').notNull(),
+		isSecret: boolean('is_secret').notNull().default(false),
+		plainValue: text('plain_value'),
+		encryptedEnvelope: text('encrypted_envelope'),
+		fingerprint: text('fingerprint'),
+		updatedBy: text('updated_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [unique('website_env_vars_env_key').on(t.environmentId, t.key)],
+);

@@ -1,5 +1,5 @@
 {
-	"id": "d47042b3-16c3-4ad6-813e-a7cfe8d1307c",
+	"id": "341dce4c-757e-4eb6-a26f-930d6e2e31d5",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -5640,6 +5640,272 @@
 			"uniqueConstraints": {},
 			"policies": {},
 			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.website_environment_variables": {
+			"name": "website_environment_variables",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"environment_id": {
+					"name": "environment_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"key": {
+					"name": "key",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"is_secret": {
+					"name": "is_secret",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"plain_value": {
+					"name": "plain_value",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"encrypted_envelope": {
+					"name": "encrypted_envelope",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"fingerprint": {
+					"name": "fingerprint",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"updated_by": {
+					"name": "updated_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"website_environment_variables_environment_id_website_environments_id_fk": {
+					"name": "website_environment_variables_environment_id_website_environments_id_fk",
+					"tableFrom": "website_environment_variables",
+					"tableTo": "website_environments",
+					"columnsFrom": [
+						"environment_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"website_environment_variables_updated_by_user_id_fk": {
+					"name": "website_environment_variables_updated_by_user_id_fk",
+					"tableFrom": "website_environment_variables",
+					"tableTo": "user",
+					"columnsFrom": [
+						"updated_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"website_env_vars_env_key": {
+					"name": "website_env_vars_env_key",
+					"nullsNotDistinct": false,
+					"columns": [
+						"environment_id",
+						"key"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.website_environments": {
+			"name": "website_environments",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"website_id": {
+					"name": "website_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"label": {
+					"name": "label",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"domains": {
+					"name": "domains",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[]'::jsonb"
+				},
+				"cpu_cores": {
+					"name": "cpu_cores",
+					"type": "double precision",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"memory_mib": {
+					"name": "memory_mib",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"access_mode": {
+					"name": "access_mode",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'public'"
+				},
+				"allowed_cidrs": {
+					"name": "allowed_cidrs",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[]'::jsonb"
+				},
+				"auto_deploy_branch": {
+					"name": "auto_deploy_branch",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"pending_restart": {
+					"name": "pending_restart",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"last_applied_at": {
+					"name": "last_applied_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"updated_by": {
+					"name": "updated_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"website_environments_website_id_websites_id_fk": {
+					"name": "website_environments_website_id_websites_id_fk",
+					"tableFrom": "website_environments",
+					"tableTo": "websites",
+					"columnsFrom": [
+						"website_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"website_environments_updated_by_user_id_fk": {
+					"name": "website_environments_updated_by_user_id_fk",
+					"tableFrom": "website_environments",
+					"tableTo": "user",
+					"columnsFrom": [
+						"updated_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"website_environments_site_name": {
+					"name": "website_environments_site_name",
+					"nullsNotDistinct": false,
+					"columns": [
+						"website_id",
+						"name"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"website_environment_name": {
+					"name": "website_environment_name",
+					"value": "\"website_environments\".\"name\" IN ('production','staging','development')"
+				},
+				"website_environment_access_mode": {
+					"name": "website_environment_access_mode",
+					"value": "\"website_environments\".\"access_mode\" IN ('public','basic_auth','ip_allowlist','basic_auth_and_ip')"
+				}
+			},
 			"isRLSEnabled": false
 		},
 		"public.websites": {
