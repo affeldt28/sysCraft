@@ -1,5 +1,5 @@
 {
-	"id": "61e66c53-64e5-41ee-8fd6-5aae470a1aa5",
+	"id": "d47042b3-16c3-4ad6-813e-a7cfe8d1307c",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -3037,6 +3037,314 @@
 			"checkConstraints": {},
 			"isRLSEnabled": false
 		},
+		"public.maintenance_policies": {
+			"name": "maintenance_policies",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"website_id": {
+					"name": "website_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"enabled": {
+					"name": "enabled",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"schedule_cron": {
+					"name": "schedule_cron",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"timezone": {
+					"name": "timezone",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'UTC'"
+				},
+				"core_mode": {
+					"name": "core_mode",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'notify'"
+				},
+				"plugin_mode": {
+					"name": "plugin_mode",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'notify'"
+				},
+				"theme_mode": {
+					"name": "theme_mode",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'notify'"
+				},
+				"require_backup": {
+					"name": "require_backup",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": true
+				},
+				"backup_max_age_hours": {
+					"name": "backup_max_age_hours",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"default": 24
+				},
+				"last_run_at": {
+					"name": "last_run_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"next_run_at": {
+					"name": "next_run_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"updated_by": {
+					"name": "updated_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"maintenance_policies_website_id_websites_id_fk": {
+					"name": "maintenance_policies_website_id_websites_id_fk",
+					"tableFrom": "maintenance_policies",
+					"tableTo": "websites",
+					"columnsFrom": [
+						"website_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"maintenance_policies_updated_by_user_id_fk": {
+					"name": "maintenance_policies_updated_by_user_id_fk",
+					"tableFrom": "maintenance_policies",
+					"tableTo": "user",
+					"columnsFrom": [
+						"updated_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"maintenance_policies_website_id_unique": {
+					"name": "maintenance_policies_website_id_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"website_id"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"maintenance_core_mode": {
+					"name": "maintenance_core_mode",
+					"value": "\"maintenance_policies\".\"core_mode\" IN ('manual','notify','auto')"
+				},
+				"maintenance_plugin_mode": {
+					"name": "maintenance_plugin_mode",
+					"value": "\"maintenance_policies\".\"plugin_mode\" IN ('manual','notify','auto')"
+				},
+				"maintenance_theme_mode": {
+					"name": "maintenance_theme_mode",
+					"value": "\"maintenance_policies\".\"theme_mode\" IN ('manual','notify','auto')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.maintenance_runs": {
+			"name": "maintenance_runs",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"website_id": {
+					"name": "website_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"policy_id": {
+					"name": "policy_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"trigger": {
+					"name": "trigger",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'Pending'"
+				},
+				"scopes": {
+					"name": "scopes",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[]'::jsonb"
+				},
+				"operation_ids": {
+					"name": "operation_ids",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[]'::jsonb"
+				},
+				"summary": {
+					"name": "summary",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"error_message": {
+					"name": "error_message",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"completed_at": {
+					"name": "completed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"maintenance_runs_website_created": {
+					"name": "maintenance_runs_website_created",
+					"columns": [
+						{
+							"expression": "website_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"maintenance_runs_website_id_websites_id_fk": {
+					"name": "maintenance_runs_website_id_websites_id_fk",
+					"tableFrom": "maintenance_runs",
+					"tableTo": "websites",
+					"columnsFrom": [
+						"website_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"maintenance_runs_policy_id_maintenance_policies_id_fk": {
+					"name": "maintenance_runs_policy_id_maintenance_policies_id_fk",
+					"tableFrom": "maintenance_runs",
+					"tableTo": "maintenance_policies",
+					"columnsFrom": [
+						"policy_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"maintenance_run_trigger": {
+					"name": "maintenance_run_trigger",
+					"value": "\"maintenance_runs\".\"trigger\" IN ('scheduled','manual')"
+				},
+				"maintenance_run_status": {
+					"name": "maintenance_run_status",
+					"value": "\"maintenance_runs\".\"status\" IN ('Pending','Running','Succeeded','Failed','Skipped')"
+				}
+			},
+			"isRLSEnabled": false
+		},
 		"public.managed_databases": {
 			"name": "managed_databases",
 			"schema": "",
@@ -3218,6 +3526,113 @@
 				"managed_database_desired_state": {
 					"name": "managed_database_desired_state",
 					"value": "\"managed_databases\".\"desired_state\" IN ('present','deleted')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.system_notifications": {
+			"name": "system_notifications",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"category": {
+					"name": "category",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"severity": {
+					"name": "severity",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'info'"
+				},
+				"resource_type": {
+					"name": "resource_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"resource_id": {
+					"name": "resource_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"title": {
+					"name": "title",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"message": {
+					"name": "message",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"read": {
+					"name": "read",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"read_at": {
+					"name": "read_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"system_notifications_read_created": {
+					"name": "system_notifications_read_created",
+					"columns": [
+						{
+							"expression": "read",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"system_notification_category": {
+					"name": "system_notification_category",
+					"value": "\"system_notifications\".\"category\" IN ('maintenance','deployment','security','system')"
+				},
+				"system_notification_severity": {
+					"name": "system_notification_severity",
+					"value": "\"system_notifications\".\"severity\" IN ('info','warning','critical')"
 				}
 			},
 			"isRLSEnabled": false

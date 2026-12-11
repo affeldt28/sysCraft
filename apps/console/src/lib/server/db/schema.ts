@@ -1112,3 +1112,88 @@ export const websiteDeployments = pgTable(
 		check('website_deployment_strategy', sql`${t.buildStrategy} IN ('static','dockerfile')`),
 	],
 );
+
+export const maintenancePolicies = pgTable(
+	'maintenance_policies',
+	{
+		id: text('id').primaryKey(),
+		websiteId: text('website_id')
+			.notNull()
+			.unique()
+			.references(() => websites.id, { onDelete: 'cascade' }),
+		enabled: boolean('enabled').notNull().default(false),
+		scheduleCron: text('schedule_cron').notNull(),
+		timezone: text('timezone').notNull().default('UTC'),
+		coreMode: text('core_mode').notNull().default('notify'),
+		pluginMode: text('plugin_mode').notNull().default('notify'),
+		themeMode: text('theme_mode').notNull().default('notify'),
+		requireBackup: boolean('require_backup').notNull().default(true),
+		backupMaxAgeHours: integer('backup_max_age_hours').notNull().default(24),
+		lastRunAt: time('last_run_at'),
+		nextRunAt: time('next_run_at'),
+		updatedBy: text('updated_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(t) => [
+		check('maintenance_core_mode', sql`${t.coreMode} IN ('manual','notify','auto')`),
+		check('maintenance_plugin_mode', sql`${t.pluginMode} IN ('manual','notify','auto')`),
+		check('maintenance_theme_mode', sql`${t.themeMode} IN ('manual','notify','auto')`),
+	],
+);
+
+export const maintenanceRuns = pgTable(
+	'maintenance_runs',
+	{
+		id: text('id').primaryKey(),
+		websiteId: text('website_id')
+			.notNull()
+			.references(() => websites.id, { onDelete: 'cascade' }),
+		policyId: text('policy_id').references(() => maintenancePolicies.id, {
+			onDelete: 'set null',
+		}),
+		trigger: text('trigger').notNull(),
+		status: text('status').notNull().default('Pending'),
+		scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+		operationIds: jsonb('operation_ids').$type<string[]>().notNull().default([]),
+		summary: text('summary'),
+		errorMessage: text('error_message'),
+		startedAt: time('started_at').notNull().defaultNow(),
+		completedAt: time('completed_at'),
+		createdAt: time('created_at').notNull().defaultNow(),
+	},
+	(t) => [
+		index('maintenance_runs_website_created').on(t.websiteId, t.createdAt),
+		check('maintenance_run_trigger', sql`${t.trigger} IN ('scheduled','manual')`),
+		check(
+			'maintenance_run_status',
+			sql`${t.status} IN ('Pending','Running','Succeeded','Failed','Skipped')`,
+		),
+	],
+);
+
+export const notifications = pgTable(
+	'system_notifications',
+	{
+		id: text('id').primaryKey(),
+		category: text('category').notNull(),
+		severity: text('severity').notNull().default('info'),
+		resourceType: text('resource_type'),
+		resourceId: text('resource_id'),
+		title: text('title').notNull(),
+		message: text('message').notNull(),
+		read: boolean('read').notNull().default(false),
+		createdAt: time('created_at').notNull().defaultNow(),
+		readAt: time('read_at'),
+	},
+	(t) => [
+		index('system_notifications_read_created').on(t.read, t.createdAt),
+		check(
+			'system_notification_category',
+			sql`${t.category} IN ('maintenance','deployment','security','system')`,
+		),
+		check('system_notification_severity', sql`${t.severity} IN ('info','warning','critical')`),
+	],
+);

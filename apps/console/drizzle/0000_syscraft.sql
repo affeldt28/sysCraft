@@ -330,6 +330,45 @@ CREATE TABLE "hosting_infrastructure" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "maintenance_policies" (
+	"id" text PRIMARY KEY NOT NULL,
+	"website_id" text NOT NULL,
+	"enabled" boolean DEFAULT false NOT NULL,
+	"schedule_cron" text NOT NULL,
+	"timezone" text DEFAULT 'UTC' NOT NULL,
+	"core_mode" text DEFAULT 'notify' NOT NULL,
+	"plugin_mode" text DEFAULT 'notify' NOT NULL,
+	"theme_mode" text DEFAULT 'notify' NOT NULL,
+	"require_backup" boolean DEFAULT true NOT NULL,
+	"backup_max_age_hours" integer DEFAULT 24 NOT NULL,
+	"last_run_at" timestamp with time zone,
+	"next_run_at" timestamp with time zone,
+	"updated_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "maintenance_policies_website_id_unique" UNIQUE("website_id"),
+	CONSTRAINT "maintenance_core_mode" CHECK ("maintenance_policies"."core_mode" IN ('manual','notify','auto')),
+	CONSTRAINT "maintenance_plugin_mode" CHECK ("maintenance_policies"."plugin_mode" IN ('manual','notify','auto')),
+	CONSTRAINT "maintenance_theme_mode" CHECK ("maintenance_policies"."theme_mode" IN ('manual','notify','auto'))
+);
+--> statement-breakpoint
+CREATE TABLE "maintenance_runs" (
+	"id" text PRIMARY KEY NOT NULL,
+	"website_id" text NOT NULL,
+	"policy_id" text,
+	"trigger" text NOT NULL,
+	"status" text DEFAULT 'Pending' NOT NULL,
+	"scopes" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"operation_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"summary" text,
+	"error_message" text,
+	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"completed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "maintenance_run_trigger" CHECK ("maintenance_runs"."trigger" IN ('scheduled','manual')),
+	CONSTRAINT "maintenance_run_status" CHECK ("maintenance_runs"."status" IN ('Pending','Running','Succeeded','Failed','Skipped'))
+);
+--> statement-breakpoint
 CREATE TABLE "managed_databases" (
 	"id" text PRIMARY KEY NOT NULL,
 	"instance_id" text NOT NULL,
@@ -346,6 +385,21 @@ CREATE TABLE "managed_databases" (
 	CONSTRAINT "managed_database_owner" CHECK (("managed_databases"."engine"='postgres' AND "managed_databases"."owner_id" IS NOT NULL) OR ("managed_databases"."engine"='mariadb' AND "managed_databases"."owner_id" IS NULL)),
 	CONSTRAINT "managed_database_encoding" CHECK (("managed_databases"."engine"='mariadb' AND "managed_databases"."encoding"='utf8mb4' AND "managed_databases"."collation" IS NOT NULL AND "managed_databases"."collation"='utf8mb4_unicode_ci') OR ("managed_databases"."engine"='postgres' AND "managed_databases"."encoding"='UTF8' AND "managed_databases"."collation" IS NULL)),
 	CONSTRAINT "managed_database_desired_state" CHECK ("managed_databases"."desired_state" IN ('present','deleted'))
+);
+--> statement-breakpoint
+CREATE TABLE "system_notifications" (
+	"id" text PRIMARY KEY NOT NULL,
+	"category" text NOT NULL,
+	"severity" text DEFAULT 'info' NOT NULL,
+	"resource_type" text,
+	"resource_id" text,
+	"title" text NOT NULL,
+	"message" text NOT NULL,
+	"read" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"read_at" timestamp with time zone,
+	CONSTRAINT "system_notification_category" CHECK ("system_notifications"."category" IN ('maintenance','deployment','security','system')),
+	CONSTRAINT "system_notification_severity" CHECK ("system_notifications"."severity" IN ('info','warning','critical'))
 );
 --> statement-breakpoint
 CREATE TABLE "infrastructure_operations" (
@@ -660,9 +714,13 @@ CREATE UNIQUE INDEX "database_users_id_instance_engine_unique" ON "database_user
 --> statement-breakpoint
 CREATE UNIQUE INDEX "docker_resources_id_server_unique" ON "docker_resources" USING btree ("id","server_id");
 --> statement-breakpoint
+CREATE INDEX "maintenance_runs_website_created" ON "maintenance_runs" USING btree ("website_id","created_at");
+--> statement-breakpoint
 CREATE UNIQUE INDEX "managed_databases_name_unique" ON "managed_databases" USING btree ("instance_id","name") WHERE "managed_databases"."deleted_at" IS NULL;
 --> statement-breakpoint
 CREATE UNIQUE INDEX "managed_databases_id_instance_engine_unique" ON "managed_databases" USING btree ("id","instance_id","engine");
+--> statement-breakpoint
+CREATE INDEX "system_notifications_read_created" ON "system_notifications" USING btree ("read","created_at");
 --> statement-breakpoint
 CREATE INDEX "operations_queue" ON "infrastructure_operations" USING btree ("status","lease_until");
 --> statement-breakpoint
@@ -799,6 +857,14 @@ ALTER TABLE "fleet_operations" ADD CONSTRAINT "fleet_operations_requested_by_use
 ALTER TABLE "git_credentials" ADD CONSTRAINT "git_credentials_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "hosting_infrastructure" ADD CONSTRAINT "hosting_infrastructure_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "maintenance_policies" ADD CONSTRAINT "maintenance_policies_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "maintenance_policies" ADD CONSTRAINT "maintenance_policies_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "maintenance_runs" ADD CONSTRAINT "maintenance_runs_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "maintenance_runs" ADD CONSTRAINT "maintenance_runs_policy_id_maintenance_policies_id_fk" FOREIGN KEY ("policy_id") REFERENCES "public"."maintenance_policies"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "managed_databases" ADD CONSTRAINT "managed_databases_owner_id_instance_id_engine_database_users_id_instance_id_engine_fk" FOREIGN KEY ("owner_id","instance_id","engine") REFERENCES "public"."database_users"("id","instance_id","engine") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
