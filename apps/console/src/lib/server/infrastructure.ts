@@ -82,6 +82,7 @@ export function publicServer(row: typeof servers.$inferSelect) {
 		id: row.id,
 		name: row.name,
 		hostname: row.hostname,
+		isLocal: row.endpointRef === 'local',
 		status: row.status,
 		agentVersion: row.agentVersion,
 		lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,

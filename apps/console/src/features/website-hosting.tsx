@@ -5,7 +5,7 @@ import {
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { FieldError, FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
+import { useRuntime } from '@/lib/live-context';
 import { unwrap } from '@/lib/providers';
 import {
 	addWebsite,
@@ -343,19 +344,95 @@ export function HostedWebsites() {
 		</>
 	);
 }
+const LOWER_ALNUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const UPPER_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const LOWER_CHARS = 'abcdefghijkmnopqrstuvwxyz';
+const DIGIT_CHARS = '23456789';
+const SYMBOL_CHARS = '!@#$%^&*()-_=+';
+const ALL_PASSWORD_CHARS = `${UPPER_CHARS}${LOWER_CHARS}${DIGIT_CHARS}${SYMBOL_CHARS}`;
+
+function randomIndex(max: number): number {
+	const limit = Math.floor(0x100000000 / max) * max;
+	const buf = new Uint32Array(1);
+	let value = 0;
+	do {
+		crypto.getRandomValues(buf);
+		value = buf[0] ?? 0;
+	} while (value >= limit);
+	return value % max;
+}
+
+function randomChars(length: number, alphabet: string): string {
+	let out = '';
+	for (let i = 0; i < length; i += 1) {
+		out += alphabet[randomIndex(alphabet.length)]!;
+	}
+	return out;
+}
+
+export function generateWordPressUsername(): string {
+	return `adm_${randomChars(5, LOWER_ALNUM)}`;
+}
+
+export function generateWordPressSiteIdentity(): { name: string; title: string } {
+	const suffix = randomChars(5, LOWER_ALNUM);
+	return {
+		name: `wordpress-${suffix}`,
+		title: `WordPress ${suffix.toUpperCase()}`,
+	};
+}
+
+export function generateWordPressPassword(length = 24): string {
+	const targetLength = Math.max(16, Math.min(128, length));
+	const chars = [
+		UPPER_CHARS[randomIndex(UPPER_CHARS.length)]!,
+		LOWER_CHARS[randomIndex(LOWER_CHARS.length)]!,
+		DIGIT_CHARS[randomIndex(DIGIT_CHARS.length)]!,
+		SYMBOL_CHARS[randomIndex(SYMBOL_CHARS.length)]!,
+	];
+	while (chars.length < targetLength) {
+		chars.push(ALL_PASSWORD_CHARS[randomIndex(ALL_PASSWORD_CHARS.length)]!);
+	}
+	for (let i = chars.length - 1; i > 0; i -= 1) {
+		const j = randomIndex(i + 1);
+		const tmp = chars[i]!;
+		chars[i] = chars[j]!;
+		chars[j] = tmp;
+	}
+	return chars.join('');
+}
+
+export function selectDefaultServerId(
+	servers: Array<{ server: { id: string; name: string; hostname: string; isLocal?: boolean } }>,
+): string {
+	const explicitLocal = servers.find(({ server }) => server.isLocal === true);
+	if (explicitLocal) return explicitLocal.server.id;
+	const namedLocal = servers.find(({ server }) => {
+		const host = server.hostname.trim().toLowerCase();
+		const name = server.name.trim().toLowerCase();
+		return host === 'localhost' || host.endsWith('.local') || name.includes('local');
+	});
+	if (namedLocal) return namedLocal.server.id;
+	if (servers.length === 1) return servers[0]!.server.id;
+	return '';
+}
+
 export function CreateHostedWebsite() {
 	const [deploymentType, setDeploymentType] = useState<WebsiteRuntime['type']>('wordpress');
 	const navigate = useNavigate(),
 		cache = useQueryClient();
+	const { user } = useRuntime();
 	const [ready, setReady] = useState(false);
-	useEffect(() => setReady(true), []);
+	const serverTouched = useRef(false);
+	const [showPassword, setShowPassword] = useState(false);
+	const [copiedPassword, setCopiedPassword] = useState(false);
 	const hosts = useQuery({
 		queryKey: ['hosting-servers'],
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
 	const [stage, setStage] = useState(0),
 		[runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
-		[values, setValues] = useState({
+		[values, setValues] = useState(() => ({
 			name: '',
 			title: '',
 			description: '',
@@ -363,11 +440,35 @@ export function CreateHostedWebsite() {
 			hostname: '',
 			developmentHostname: '',
 			adminUsername: '',
-			adminEmail: '',
+			adminEmail: user?.email ?? '',
 			adminPassword: '',
 			language: 'en_US',
-		}),
+		})),
 		[key] = useState(() => crypto.randomUUID());
+	useEffect(() => {
+		setReady(true);
+		const identity = generateWordPressSiteIdentity();
+		const username = generateWordPressUsername();
+		const password = generateWordPressPassword();
+		setValues((prev) => ({
+			...prev,
+			name: prev.name || identity.name,
+			title: prev.title || identity.title,
+			adminUsername: prev.adminUsername || username,
+			adminPassword: prev.adminPassword || password,
+		}));
+	}, []);
+	useEffect(() => {
+		if (!user?.email) return;
+		setValues((prev) => (prev.adminEmail ? prev : { ...prev, adminEmail: user.email }));
+	}, [user?.email]);
+	useEffect(() => {
+		const list = hosts.data?.servers;
+		if (!list || serverTouched.current) return;
+		const defaultId = selectDefaultServerId(list);
+		if (!defaultId) return;
+		setValues((prev) => (prev.serverId ? prev : { ...prev, serverId: defaultId }));
+	}, [hosts.data?.servers]);
 	const create = useMutation({
 		mutationFn: async () =>
 			unwrap(
@@ -476,9 +577,10 @@ export function CreateHostedWebsite() {
 									<SearchableSelect
 										value={values.serverId}
 										required
-										onChange={(e) =>
-											setValues({ ...values, serverId: e.target.value })
-										}
+										onChange={(e) => {
+											serverTouched.current = true;
+											setValues({ ...values, serverId: e.target.value });
+										}}
 									>
 										<option value="">Choose server</option>
 										{hosts.data?.servers.map(({ server }) => (
@@ -515,7 +617,51 @@ export function CreateHostedWebsite() {
 							<>
 								{text('adminUsername', 'WordPress administrator')}
 								{text('adminEmail', 'Administrator email', 'email')}
-								{text('adminPassword', 'Administrator password', 'password')}
+								<div className="space-y-2">
+									{text(
+										'adminPassword',
+										'Administrator password',
+										showPassword ? 'text' : 'password',
+									)}
+									<div className="flex flex-wrap gap-2">
+										<Button
+											type="button"
+											variant="outline"
+											onClick={() => setShowPassword((prev) => !prev)}
+										>
+											{showPassword ? 'Hide' : 'Show'}
+										</Button>
+										<Button
+											type="button"
+											variant="outline"
+											onClick={async () => {
+												try {
+													await navigator.clipboard?.writeText(
+														values.adminPassword,
+													);
+													setCopiedPassword(true);
+												} catch {
+													setCopiedPassword(false);
+												}
+											}}
+										>
+											{copiedPassword ? 'Copied' : 'Copy'}
+										</Button>
+										<Button
+											type="button"
+											variant="outline"
+											onClick={() => {
+												setCopiedPassword(false);
+												setValues((prev) => ({
+													...prev,
+													adminPassword: generateWordPressPassword(),
+												}));
+											}}
+										>
+											Regenerate
+										</Button>
+									</div>
+								</div>
 								<Field label="Site language">
 									<SearchableSelect
 										value={values.language}
