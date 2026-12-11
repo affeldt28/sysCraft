@@ -822,6 +822,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				'domains',
 				'wordpress',
 				'staging',
+				'maintenance',
 				'security',
 				'settings',
 				'logs',

@@ -9,6 +9,7 @@ import {
 	Database,
 	Globe,
 	LayoutDashboard,
+	RefreshCw,
 	Search,
 	Server,
 	Settings,
@@ -21,6 +22,7 @@ import { useSecurityNotifications } from '@/features/security-notifications';
 import { authClient } from '@/lib/auth-client';
 import { getPreferences } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
+import { getNotifications } from '@/lib/notifications.functions';
 import { unwrap } from '@/lib/providers';
 import { BrandLogo } from './brand-logo';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
@@ -51,6 +53,7 @@ const navigationGroups = [
 			{ label: 'Overview', href: '/', icon: LayoutDashboard },
 			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
 			{ label: 'Deployments', href: '/deployments', icon: Terminal },
+			{ label: 'Maintenance', href: '/maintenance', icon: RefreshCw },
 			{ label: 'Databases', href: '/databases', icon: Database },
 			{ label: 'Backups', href: '/backups', icon: Archive },
 		],
@@ -90,7 +93,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [query, setQuery] = useState('');
 	const [collapsed, setCollapsed] = useState(false);
 	const securityNotifications = useSecurityNotifications();
-	const unread = (securityNotifications.query.data ?? []).filter((note) => !note.read).length;
+	const systemNotifications = useQuery({
+		queryKey: ['system-notifications'],
+		queryFn: async () => unwrap(await getNotifications()),
+		staleTime: 30000,
+	});
+	const unread =
+		(securityNotifications.query.data ?? []).filter((note) => !note.read).length +
+		(systemNotifications.data ?? []).filter((note) => !note.read).length;
 	useEffect(() => {
 		try {
 			const stored = localStorage.getItem('syscraft-sidebar');
