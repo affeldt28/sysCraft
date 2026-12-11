@@ -96,3 +96,10 @@ continue serving HTTP or redirect to the new primary.
 
 See [reverse proxy operations](proxy.md) for ACME HTTP-01, certificate monitoring,
 cross-site redirects, and migration of existing managed proxies.
+
+## Advanced hosting & developer workflows
+
+See [advanced hosting and developer workflows](phase12-workflows.md) for
+WordPress staging environments, same-server and cross-server website cloning,
+provider-agnostic Git deployments and rollback, scheduled WordPress maintenance,
+application environment scopes/secrets, and restricted managed file operations.

@@ -22,8 +22,8 @@ runtime data. [View the complete light/dark review](docs/brand/review/INDEX.md).
 
 | Area | Existing capabilities | Guide |
 | --- | --- | --- |
-| Websites | WordPress provisioning, WP-CLI management, runtime configuration and retained site data | [Hosting](docs/hosting.md) |
-| GitHub deployments | Static builds and managed Compose applications through your own GitHub App, with public and private repository access | [GitHub](docs/github-deployments.md) |
+| Websites | WordPress provisioning, staging, cloning, scheduled maintenance, WP-CLI management, and confined file operations | [Hosting](docs/hosting.md) · [Workflows](docs/phase12-workflows.md) |
+| Deployments & environments | Provider-agnostic Git static/Docker builds, rollback, encrypted credentials, and per-environment secrets | [Workflows](docs/phase12-workflows.md) · [GitHub](docs/github-deployments.md) |
 | Containers and servers | Inventory, resource monitoring and managed lifecycle operations | [Docker management](docs/docker-management.md) |
 | Databases | Private MariaDB/PostgreSQL instances, databases, users and scoped permissions | [Databases](docs/databases.md) |
 | Routing | Managed Traefik routing for hosted websites | [Reverse proxy](docs/proxy.md) |
@@ -247,7 +247,7 @@ Icon provider attribution and license notices are retained in the source catalog
 - [Installation, deployment and storage](docs/production-deployment.md)
 - [Configuration reference](docs/configuration-reference.md) and [operations, upgrades and DR](docs/operations-and-upgrades.md)
 - [Fleet management](docs/fleet-management.md) and [versioning & release engineering](docs/release-engineering.md)
-- [WordPress hosting](docs/hosting.md) and [GitHub App deployments](docs/github-deployments.md)
+- [WordPress hosting](docs/hosting.md), [advanced workflows](docs/phase12-workflows.md) and [GitHub App deployments](docs/github-deployments.md)
 - [Container management](docs/docker-management.md) and [database management](docs/databases.md)
 - [Reverse proxy](docs/proxy.md), [security](docs/security.md) and [backup/recovery](docs/backups.md)
 - [Architecture](docs/architecture.md), [backend setup](docs/backend-foundation.md) and [design system](docs/design-system.md)
