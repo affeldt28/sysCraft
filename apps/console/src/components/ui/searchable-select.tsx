@@ -38,6 +38,9 @@ export function SearchableSelect({
 		[invalid, setInvalid] = useState(false);
 	const [ready, setReady] = useState(false);
 	useEffect(() => setReady(true), []);
+	useEffect(() => {
+		if (value) setInvalid(false);
+	}, [value]);
 	const popupId = useId(),
 		errorId = useId();
 	const trigger = useRef<HTMLButtonElement>(null),

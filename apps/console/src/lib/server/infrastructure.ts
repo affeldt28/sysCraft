@@ -77,12 +77,22 @@ export async function server(id: string) {
 	if (!row) throw new ControlError('not_found');
 	return row;
 }
+function isLocalServerRow(row: typeof servers.$inferSelect): boolean {
+	if (row.endpointRef === 'local') return true;
+	if (row.transportMode === 'outbound' || row.endpointRef.startsWith('remote:')) return false;
+	try {
+		return enrollments(process.env)[row.endpointRef]?.transport === 'unix';
+	} catch {
+		return false;
+	}
+}
 export function publicServer(row: typeof servers.$inferSelect) {
 	return {
 		id: row.id,
 		name: row.name,
 		hostname: row.hostname,
-		isLocal: row.endpointRef === 'local',
+		isLocal: isLocalServerRow(row),
+		transportMode: row.transportMode,
 		status: row.status,
 		agentVersion: row.agentVersion,
 		lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,

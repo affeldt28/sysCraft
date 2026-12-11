@@ -1,7 +1,7 @@
 import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Card, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
@@ -14,7 +14,8 @@ import {
 	installGithubApp,
 } from '@/lib/github.functions';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
-import { unwrap } from '@/lib/providers';
+import { keys, unwrap } from '@/lib/providers';
+import { selectDefaultServerId } from '@/lib/server-selection';
 import { addWebsite } from '@/lib/websites.functions';
 
 export function GithubSettings() {
@@ -126,10 +127,15 @@ export function CreateGithubWebsite({
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const app = useQuery({ queryKey: ['github'], queryFn: async () => unwrap(await getGithub()) });
+	const serverTouched = useRef(false);
 	const hosts = useQuery({
-		queryKey: ['hosting-servers'],
+		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
+	const defaultServerId = useMemo(
+		() => (hosts.data?.servers ? selectDefaultServerId(hosts.data.servers) : ''),
+		[hosts.data?.servers],
+	);
 	const [installation, setInstallation] = useState(0);
 	const repositories = useQuery({
 		queryKey: ['github-repositories', installation],
@@ -155,6 +161,9 @@ export function CreateGithubWebsite({
 	const [automatic, setAutomatic] = useState(true);
 	const [key] = useState(() => crypto.randomUUID());
 	const selected = repositories.data?.find((repository) => repository.id === repositoryId);
+	const effectiveServerId = serverTouched.current
+		? values.serverId
+		: values.serverId || defaultServerId;
 	const create = useMutation({
 		mutationFn: async () => {
 			if (!selected) throw new Error('Select an accessible repository.');
@@ -165,7 +174,7 @@ export function CreateGithubWebsite({
 						name: values.name,
 						title: values.name,
 						description: '',
-						serverId: values.serverId,
+						serverId: effectiveServerId,
 						hostname: values.hostname,
 						language: 'en_US',
 						runtime: {
@@ -224,7 +233,9 @@ export function CreateGithubWebsite({
 									: undefined
 					}
 					value={values[key]}
-					onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+					onChange={(event) =>
+						setValues((prev) => ({ ...prev, [key]: event.target.value }))
+					}
 				/>
 			</label>
 		</FieldGroup>
@@ -270,15 +281,20 @@ export function CreateGithubWebsite({
 										<span>Server</span>
 										<SearchableSelect
 											required
-											value={values.serverId}
-											onChange={(event) =>
-												setValues({
-													...values,
+											value={effectiveServerId}
+											onChange={(event) => {
+												serverTouched.current = true;
+												setValues((prev) => ({
+													...prev,
 													serverId: event.target.value,
-												})
-											}
+												}));
+											}}
 										>
-											<option value="">Choose server</option>
+											<option value="">
+												{hosts.isLoading && !hosts.data
+													? 'Loading servers…'
+													: 'Choose server'}
+											</option>
 											{hosts.data?.servers.map(({ server }) => (
 												<option key={server.id} value={server.id}>
 													{server.name}

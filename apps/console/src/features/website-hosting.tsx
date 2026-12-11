@@ -5,16 +5,18 @@ import {
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
+import { Check } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
-import { unwrap } from '@/lib/providers';
+import { keys, unwrap } from '@/lib/providers';
+import { selectDefaultServerId } from '@/lib/server-selection';
 import {
 	addWebsite,
 	getWebsite,
@@ -402,23 +404,163 @@ export function generateWordPressPassword(length = 24): string {
 	return chars.join('');
 }
 
-export function selectDefaultServerId(
-	servers: Array<{ server: { id: string; name: string; hostname: string; isLocal?: boolean } }>,
-): string {
-	const explicitLocal = servers.find(({ server }) => server.isLocal === true);
-	if (explicitLocal) return explicitLocal.server.id;
-	const namedLocal = servers.find(({ server }) => {
-		const host = server.hostname.trim().toLowerCase();
-		const name = server.name.trim().toLowerCase();
-		return host === 'localhost' || host.endsWith('.local') || name.includes('local');
-	});
-	if (namedLocal) return namedLocal.server.id;
-	if (servers.length === 1) return servers[0]!.server.id;
-	return '';
+export { selectDefaultServerId };
+
+type WebsiteOptionId = 'wordpress' | 'github-static' | 'github-compose' | 'git-repo';
+
+function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
+	if (id === 'wordpress') {
+		return (
+			<div
+				aria-hidden="true"
+				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary"
+			>
+				<svg viewBox="0 0 24 24" className="size-6" fill="none">
+					<circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.75" />
+					<path
+						d="M6.4 8.7 9.2 16l2.4-6.4L14 16l2.8-7.3"
+						stroke="currentColor"
+						strokeWidth="1.75"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			</div>
+		);
+	}
+	if (id === 'github-static') {
+		return (
+			<div
+				aria-hidden="true"
+				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+			>
+				<svg viewBox="0 0 24 24" className="size-6" fill="none">
+					<rect
+						x="3.5"
+						y="4.5"
+						width="17"
+						height="15"
+						rx="2.5"
+						stroke="currentColor"
+						strokeWidth="1.75"
+					/>
+					<path d="M3.5 9h17" stroke="currentColor" strokeWidth="1.5" />
+					<path
+						d="m9.5 12.5-2 2 2 2M14.5 12.5l2 2-2 2M12.5 12l-1 5"
+						stroke="currentColor"
+						strokeWidth="1.6"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			</div>
+		);
+	}
+	if (id === 'github-compose') {
+		return (
+			<div
+				aria-hidden="true"
+				className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+			>
+				<svg viewBox="0 0 24 24" className="size-6" fill="none">
+					<rect
+						x="4"
+						y="10"
+						width="7"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.6"
+					/>
+					<rect
+						x="13"
+						y="10"
+						width="7"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.6"
+					/>
+					<rect
+						x="8.5"
+						y="4"
+						width="7"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.6"
+					/>
+					<path
+						d="M3.5 18.5h17"
+						stroke="currentColor"
+						strokeWidth="1.75"
+						strokeLinecap="round"
+					/>
+				</svg>
+			</div>
+		);
+	}
+	return (
+		<div
+			aria-hidden="true"
+			className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground"
+		>
+			<svg viewBox="0 0 24 24" className="size-6" fill="none">
+				<circle cx="7" cy="6.5" r="2.25" stroke="currentColor" strokeWidth="1.75" />
+				<circle cx="7" cy="17.5" r="2.25" stroke="currentColor" strokeWidth="1.75" />
+				<circle cx="17" cy="9.5" r="2.25" stroke="currentColor" strokeWidth="1.75" />
+				<path
+					d="M7 8.75v6.5M17 11.75c0 2.75-2.5 4-6.5 4H9.25"
+					stroke="currentColor"
+					strokeWidth="1.75"
+					strokeLinecap="round"
+				/>
+			</svg>
+		</div>
+	);
 }
 
+const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
+	id: WebsiteOptionId;
+	title: string;
+	badge: string;
+	description: string;
+}> = [
+	{
+		id: 'wordpress',
+		title: 'WordPress',
+		badge: 'Managed CMS',
+		description:
+			'Managed WordPress with persistent storage, isolated MariaDB database, and staging support.',
+	},
+	{
+		id: 'github-static',
+		title: 'GitHub · Static build',
+		badge: 'Static site',
+		description:
+			'Build and serve static frontend assets automatically from a connected GitHub repository.',
+	},
+	{
+		id: 'github-compose',
+		title: 'GitHub · Docker Compose',
+		badge: 'Containers',
+		description:
+			'Run a multi-service Docker Compose workload from a connected GitHub repository.',
+	},
+	{
+		id: 'git-repo',
+		title: 'Git Repository',
+		badge: 'HTTPS / SSH',
+		description:
+			'Deploy a static build or Dockerfile from any public or private Git repository.',
+	},
+];
+
 export function CreateHostedWebsite() {
-	const [deploymentType, setDeploymentType] = useState<WebsiteRuntime['type']>('wordpress');
+	const [selectedOption, setSelectedOption] = useState<WebsiteOptionId>('wordpress');
+	const [activeGithubType, setActiveGithubType] = useState<
+		'github-static' | 'github-compose' | null
+	>(null);
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const { user } = useRuntime();
@@ -427,9 +569,13 @@ export function CreateHostedWebsite() {
 	const [showPassword, setShowPassword] = useState(false);
 	const [copiedPassword, setCopiedPassword] = useState(false);
 	const hosts = useQuery({
-		queryKey: ['hosting-servers'],
+		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
+	const defaultServerId = useMemo(
+		() => (hosts.data?.servers ? selectDefaultServerId(hosts.data.servers) : ''),
+		[hosts.data?.servers],
+	);
 	const [stage, setStage] = useState(0),
 		[runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
 		[values, setValues] = useState(() => ({
@@ -445,6 +591,9 @@ export function CreateHostedWebsite() {
 			language: 'en_US',
 		})),
 		[key] = useState(() => crypto.randomUUID());
+	const effectiveServerId = serverTouched.current
+		? values.serverId
+		: values.serverId || defaultServerId;
 	useEffect(() => {
 		setReady(true);
 		const identity = generateWordPressSiteIdentity();
@@ -462,19 +611,13 @@ export function CreateHostedWebsite() {
 		if (!user?.email) return;
 		setValues((prev) => (prev.adminEmail ? prev : { ...prev, adminEmail: user.email }));
 	}, [user?.email]);
-	useEffect(() => {
-		const list = hosts.data?.servers;
-		if (!list || serverTouched.current) return;
-		const defaultId = selectDefaultServerId(list);
-		if (!defaultId) return;
-		setValues((prev) => (prev.serverId ? prev : { ...prev, serverId: defaultId }));
-	}, [hosts.data?.servers]);
 	const create = useMutation({
 		mutationFn: async () =>
 			unwrap(
 				await addWebsite({
 					data: {
 						...values,
+						serverId: effectiveServerId,
 						language: values.language as 'en_US',
 						developmentHostname: values.developmentHostname || undefined,
 						runtime,
@@ -498,16 +641,31 @@ export function CreateHostedWebsite() {
 				minLength={name === 'adminPassword' ? 16 : undefined}
 				autoComplete={name === 'adminPassword' ? 'new-password' : undefined}
 				value={values[name]}
-				onChange={(e) => setValues({ ...values, [name]: e.target.value })}
+				onChange={(e) => {
+					const nextValue = e.target.value;
+					if (name === 'adminPassword') setCopiedPassword(false);
+					setValues((prev) => ({ ...prev, [name]: nextValue }));
+				}}
 			/>
 		</Field>
 	);
-	if (deploymentType === 'github-static' || deploymentType === 'github-compose')
+	const advanceFromTypeStep = (option: WebsiteOptionId) => {
+		if (option === 'wordpress') {
+			setStage(1);
+			return;
+		}
+		if (option === 'git-repo') {
+			void navigate({ to: '/deployments' });
+			return;
+		}
+		setActiveGithubType(option);
+	};
+	if (activeGithubType)
 		return (
 			<CreateGithubWebsite
-				type={deploymentType}
+				type={activeGithubType}
 				defaults={defaults}
-				onBack={() => setDeploymentType('wordpress')}
+				onBack={() => setActiveGithubType(null)}
 			/>
 		);
 	return (
@@ -533,38 +691,89 @@ export function CreateHostedWebsite() {
 				<form
 					onSubmit={(e) => {
 						e.preventDefault();
-						if (stage < 5) setStage(stage + 1);
+						if (stage === 0) advanceFromTypeStep(selectedOption);
+						else if (stage < 5) setStage((prev) => prev + 1);
 						else create.mutate();
 					}}
 				>
 					<fieldset disabled={!ready || create.isPending} className="space-y-4">
 						{stage === 0 && (
-							<div className="space-y-3">
-								<Field label="Website type">
-									<SearchableSelect
-										value={deploymentType}
-										onChange={(event) =>
-											setDeploymentType(
-												event.target.value as WebsiteRuntime['type'],
-											)
-										}
-									>
-										<option value="wordpress">WordPress</option>
-										<option value="github-static">GitHub · Static build</option>
-										<option value="github-compose">
-											GitHub · Docker Compose
-										</option>
-									</SearchableSelect>
-								</Field>
-								<h2 className="font-semibold">WordPress</h2>
-								<p>
-									Available · Managed WordPress with persistent files and a
-									database on shared MariaDB.
-								</p>
-								<p className="text-muted-foreground">
-									Choose GitHub to deploy a static build or a Docker Compose
-									application.
-								</p>
+							<div className="space-y-4">
+								<p className="text-sm font-medium">Website type</p>
+								<div
+									role="radiogroup"
+									aria-label="Website type"
+									className="grid gap-4 sm:grid-cols-2"
+								>
+									{WEBSITE_CREATION_OPTIONS.map((option, idx) => {
+										const isSelected = selectedOption === option.id;
+										return (
+											<button
+												key={option.id}
+												type="button"
+												role="radio"
+												aria-checked={isSelected}
+												onClick={() => setSelectedOption(option.id)}
+												onDoubleClick={() => advanceFromTypeStep(option.id)}
+												onKeyDown={(e) => {
+													if (
+														![
+															'ArrowRight',
+															'ArrowDown',
+															'ArrowLeft',
+															'ArrowUp',
+														].includes(e.key)
+													) {
+														return;
+													}
+													e.preventDefault();
+													const delta =
+														e.key === 'ArrowRight' ||
+														e.key === 'ArrowDown'
+															? 1
+															: -1;
+													const next =
+														WEBSITE_CREATION_OPTIONS[
+															(idx +
+																delta +
+																WEBSITE_CREATION_OPTIONS.length) %
+																WEBSITE_CREATION_OPTIONS.length
+														]!;
+													setSelectedOption(next.id);
+												}}
+												className={`group flex cursor-pointer items-start gap-3.5 rounded-lg border p-4 text-left transition-colors ${
+													isSelected
+														? 'border-primary bg-primary/5 ring-1 ring-primary/15'
+														: 'border-border bg-card hover:border-primary/50 hover:bg-muted/40'
+												}`}
+											>
+												<WebsiteOptionArt id={option.id} />
+												<div className="min-w-0 flex-1 space-y-1.5">
+													<div className="flex items-center justify-between gap-2">
+														<span className="font-semibold text-sm text-foreground">
+															{option.title}
+														</span>
+														<span
+															className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full border ${
+																isSelected
+																	? 'border-primary bg-primary text-primary-foreground'
+																	: 'border-border bg-background text-transparent'
+															}`}
+														>
+															<Check size={12} aria-hidden="true" />
+														</span>
+													</div>
+													<span className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+														{option.badge}
+													</span>
+													<p className="text-xs leading-relaxed text-muted-foreground">
+														{option.description}
+													</p>
+												</div>
+											</button>
+										);
+									})}
+								</div>
 							</div>
 						)}
 						{stage === 4 && <RuntimeFields value={runtime} onChange={setRuntime} />}
@@ -575,14 +784,21 @@ export function CreateHostedWebsite() {
 								{text('description', 'Description', 'text', false)}
 								<Field label="Server">
 									<SearchableSelect
-										value={values.serverId}
+										value={effectiveServerId}
 										required
 										onChange={(e) => {
 											serverTouched.current = true;
-											setValues({ ...values, serverId: e.target.value });
+											setValues((prev) => ({
+												...prev,
+												serverId: e.target.value,
+											}));
 										}}
 									>
-										<option value="">Choose server</option>
+										<option value="">
+											{hosts.isLoading && !hosts.data
+												? 'Loading servers…'
+												: 'Choose server'}
+										</option>
 										{hosts.data?.servers.map(({ server }) => (
 											<option key={server.id} value={server.id}>
 												{server.name}
@@ -591,10 +807,7 @@ export function CreateHostedWebsite() {
 									</SearchableSelect>
 								</Field>
 								{hosts.error && <p role="alert">{hosts.error.message}</p>}
-								<p className="text-sm">
-									Runtime: WordPress with Apache. Static sites and generic PHP
-									hosting are not available yet.
-								</p>
+								<p className="text-sm">Runtime: WordPress with Apache.</p>
 							</>
 						)}
 						{stage === 2 && (
@@ -665,9 +878,10 @@ export function CreateHostedWebsite() {
 								<Field label="Site language">
 									<SearchableSelect
 										value={values.language}
-										onChange={(e) =>
-											setValues({ ...values, language: e.target.value })
-										}
+										onChange={(e) => {
+											const nextLang = e.target.value;
+											setValues((prev) => ({ ...prev, language: nextLang }));
+										}}
 									>
 										{[
 											['en_US', 'English'],

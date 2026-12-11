@@ -12,8 +12,15 @@ const mocks = vi.hoisted(() => ({
 	navigate: vi.fn(),
 	site: {} as Record<string, unknown>,
 	servers: [] as Array<{
-		server: { id: string; name: string; hostname: string; isLocal?: boolean };
+		server: {
+			id: string;
+			name: string;
+			hostname: string;
+			isLocal?: boolean;
+			transportMode?: string;
+		};
 	}>,
+	getInfrastructureImpl: null as null | (() => Promise<{ data: unknown; error: null }>),
 }));
 vi.mock('@/lib/websites.functions', () => ({
 	getWebsite: async () => ({ data: mocks.site, error: null }),
@@ -22,7 +29,19 @@ vi.mock('@/lib/websites.functions', () => ({
 	addWebsite: mocks.addWebsite,
 }));
 vi.mock('@/lib/infrastructure.functions', () => ({
-	getInfrastructure: async () => ({ data: { servers: mocks.servers }, error: null }),
+	getInfrastructure: async () =>
+		mocks.getInfrastructureImpl
+			? mocks.getInfrastructureImpl()
+			: { data: { servers: mocks.servers }, error: null },
+}));
+vi.mock('@/lib/github.functions', () => ({
+	getGithub: async () => ({
+		data: { configured: false, installations: [] },
+		error: null,
+	}),
+	getGithubRepositories: async () => ({ data: [], error: null }),
+	createGithubApp: vi.fn(),
+	installGithubApp: vi.fn(),
 }));
 vi.mock('./docker-management', () => ({ OperationPanel: () => <p>Persisted operations</p> }));
 vi.mock('./docker-logs', () => ({ DockerLogs: () => <p>Live logs</p> }));
@@ -94,6 +113,7 @@ beforeEach(() => {
 	mocks.addWebsite.mockResolvedValue({ data: { id: 'new-site-id' }, error: null });
 	mocks.navigate.mockReset();
 	mocks.servers = [];
+	mocks.getInfrastructureImpl = null;
 	mocks.site = {
 		id: 'site',
 		name: 'My website',
@@ -191,6 +211,27 @@ describe('CreateHostedWebsite defaults', () => {
 				{ server: { id: 'local-2', name: 'Local agent', hostname: 'syscraft.internal' } },
 			]),
 		).toBe('local-2');
+
+		expect(
+			selectDefaultServerId([
+				{
+					server: {
+						id: 'remote-1',
+						name: 'Edge EU',
+						hostname: 'eu.example.com',
+						transportMode: 'outbound',
+					},
+				},
+				{
+					server: {
+						id: 'static-1',
+						name: 'Primary Panel Host',
+						hostname: 'panel.example.com',
+						transportMode: 'static',
+					},
+				},
+			]),
+		).toBe('static-1');
 
 		expect(
 			selectDefaultServerId([
@@ -301,7 +342,9 @@ describe('CreateHostedWebsite defaults', () => {
 		const titleInput = screen.getByLabelText('Site title') as HTMLInputElement;
 		expect(nameInput.value).toMatch(/^wordpress-[a-z0-9]{5}$/);
 		expect(titleInput.value).toMatch(/^WordPress [A-Z0-9]{5}$/);
-		await waitFor(() => expect(screen.getByText('Local host')).toBeTruthy());
+		await waitFor(() =>
+			expect(screen.getByRole('combobox').textContent).toContain('Local host'),
+		);
 
 		// Step 2 -> Step 3
 		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -345,5 +388,93 @@ describe('CreateHostedWebsite defaults', () => {
 			adminEmail: 'owner@example.com',
 			adminPassword: regeneratedPassword,
 		});
+	});
+
+	it('renders an icon card grid instead of a dropdown and routes selected options', async () => {
+		render(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite />
+			</RuntimeProvider>,
+		);
+
+		const group = screen.getByRole('radiogroup', { name: 'Website type' });
+		expect(group).toBeTruthy();
+		expect(screen.queryByRole('combobox', { name: 'Website type' })).toBeNull();
+
+		const wpRadio = screen.getByRole('radio', { name: /WordPress/i });
+		const ghStaticRadio = screen.getByRole('radio', { name: /GitHub · Static build/i });
+		const ghComposeRadio = screen.getByRole('radio', { name: /GitHub · Docker Compose/i });
+		const gitRepoRadio = screen.getByRole('radio', { name: /Git Repository/i });
+
+		expect(wpRadio.getAttribute('aria-checked')).toBe('true');
+		expect(ghStaticRadio.getAttribute('aria-checked')).toBe('false');
+		expect(ghComposeRadio.getAttribute('aria-checked')).toBe('false');
+		expect(gitRepoRadio.getAttribute('aria-checked')).toBe('false');
+
+		// Selecting Git Repository and clicking Continue navigates to /deployments.
+		fireEvent.click(gitRepoRadio);
+		expect(gitRepoRadio.getAttribute('aria-checked')).toBe('true');
+		expect(wpRadio.getAttribute('aria-checked')).toBe('false');
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(mocks.navigate).toHaveBeenCalledWith({ to: '/deployments' });
+
+		// Selecting GitHub · Static build and clicking Continue opens the GitHub deployment view.
+		fireEvent.click(ghStaticRadio);
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(
+			await screen.findByRole('heading', { name: 'Deploy static site from GitHub' }),
+		).toBeTruthy();
+	});
+
+	it('auto-selects local server even when servers finish loading after editing fields', async () => {
+		let resolveHosts!: (value: { data: unknown; error: null }) => void;
+		mocks.getInfrastructureImpl = () =>
+			new Promise((resolve) => {
+				resolveHosts = resolve;
+			});
+
+		render(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite />
+			</RuntimeProvider>,
+		);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
+		fireEvent.change(nameInput, { target: { value: 'custom-site' } });
+
+		resolveHosts({
+			data: {
+				servers: [
+					{
+						server: {
+							id: 'remote-eu',
+							name: 'Remote EU',
+							hostname: 'eu.example.com',
+							isLocal: false,
+							transportMode: 'outbound',
+						},
+					},
+					{
+						server: {
+							id: 'local-panel',
+							name: 'Panel Host',
+							hostname: 'panel.example.com',
+							isLocal: true,
+							transportMode: 'static',
+						},
+					},
+				],
+			},
+			error: null,
+		});
+
+		await waitFor(() =>
+			expect(screen.getByRole('combobox').textContent).toContain('Panel Host'),
+		);
 	});
 });
