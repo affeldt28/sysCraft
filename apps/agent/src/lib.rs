@@ -12,6 +12,7 @@ pub mod operations;
 
 pub mod mutations;
 
+pub mod files;
 pub mod git_deploy;
 pub mod github;
 pub mod hosting;

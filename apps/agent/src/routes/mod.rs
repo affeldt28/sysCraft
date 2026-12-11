@@ -86,6 +86,10 @@ pub fn router_with_store_and_monitor(
         .route("/api/v1/security/{id}", get(security_managed))
         .route("/api/v1/proxy/{id}", get(proxy))
         .route("/api/v1/websites/{id}", get(website))
+        .route(
+            "/api/v1/websites/{id}/files",
+            get(website_files_read).post(website_files_mutate),
+        )
         .route("/api/v1/websites", get(websites))
         .route("/api/v1/docker/operations", axum::routing::post(submit))
         .route("/api/v1/system/info", get(info))
@@ -527,4 +531,54 @@ async fn agent_updates(
 ) -> Result<Json<Vec<crate::updater::AgentUpdateRecord>>, ApiError> {
     let journal = state.operations.journal.lock().await;
     Ok(Json(journal.agent_updates.clone()))
+}
+
+async fn website_files_read(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let op = query.get("op").map(String::as_str).unwrap_or("list");
+    let path = query.get("path").map(String::as_str).unwrap_or("");
+    let root = crate::files::resolve_website_storage_root(&state.operations, &id).await?;
+    match op {
+        "list" | "stat" => {
+            let listed = crate::files::list_dir(&root, &id, path)?;
+            Ok(Json(
+                serde_json::to_value(listed).map_err(|_| ApiError::Internal)?,
+            ))
+        }
+        "read" | "download" => {
+            let content = crate::files::read_file_content(&root, &id, path, op == "download")?;
+            Ok(Json(
+                serde_json::to_value(content).map_err(|_| ApiError::Internal)?,
+            ))
+        }
+        _ => Err(ApiError::Validation),
+    }
+}
+
+async fn website_files_mutate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Json<crate::files::FileEntry>, ApiError> {
+    if body.len() > 2 * 1024 * 1024 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-syscraft-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-syscraft-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    let req: crate::files::FileMutationRequest =
+        serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
+    let root = crate::files::resolve_website_storage_root(&state.operations, &id).await?;
+    let entry = crate::files::apply_mutation(&root, &req)?;
+    Ok(Json(entry))
 }

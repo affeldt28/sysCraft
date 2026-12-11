@@ -195,3 +195,192 @@ async fn rotation_accepts_only_current_and_unexpired_previous_transport_credenti
         }
     }
 }
+
+#[tokio::test]
+async fn website_file_management_enforces_auth_isolation_and_path_safety() {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    use std::collections::BTreeMap;
+
+    let token = "a".repeat(64);
+    let identity = "files-test-agent".to_string();
+    let store = syscraft_agent::operations::Store::new(token.clone(), identity.clone());
+    let site_a = uuid::Uuid::new_v4().to_string();
+    let site_b = uuid::Uuid::new_v4().to_string();
+
+    let tmp_root =
+        std::env::temp_dir().join(format!("syscraft-api-files-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(tmp_root.join(&site_a)).unwrap();
+    std::fs::create_dir_all(tmp_root.join(&site_b)).unwrap();
+    std::fs::write(tmp_root.join(&site_b).join("b-secret.txt"), "site-b-only").unwrap();
+
+    // Seed site_a only into the agent journal (leave site_b unowned/absent or separate)
+    {
+        let mut j = store.journal.lock().await;
+        j.websites.insert(
+            site_a.clone(),
+            syscraft_agent::hosting::WebsiteRecord {
+                restore_pending: false,
+                recovery_backend: None,
+                deployment: None,
+                managed_database: None,
+                server_id: uuid::Uuid::new_v4().to_string(),
+                hostnames: vec!["site-a.example.test".into()],
+                tls_hosts: std::collections::BTreeSet::new(),
+                redirects: BTreeMap::new(),
+                redirect_destinations: BTreeMap::new(),
+                primary_https: false,
+                route_protection: None,
+                backend_target: None,
+                runtime: syscraft_agent::hosting::Runtime {
+                    r#type: "wordpress".into(),
+                    version_policy: "stable".into(),
+                    php: syscraft_agent::hosting::Php {
+                        version: "8.4".into(),
+                        memory_mib: 128,
+                        upload_mib: 64,
+                        execution_seconds: 60,
+                        opcache: true,
+                    },
+                    cpu_cores: 1.0,
+                    memory_mib: 512,
+                    restart_policy: "unless-stopped".into(),
+                    github: None,
+                    git: None,
+                },
+                steps: Vec::new(),
+                desired: "running".into(),
+                wordpress: None,
+                deleted: false,
+                retained_data: false,
+                retained_database: false,
+            },
+        );
+    }
+
+    unsafe {
+        std::env::set_var("SYSCRAFT_WEBSITE_FILES_ROOT", &tmp_root);
+    }
+    let app = syscraft_agent::routes::router_with_store(token.clone(), identity.clone(), store);
+
+    // 1. Unauthenticated request rejected
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/websites/{site_a}/files"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. Cross-website / unknown site rejected
+    let cross_site = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/websites/{site_b}/files?op=read&path=b-secret.txt"
+                ))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::NOT_FOUND);
+
+    // 3. Path traversal rejected
+    let traversal = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/websites/{site_a}/files?op=read&path=../{site_b}/b-secret.txt"
+                ))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(traversal.status(), StatusCode::BAD_REQUEST);
+
+    // 4. Mutation without capability signature rejected
+    let unsigned_body = serde_json::to_vec(&json!({
+        "action": "write_text",
+        "path": "hello.txt",
+        "content": "world"
+    }))
+    .unwrap();
+    let unsigned = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/websites/{site_a}/files"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(unsigned_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), StatusCode::FORBIDDEN);
+
+    // 5. Capability-signed write & authenticated read round-trip succeeds
+    let expires = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 30)
+        .to_string();
+    let mut mac = Hmac::<Sha256>::new_from_slice(token.as_bytes()).unwrap();
+    mac.update(format!("{expires}\n{identity}\n").as_bytes());
+    mac.update(&unsigned_body);
+    let sig: String = mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let write_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/websites/{site_a}/files"))
+                .header("authorization", format!("Bearer {token}"))
+                .header("x-syscraft-expires", &expires)
+                .header("x-syscraft-capability", &sig)
+                .body(Body::from(unsigned_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(write_res.status(), StatusCode::OK);
+
+    let read_res = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/websites/{site_a}/files?op=read&path=hello.txt"
+                ))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read_res.status(), StatusCode::OK);
+    let body_bytes = read_res.into_body().collect().await.unwrap().to_bytes();
+    let parsed: Value = serde_json::from_slice(&body_bytes).unwrap();
+    assert_eq!(parsed["content"], "world");
+
+    unsafe {
+        std::env::remove_var("SYSCRAFT_WEBSITE_FILES_ROOT");
+    }
+    let _ = std::fs::remove_dir_all(tmp_root);
+}
