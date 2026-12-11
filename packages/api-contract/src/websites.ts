@@ -41,7 +41,14 @@ export const githubDeploymentSchema = z
 	.strict();
 export const websiteRuntimeSchema = z
 	.object({
-		type: z.enum(['wordpress', 'github-static', 'github-compose', 'git-static', 'git-docker']),
+		type: z.enum([
+			'default-nginx',
+			'wordpress',
+			'github-static',
+			'github-compose',
+			'git-static',
+			'git-docker',
+		]),
 		github: githubDeploymentSchema.optional(),
 		git: gitRuntimeConfigSchema.optional(),
 		version_policy: z.literal('stable'),
@@ -62,7 +69,9 @@ export const websiteRuntimeSchema = z
 	)
 	.refine(
 		(value) => {
-			if (value.type === 'wordpress') return !value.github && !value.git;
+			if (value.type === 'wordpress' || value.type === 'default-nginx') {
+				return !value.github && !value.git;
+			}
 			if (value.type === 'github-static' || value.type === 'github-compose') {
 				return Boolean(value.github) && !value.git;
 			}
@@ -79,6 +88,8 @@ export const websiteCreateSchema = z
 		title: z.string().trim().min(1).max(160),
 		description: z.string().max(500).default(''),
 		serverId: z.uuid(),
+		projectId: z.uuid().optional(),
+		databaseInstanceId: z.uuid().optional(),
 		hostname: websiteHostnameSchema,
 		developmentHostname: websiteHostnameSchema.optional(),
 		runtime: websiteRuntimeSchema,

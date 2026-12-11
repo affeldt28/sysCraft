@@ -113,6 +113,7 @@ describe('staging and cloning contracts', () => {
 			description: '',
 			primaryDomain: 'stg.example.com',
 			serverId: crypto.randomUUID(),
+			projectId: null,
 			sourceWebsiteId: crypto.randomUUID(),
 			environmentKind: 'staging',
 			lastSyncedAt: new Date('2026-12-10T10:00:00.000Z'),

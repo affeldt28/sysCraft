@@ -1,5 +1,5 @@
 {
-	"id": "341dce4c-757e-4eb6-a26f-930d6e2e31d5",
+	"id": "5de2109c-4b13-4510-ac8e-7f6919091192",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -4038,6 +4038,139 @@
 			},
 			"isRLSEnabled": false
 		},
+		"public.projects": {
+			"name": "projects",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"slug": {
+					"name": "slug",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"description": {
+					"name": "description",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "''"
+				},
+				"server_id": {
+					"name": "server_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'active'"
+				},
+				"created_by": {
+					"name": "created_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"deleted_at": {
+					"name": "deleted_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"projects_server": {
+					"name": "projects_server",
+					"columns": [
+						{
+							"expression": "server_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"projects_server_id_servers_id_fk": {
+					"name": "projects_server_id_servers_id_fk",
+					"tableFrom": "projects",
+					"tableTo": "servers",
+					"columnsFrom": [
+						"server_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"projects_created_by_user_id_fk": {
+					"name": "projects_created_by_user_id_fk",
+					"tableFrom": "projects",
+					"tableTo": "user",
+					"columnsFrom": [
+						"created_by"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"projects_slug_unique": {
+					"name": "projects_slug_unique",
+					"nullsNotDistinct": false,
+					"columns": [
+						"slug"
+					]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"projects_status": {
+					"name": "projects_status",
+					"value": "\"projects\".\"status\" IN ('active','suspended')"
+				}
+			},
+			"isRLSEnabled": false
+		},
 		"public.rate_limit": {
 			"name": "rate_limit",
 			"schema": "",
@@ -5956,6 +6089,12 @@
 					"primaryKey": false,
 					"notNull": true
 				},
+				"project_id": {
+					"name": "project_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"source_website_id": {
 					"name": "source_website_id",
 					"type": "text",
@@ -6088,6 +6227,21 @@
 					"method": "btree",
 					"with": {}
 				},
+				"websites_project": {
+					"name": "websites_project",
+					"columns": [
+						{
+							"expression": "project_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
 				"websites_source_website": {
 					"name": "websites_source_website",
 					"columns": [
@@ -6129,6 +6283,19 @@
 						"id"
 					],
 					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"websites_project_id_projects_id_fk": {
+					"name": "websites_project_id_projects_id_fk",
+					"tableFrom": "websites",
+					"tableTo": "projects",
+					"columnsFrom": [
+						"project_id"
+					],
+					"columnsTo": [
+						"id"
+					],
+					"onDelete": "set null",
 					"onUpdate": "no action"
 				},
 				"websites_source_website_id_websites_id_fk": {

@@ -445,6 +445,21 @@ CREATE TABLE "placement_reservations" (
 	CONSTRAINT "placement_reservation_status" CHECK ("placement_reservations"."status" IN ('reserved','committed','released','expired'))
 );
 --> statement-breakpoint
+CREATE TABLE "projects" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"slug" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"server_id" text NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"created_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"deleted_at" timestamp with time zone,
+	CONSTRAINT "projects_slug_unique" UNIQUE("slug"),
+	CONSTRAINT "projects_status" CHECK ("projects"."status" IN ('active','suspended'))
+);
+--> statement-breakpoint
 CREATE TABLE "rate_limit" (
 	"id" text PRIMARY KEY NOT NULL,
 	"key" text NOT NULL,
@@ -699,6 +714,7 @@ CREATE TABLE "websites" (
 	"description" text DEFAULT '' NOT NULL,
 	"primary_domain" text NOT NULL,
 	"server_id" text NOT NULL,
+	"project_id" text,
 	"source_website_id" text,
 	"environment_kind" text DEFAULT 'production' NOT NULL,
 	"last_synced_at" timestamp with time zone,
@@ -763,6 +779,8 @@ CREATE INDEX "operations_resource" ON "infrastructure_operations" USING btree ("
 --> statement-breakpoint
 CREATE INDEX "placement_reservations_server_active" ON "placement_reservations" USING btree ("server_id","status","expires_at");
 --> statement-breakpoint
+CREATE INDEX "projects_server" ON "projects" USING btree ("server_id");
+--> statement-breakpoint
 CREATE INDEX "security_events_server_time" ON "security_events" USING btree ("server_id","occurred_at");
 --> statement-breakpoint
 CREATE INDEX "server_labels_key_value" ON "server_labels" USING btree ("key","value");
@@ -780,6 +798,8 @@ CREATE INDEX "website_deployments_website_created" ON "website_deployments" USIN
 CREATE INDEX "website_deployments_active" ON "website_deployments" USING btree ("website_id","is_active");
 --> statement-breakpoint
 CREATE UNIQUE INDEX "websites_id_server_unique" ON "websites" USING btree ("id","server_id");
+--> statement-breakpoint
+CREATE INDEX "websites_project" ON "websites" USING btree ("project_id");
 --> statement-breakpoint
 CREATE INDEX "websites_source_website" ON "websites" USING btree ("source_website_id");
 --> statement-breakpoint
@@ -917,6 +937,10 @@ ALTER TABLE "placement_reservations" ADD CONSTRAINT "placement_reservations_oper
 --> statement-breakpoint
 ALTER TABLE "placement_reservations" ADD CONSTRAINT "placement_reservations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
+ALTER TABLE "projects" ADD CONSTRAINT "projects_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "projects" ADD CONSTRAINT "projects_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
 ALTER TABLE "security_credentials" ADD CONSTRAINT "security_credentials_installation_id_security_installations_id_fk" FOREIGN KEY ("installation_id") REFERENCES "public"."security_installations"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "security_events" ADD CONSTRAINT "security_events_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
@@ -960,6 +984,8 @@ ALTER TABLE "website_environments" ADD CONSTRAINT "website_environments_updated_
 ALTER TABLE "websites" ADD CONSTRAINT "websites_id_docker_resources_id_fk" FOREIGN KEY ("id") REFERENCES "public"."docker_resources"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "websites" ADD CONSTRAINT "websites_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "websites" ADD CONSTRAINT "websites_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "websites" ADD CONSTRAINT "websites_source_website_id_websites_id_fk" FOREIGN KEY ("source_website_id") REFERENCES "public"."websites"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint

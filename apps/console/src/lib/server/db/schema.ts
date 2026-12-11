@@ -211,6 +211,30 @@ export const operations = pgTable(
 	],
 );
 
+export const projects = pgTable(
+	'projects',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		slug: text('slug').notNull().unique(),
+		description: text('description').notNull().default(''),
+		serverId: text('server_id')
+			.notNull()
+			.references(() => servers.id),
+		status: text('status').notNull().default('active'),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+		deletedAt: time('deleted_at'),
+	},
+	(table) => [
+		index('projects_server').on(table.serverId),
+		check('projects_status', sql`${table.status} IN ('active','suspended')`),
+	],
+);
+
 export const websites = pgTable(
 	'websites',
 	{
@@ -225,6 +249,7 @@ export const websites = pgTable(
 		serverId: text('server_id')
 			.notNull()
 			.references(() => servers.id),
+		projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
 		sourceWebsiteId: text('source_website_id').references((): AnyPgColumn => websites.id, {
 			onDelete: 'set null',
 		}),
@@ -251,6 +276,7 @@ export const websites = pgTable(
 	},
 	(table) => [
 		uniqueIndex('websites_id_server_unique').on(table.id, table.serverId),
+		index('websites_project').on(table.projectId),
 		index('websites_source_website').on(table.sourceWebsiteId),
 	],
 );

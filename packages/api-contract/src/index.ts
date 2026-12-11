@@ -142,6 +142,7 @@ export * from './fleet';
 export * from './git-deployments';
 export * from './maintenance';
 export * from './operations';
+export * from './projects';
 export * from './proxy';
 export * from './security';
 export * from './version';

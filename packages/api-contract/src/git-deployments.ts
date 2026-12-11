@@ -255,6 +255,7 @@ export const gitWebsiteCreateSchema = z
 		title: z.string().trim().min(1).max(160).optional(),
 		description: z.string().max(500).default(''),
 		serverId: z.uuid(),
+		projectId: z.uuid().optional(),
 		hostname: websiteHostnameSchema,
 		cpuCores: z.number().min(0.1).max(16).default(1),
 		memoryMib: z.number().int().min(256).max(16384).default(512),
