@@ -10,10 +10,12 @@ import {
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { resolveAgentIdentity } from './agent-credentials';
 import { nextBackupRun, parseBackupCron } from './backup-schedule';
+import { managedWebsiteDatabase } from './database-websites';
 import { database } from './db';
 import {
 	auditEvents,
 	backupRuns,
+	backupSnapshots,
 	hostingInfrastructure,
 	maintenancePolicies,
 	maintenanceRuns,
@@ -39,6 +41,7 @@ function publicPolicy(row: typeof maintenancePolicies.$inferSelect): PublicMaint
 		scheduleCron: row.scheduleCron,
 		timezone: row.timezone,
 		coreMode: row.coreMode as PublicMaintenancePolicy['coreMode'],
+		containerAutoUpdate: row.containerAutoUpdate,
 		pluginMode: row.pluginMode as PublicMaintenancePolicy['pluginMode'],
 		themeMode: row.themeMode as PublicMaintenancePolicy['themeMode'],
 		requireBackup: row.requireBackup,
@@ -111,14 +114,27 @@ async function hasRecentBackup(
 	serverId: string,
 	maxAgeHours: number,
 	now: Date,
+	websiteOnly = false,
 ): Promise<boolean> {
 	const cutoff = new Date(now.getTime() - maxAgeHours * 60 * 60 * 1000);
 	const [recent] = await tx
 		.select({ id: backupRuns.id })
 		.from(backupRuns)
+		.leftJoin(backupSnapshots, eq(backupSnapshots.runId, backupRuns.id))
 		.where(
 			and(
-				or(eq(backupRuns.resourceId, websiteId), eq(backupRuns.resourceId, serverId)),
+				websiteOnly
+					? and(
+							eq(backupRuns.resourceId, websiteId),
+							eq(backupSnapshots.resourceType, 'website'),
+							isNull(backupSnapshots.forgottenAt),
+							inArray(backupSnapshots.verification, [
+								'metadata_verified',
+								'repository_checked',
+								'restore_tested',
+							]),
+						)
+					: or(eq(backupRuns.resourceId, websiteId), eq(backupRuns.resourceId, serverId)),
 				eq(backupRuns.status, 'Succeeded'),
 				gte(backupRuns.completedAt, cutoff),
 			),
@@ -167,6 +183,7 @@ export async function upsertMaintenancePolicy(
 				scheduleCron: input.scheduleCron,
 				timezone: input.timezone,
 				coreMode: input.coreMode,
+				containerAutoUpdate: input.containerAutoUpdate ?? false,
 				pluginMode: input.pluginMode,
 				themeMode: input.themeMode,
 				requireBackup: input.requireBackup,
@@ -182,6 +199,9 @@ export async function upsertMaintenancePolicy(
 					scheduleCron: input.scheduleCron,
 					timezone: input.timezone,
 					coreMode: input.coreMode,
+					...(input.containerAutoUpdate !== undefined
+						? { containerAutoUpdate: input.containerAutoUpdate }
+						: {}),
 					pluginMode: input.pluginMode,
 					themeMode: input.themeMode,
 					requireBackup: input.requireBackup,
@@ -336,7 +356,10 @@ export async function runWebsiteMaintenance(raw: MaintenanceRunTrigger, actor: s
 			.where(
 				and(
 					eq(operations.resourceId, site.id),
-					inArray(operations.status, ['Pending', 'Running', 'Waiting']),
+					or(
+						inArray(operations.status, ['Pending', 'Running', 'Waiting']),
+						eq(operations.manualIntervention, true),
+					),
 				),
 			);
 		if (busy) throw new ControlError('conflict');
@@ -501,7 +524,10 @@ export async function scheduleMaintenance(now = new Date()): Promise<number> {
 				.where(
 					and(
 						eq(operations.resourceId, site.id),
-						inArray(operations.status, ['Pending', 'Running', 'Waiting']),
+						or(
+							inArray(operations.status, ['Pending', 'Running', 'Waiting']),
+							eq(operations.manualIntervention, true),
+						),
 					),
 				);
 			if (busy) {
@@ -522,13 +548,21 @@ export async function scheduleMaintenance(now = new Date()): Promise<number> {
 			}
 
 			const wantsAutoUpdate =
+				policy.containerAutoUpdate ||
 				policy.coreMode === 'auto' ||
 				policy.pluginMode === 'auto' ||
 				policy.themeMode === 'auto';
 			if (
 				wantsAutoUpdate &&
 				policy.requireBackup &&
-				!(await hasRecentBackup(tx, site.id, site.serverId, policy.backupMaxAgeHours, now))
+				!(await hasRecentBackup(
+					tx,
+					site.id,
+					site.serverId,
+					policy.backupMaxAgeHours,
+					now,
+					policy.containerAutoUpdate,
+				))
 			) {
 				await tx.insert(maintenanceRuns).values({
 					id: crypto.randomUUID(),
@@ -582,20 +616,77 @@ export async function scheduleMaintenance(now = new Date()): Promise<number> {
 			const hostnames =
 				domains.length > 0 ? domains.map((d) => d.hostname) : [site.primaryDomain];
 			const command = policy.coreMode === 'auto' ? 'core_update' : 'core_check';
+			const refreshContainer = policy.containerAutoUpdate;
+			const managed = await managedWebsiteDatabase(tx, site).catch((error: unknown) => {
+				if (error instanceof ControlError) return undefined;
+				throw error;
+			});
+			const [databaseBusy] = managed
+				? await tx
+						.select({ id: operations.id })
+						.from(operations)
+						.where(
+							and(
+								eq(operations.resourceId, managed.instance_id),
+								or(
+									inArray(operations.status, ['Pending', 'Running', 'Waiting']),
+									eq(operations.manualIntervention, true),
+								),
+							),
+						)
+						.limit(1)
+				: [];
+			if (managed === undefined || databaseBusy) {
+				await tx.insert(maintenanceRuns).values({
+					id: crypto.randomUUID(),
+					websiteId: site.id,
+					policyId: policy.id,
+					trigger: 'scheduled',
+					status: 'Skipped',
+					scopes: refreshContainer ? ['container'] : ['core', 'plugins', 'themes'],
+					operationIds: [],
+					summary: 'The website database is busy or unavailable.',
+					startedAt: now,
+					completedAt: now,
+				});
+				continue;
+			}
 			const opId = crypto.randomUUID();
-			const body = websiteBody(site, identity, hostnames, infra, opId, 'wordpress', {
-				id: site.id,
-				idempotencyKey: `maint-${policy.id}-${now.getTime()}-${opId.slice(0, 8)}`,
-				command: 'wordpress',
-				wordpressCommand: command,
-				purgeData: false,
-				purgeDatabase: false,
-				acknowledgeNoBackup: !policy.requireBackup,
+			const body = websiteBody(
+				site,
+				identity,
+				hostnames,
+				infra,
+				opId,
+				refreshContainer ? 'configure' : 'wordpress',
+				{
+					id: site.id,
+					idempotencyKey: `maint-${policy.id}-${now.getTime()}-${opId.slice(0, 8)}`,
+					command: 'wordpress',
+					wordpressCommand: command,
+					purgeData: false,
+					purgeDatabase: false,
+					acknowledgeNoBackup: true,
+				},
+			);
+			Object.assign(body.request.spec, {
+				managed_database: managed,
+				...(refreshContainer
+					? {
+							refresh_image: true,
+							wordpress_command:
+								policy.coreMode === 'manual' &&
+								policy.pluginMode === 'manual' &&
+								policy.themeMode === 'manual'
+									? null
+									: command,
+						}
+					: {}),
 			});
 
 			await tx.insert(operations).values({
 				id: opId,
-				type: 'website_wordpress',
+				type: refreshContainer ? 'website_container_maintenance' : 'website_wordpress',
 				resourceType: 'website',
 				resourceId: site.id,
 				serverId: site.serverId,
@@ -611,13 +702,15 @@ export async function scheduleMaintenance(now = new Date()): Promise<number> {
 				trigger: 'scheduled',
 				status: 'Running',
 				scopes: [
+					...(refreshContainer ? ['container'] : []),
 					...(policy.coreMode !== 'manual' ? ['core'] : []),
 					...(policy.pluginMode !== 'manual' ? ['plugins'] : []),
 					...(policy.themeMode !== 'manual' ? ['themes'] : []),
 				],
 				operationIds: [opId],
-				summary:
-					command === 'core_update'
+				summary: refreshContainer
+					? 'Scheduled WordPress container refresh started'
+					: command === 'core_update'
 						? 'Scheduled WordPress update started'
 						: 'Scheduled WordPress update check started',
 				startedAt: now,
@@ -687,8 +780,9 @@ export async function finishMaintenanceOperation(
 		.update(maintenanceRuns)
 		.set({
 			status: 'Succeeded',
-			summary:
-				pendingCount > 0
+			summary: matchingRun.scopes.includes('container')
+				? 'WordPress container image verified and refreshed if needed.'
+				: pendingCount > 0
 					? `Check completed; ${pendingCount} available update(s) detected.`
 					: 'Maintenance completed cleanly; no pending updates reported.',
 			completedAt,

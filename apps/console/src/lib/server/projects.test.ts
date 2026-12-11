@@ -87,11 +87,21 @@ it('manages domainless project subscriptions, default-nginx attachment, and safe
 		expect(listed.find((entry) => entry.id === first.id)?.domainCount).toBe(1);
 
 		const updated = await updateProject(
-			{ id: first.id, status: 'suspended', description: 'Updated notes' },
+			{
+				id: first.id,
+				status: 'suspended',
+				description: 'Updated notes',
+				defaultPhpVersion: '8.3',
+			},
 			'proj-admin',
 		);
 		expect(updated.status).toBe('suspended');
 		expect(updated.description).toBe('Updated notes');
+		expect(updated.defaultPhpVersion).toBe('8.3');
+		expect(
+			(await updateProject({ id: first.id, defaultPhpVersion: null }, 'proj-admin'))
+				.defaultPhpVersion,
+		).toBeNull();
 
 		await expect(deleteProject(first.id, 'proj-admin')).rejects.toMatchObject({
 			code: 'conflict',

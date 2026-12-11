@@ -1,5 +1,5 @@
 {
-	"id": "5de2109c-4b13-4510-ac8e-7f6919091192",
+	"id": "e8a211e7-1ac4-454d-b987-ed2db6c74cef",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -3080,6 +3080,13 @@
 					"notNull": true,
 					"default": "'notify'"
 				},
+				"container_auto_update": {
+					"name": "container_auto_update",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
 				"plugin_mode": {
 					"name": "plugin_mode",
 					"type": "text",
@@ -4080,6 +4087,12 @@
 					"notNull": true,
 					"default": "'active'"
 				},
+				"default_php_version": {
+					"name": "default_php_version",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"created_by": {
 					"name": "created_by",
 					"type": "text",
@@ -4167,6 +4180,10 @@
 				"projects_status": {
 					"name": "projects_status",
 					"value": "\"projects\".\"status\" IN ('active','suspended')"
+				},
+				"projects_default_php_version": {
+					"name": "projects_default_php_version",
+					"value": "\"projects\".\"default_php_version\" IN ('8.3','8.4')"
 				}
 			},
 			"isRLSEnabled": false

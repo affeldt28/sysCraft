@@ -5,13 +5,16 @@ import {
 	containerLogsSchema,
 	containerStatsSchema,
 	containersSchema,
+	defaultPhpVersion,
 	diskSchema,
+	type PhpVersion,
+	phpVersionSchema,
 	servicesSchema,
 	systemInfoSchema,
 	systemMetricsSchema,
 	websiteHostnameSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
 import { database } from './db';
@@ -306,7 +309,7 @@ export async function containerLogs(
 	return logs;
 }
 export async function saveSettings(
-	value: { appName: string; defaultDomain?: string },
+	value: { appName?: string; defaultDomain?: string; defaultPhpVersion?: PhpVersion },
 	actor: string,
 ) {
 	const rawDomain = value.defaultDomain;
@@ -316,21 +319,28 @@ export async function saveSettings(
 			: rawDomain.trim() === ''
 				? ''
 				: websiteHostnameSchema.parse(rawDomain);
-	let savedValue = { appName: value.appName, defaultDomain: normalizedDomain ?? '' };
+	let savedValue = { appName: 'SysCraft', defaultDomain: '', defaultPhpVersion };
 	await database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711824)`);
 		const [existing] = await tx.select().from(settings).where(eq(settings.key, 'general'));
 		const existingDomain =
 			typeof existing?.value.defaultDomain === 'string' ? existing.value.defaultDomain : '';
 		savedValue = {
-			appName: value.appName,
+			appName:
+				value.appName ??
+				(typeof existing?.value.appName === 'string' ? existing.value.appName : 'SysCraft'),
+			defaultPhpVersion:
+				value.defaultPhpVersion ??
+				phpVersionSchema.safeParse(existing?.value.defaultPhpVersion).data ??
+				defaultPhpVersion,
 			defaultDomain: normalizedDomain ?? existingDomain,
 		};
 		await tx
 			.insert(settings)
-			.values({ key: 'general', value: savedValue })
+			.values({ key: 'general', value: { ...existing?.value, ...savedValue } })
 			.onConflictDoUpdate({
 				target: settings.key,
-				set: { value: savedValue, updatedAt: new Date() },
+				set: { value: { ...existing?.value, ...savedValue }, updatedAt: new Date() },
 			});
 		await tx.insert(auditEvents).values({
 			id: crypto.randomUUID(),
@@ -347,6 +357,8 @@ export async function preferences() {
 	const [row] = await database().db.select().from(settings).where(eq(settings.key, 'general'));
 	return {
 		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'SysCraft',
+		defaultPhpVersion:
+			phpVersionSchema.safeParse(row?.value.defaultPhpVersion).data ?? defaultPhpVersion,
 		defaultDomain: typeof row?.value.defaultDomain === 'string' ? row.value.defaultDomain : '',
 		endpoints: Object.keys(enrollments(process.env)),
 	};

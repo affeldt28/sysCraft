@@ -337,6 +337,7 @@ CREATE TABLE "maintenance_policies" (
 	"schedule_cron" text NOT NULL,
 	"timezone" text DEFAULT 'UTC' NOT NULL,
 	"core_mode" text DEFAULT 'notify' NOT NULL,
+	"container_auto_update" boolean DEFAULT false NOT NULL,
 	"plugin_mode" text DEFAULT 'notify' NOT NULL,
 	"theme_mode" text DEFAULT 'notify' NOT NULL,
 	"require_backup" boolean DEFAULT true NOT NULL,
@@ -452,12 +453,14 @@ CREATE TABLE "projects" (
 	"description" text DEFAULT '' NOT NULL,
 	"server_id" text NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
+	"default_php_version" text,
 	"created_by" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"deleted_at" timestamp with time zone,
 	CONSTRAINT "projects_slug_unique" UNIQUE("slug"),
-	CONSTRAINT "projects_status" CHECK ("projects"."status" IN ('active','suspended'))
+	CONSTRAINT "projects_status" CHECK ("projects"."status" IN ('active','suspended')),
+	CONSTRAINT "projects_default_php_version" CHECK ("projects"."default_php_version" IN ('8.3','8.4'))
 );
 --> statement-breakpoint
 CREATE TABLE "rate_limit" (

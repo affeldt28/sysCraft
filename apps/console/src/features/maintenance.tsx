@@ -179,7 +179,7 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 								key: 'policies',
 								label: 'Policies',
 								value: (row) =>
-									`Core: ${row.coreMode} · Plugins: ${row.pluginMode} · Themes: ${row.themeMode}`,
+									`Core: ${row.coreMode} · Plugins: ${row.pluginMode} · Themes: ${row.themeMode} · Container: ${row.containerAutoUpdate ? 'auto' : 'manual'}`,
 							},
 							{
 								key: 'nextRun',
@@ -247,6 +247,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 	const [enabled, setEnabled] = useState(false);
 	const [scheduleCron, setScheduleCron] = useState('0 3 * * 0');
 	const [timezone, setTimezone] = useState('UTC');
+	const [containerAutoUpdate, setContainerAutoUpdate] = useState(false);
 	const [coreMode, setCoreMode] = useState<MaintenanceUpdateMode>('notify');
 	const [pluginMode, setPluginMode] = useState<MaintenanceUpdateMode>('notify');
 	const [themeMode, setThemeMode] = useState<MaintenanceUpdateMode>('manual');
@@ -260,6 +261,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 		setScheduleCron(p.scheduleCron);
 		setTimezone(p.timezone);
 		setCoreMode(p.coreMode);
+		setContainerAutoUpdate(p.containerAutoUpdate);
 		setPluginMode(p.pluginMode);
 		setThemeMode(p.themeMode);
 		setRequireBackup(p.requireBackup);
@@ -276,6 +278,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 						scheduleCron: scheduleCron.trim(),
 						timezone: timezone.trim() || 'UTC',
 						coreMode,
+						containerAutoUpdate,
 						pluginMode,
 						themeMode,
 						requireBackup,
@@ -409,6 +412,20 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 								</Field>
 							))}
 						</div>
+						<label className="flex items-center gap-2 text-sm">
+							<Input
+								type="checkbox"
+								className="h-4 w-4"
+								checked={containerAutoUpdate}
+								onChange={(event) => setContainerAutoUpdate(event.target.checked)}
+							/>
+							Automatically refresh the WordPress container image
+						</label>
+						<p className="text-sm text-muted-foreground">
+							The scheduled refresh keeps this site’s PHP version and checks its
+							current image tag. Replacing a changed image may briefly interrupt
+							service.
+						</p>
 						<label className="flex items-center gap-2 text-sm">
 							<Input
 								type="checkbox"

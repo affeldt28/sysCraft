@@ -1,6 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { randomBytes } from 'node:crypto';
 import {
+	bulkPhpUpdateSchema,
 	proxyObservationSchema,
 	publicStagingConfigSchema,
 	type WebsiteCommand,
@@ -12,7 +13,7 @@ import {
 	websiteEnvironmentKindSchema,
 	websiteObservationSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentQuery } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
@@ -494,6 +495,7 @@ async function enqueueWebsite(
 	key: string,
 	actor: string,
 	options?: WebsiteCommand,
+	expectedRevision?: Date,
 ) {
 	const row = await website(id),
 		host = await server(row.serverId),
@@ -524,6 +526,21 @@ async function enqueueWebsite(
 				throw new ControlError('validation_error');
 			return duplicate;
 		}
+		if (expectedRevision) {
+			const [current] = await tx
+				.select({ updatedAt: websites.updatedAt })
+				.from(websites)
+				.where(
+					and(
+						eq(websites.id, id),
+						isNull(websites.deletedAt),
+						ne(websites.desiredState, 'deleted'),
+					),
+				);
+			if (current?.updatedAt.getTime() !== expectedRevision.getTime())
+				throw new ControlError('conflict');
+		}
+
 		const [busy] = await tx
 			.select()
 			.from(operations)
@@ -742,4 +759,74 @@ export async function refreshWebsite(id: string, requestId: string) {
 		observationError,
 		...(observationError ? { observedState: 'unavailable' } : {}),
 	};
+}
+
+export async function bulkUpdatePhpVersions(
+	value: z.infer<typeof bulkPhpUpdateSchema>,
+	actor: string,
+) {
+	const input = bulkPhpUpdateSchema.parse(value);
+	const sites = await database()
+		.db.select()
+		.from(websites)
+		.where(
+			and(
+				eq(websites.type, 'wordpress'),
+				isNull(websites.deletedAt),
+				ne(websites.desiredState, 'deleted'),
+				isNotNull(websites.lastDeploymentAt),
+				input.websiteIds ? inArray(websites.id, input.websiteIds) : undefined,
+			),
+		);
+	const results: {
+		id: string;
+		name: string;
+		status: 'queued' | 'unchanged' | 'skipped';
+		detail?: string;
+	}[] = [];
+	for (const site of sites) {
+		const observed = websiteObservationSchema.safeParse(site.observation).data;
+		if (
+			site.runtime.php.version === input.version &&
+			(!observed?.runtime || observed.runtime.php.version === input.version) &&
+			!['Failed', 'Interrupted'].includes(site.provisioningStatus)
+		) {
+			results.push({ id: site.id, name: site.name, status: 'unchanged' });
+			continue;
+		}
+		try {
+			const operation = await enqueueWebsite(
+				site.id,
+				'configure',
+				`${input.idempotencyKey}:${site.id}`,
+				actor,
+				{
+					id: site.id,
+					idempotencyKey: input.idempotencyKey,
+					command: 'configure',
+					runtime: {
+						...site.runtime,
+						php: { ...site.runtime.php, version: input.version },
+					},
+					acknowledgeNoBackup: true,
+					purgeData: false,
+					purgeDatabase: false,
+				},
+				site.updatedAt,
+			);
+			results.push({ id: site.id, name: site.name, status: 'queued', detail: operation.id });
+		} catch (error) {
+			results.push({
+				id: site.id,
+				name: site.name,
+				status: 'skipped',
+				detail: error instanceof ControlError ? error.message : 'internal error',
+			});
+		}
+	}
+	for (const id of new Set(input.websiteIds ?? [])) {
+		if (!sites.some((site) => site.id === id))
+			results.push({ id, name: id, status: 'skipped', detail: 'site unavailable' });
+	}
+	return results;
 }

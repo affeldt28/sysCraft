@@ -222,6 +222,7 @@ export const projects = pgTable(
 			.notNull()
 			.references(() => servers.id),
 		status: text('status').notNull().default('active'),
+		defaultPhpVersion: text('default_php_version').$type<'8.3' | '8.4'>(),
 		createdBy: text('created_by')
 			.notNull()
 			.references(() => user.id),
@@ -232,6 +233,7 @@ export const projects = pgTable(
 	(table) => [
 		index('projects_server').on(table.serverId),
 		check('projects_status', sql`${table.status} IN ('active','suspended')`),
+		check('projects_default_php_version', sql`${table.defaultPhpVersion} IN ('8.3','8.4')`),
 	],
 );
 
@@ -1151,6 +1153,7 @@ export const maintenancePolicies = pgTable(
 		scheduleCron: text('schedule_cron').notNull(),
 		timezone: text('timezone').notNull().default('UTC'),
 		coreMode: text('core_mode').notNull().default('notify'),
+		containerAutoUpdate: boolean('container_auto_update').notNull().default(false),
 		pluginMode: text('plugin_mode').notNull().default('notify'),
 		themeMode: text('theme_mode').notNull().default('notify'),
 		requireBackup: boolean('require_backup').notNull().default(true),

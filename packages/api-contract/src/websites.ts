@@ -3,9 +3,21 @@ import { gitRuntimeConfigSchema } from './git-deployments';
 import { repositoryPathSchema, websiteHostnameSchema } from './shared';
 
 export { repositoryPathSchema, websiteHostnameSchema };
+export const phpVersionSchema = z.enum(['8.3', '8.4']);
+export const bulkPhpUpdateSchema = z
+	.object({
+		idempotencyKey: z.uuid(),
+		version: phpVersionSchema,
+		websiteIds: z.array(z.uuid()).min(1).max(1000).optional(),
+		acknowledgeDowntime: z.literal(true),
+	})
+	.strict();
+export type PhpVersion = z.infer<typeof phpVersionSchema>;
+export const defaultPhpVersion: PhpVersion = '8.4';
+
 export const phpRuntimeSchema = z
 	.object({
-		version: z.enum(['8.3', '8.4']),
+		version: phpVersionSchema,
 		memory_mib: z.number().int().min(32).max(2048),
 		upload_mib: z.number().int().min(2).max(512),
 		execution_seconds: z.number().int().min(30).max(300),

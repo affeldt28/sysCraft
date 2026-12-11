@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 	navigate: vi.fn(),
 	site: {} as Record<string, unknown>,
 	defaultDomain: '',
+	defaultPhpVersion: '8.4' as '8.3' | '8.4',
 	databaseInstances: [] as Array<{
 		id: string;
 		name: string;
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 		slug: string;
 		description: string;
 		serverId: string;
+		defaultPhpVersion?: '8.3' | '8.4';
 		status: 'active' | 'suspended';
 		domainCount: number;
 		createdAt: string;
@@ -59,7 +61,12 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 			? mocks.getInfrastructureImpl()
 			: { data: { servers: mocks.servers }, error: null },
 	getPreferences: async () => ({
-		data: { appName: 'SysCraft', defaultDomain: mocks.defaultDomain, endpoints: [] },
+		data: {
+			appName: 'SysCraft',
+			defaultDomain: mocks.defaultDomain,
+			defaultPhpVersion: mocks.defaultPhpVersion,
+			endpoints: [],
+		},
 		error: null,
 	}),
 }));
@@ -166,6 +173,7 @@ beforeEach(() => {
 	mocks.github = { configured: false, slug: '', installations: [] };
 	mocks.servers = [];
 	mocks.defaultDomain = '';
+	mocks.defaultPhpVersion = '8.4';
 	mocks.databaseInstances = [];
 	mocks.projects = [];
 	mocks.getInfrastructureImpl = null;
@@ -363,6 +371,22 @@ describe('CreateHostedWebsite defaults', () => {
 	});
 
 	it('prefills local server, random WordPress details, adm_ username, and user email on single-page Plesk setup', async () => {
+		mocks.projects = [
+			{
+				id: 'php-project',
+				name: 'PHP project',
+				slug: 'php-project',
+				description: '',
+				serverId: 'local-1',
+				defaultPhpVersion: '8.3',
+				status: 'active',
+				domainCount: 0,
+				createdAt: '',
+				updatedAt: '',
+				websites: [],
+			},
+		];
+
 		mocks.servers = [
 			{
 				server: {
@@ -409,7 +433,7 @@ describe('CreateHostedWebsite defaults', () => {
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
 			>
-				<CreateHostedWebsite initialType="wordpress" />
+				<CreateHostedWebsite initialType="wordpress" initialProjectId="php-project" />
 			</RuntimeProvider>,
 		);
 
@@ -471,6 +495,10 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(customizeResources.getAttribute('aria-expanded')).toBe('false');
 		fireEvent.click(customizeResources);
 		expect(screen.getByLabelText('PHP memory (MiB)')).toBeTruthy();
+		const php = screen.getByRole('combobox', { name: 'PHP version' });
+		await waitFor(() => expect(php.textContent).toContain('PHP 8.3'));
+		fireEvent.click(php);
+		fireEvent.click(await screen.findByRole('option', { name: 'PHP 8.4' }));
 
 		// Provision directly from single-page form.
 		fireEvent.submit(
@@ -487,6 +515,7 @@ describe('CreateHostedWebsite defaults', () => {
 			adminUsername: adminUserInput.value,
 			adminEmail: 'owner@example.com',
 			adminPassword: regeneratedPassword,
+			runtime: { php: { version: '8.4' } },
 		});
 	});
 

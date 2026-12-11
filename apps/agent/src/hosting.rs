@@ -252,6 +252,8 @@ pub struct WebsiteSpec {
     pub purge_data: bool,
     pub purge_database: bool,
     pub acknowledge_no_backup: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_image: bool,
 }
 fn hex(value: &str) -> bool {
     value.len() == 64
@@ -281,6 +283,17 @@ impl WebsiteSpec {
             source.validate(op, self)?;
         }
         self.runtime.validate()?;
+        if self.refresh_image
+            && (self.command != "configure"
+                || self.runtime.r#type != "wordpress"
+                || self.slug.is_some()
+                || self
+                    .wordpress_command
+                    .as_deref()
+                    .is_some_and(|command| !matches!(command, "core_update" | "core_check")))
+        {
+            return Err(ApiError::Validation);
+        }
         if (self.command == "domain") != self.domain_change.is_some() {
             return Err(ApiError::Validation);
         }
@@ -389,7 +402,7 @@ impl WebsiteSpec {
                 .as_deref()
                 .ok_or(ApiError::Validation)?;
             wordpress_arguments(command, self.slug.as_deref())?;
-        } else if self.wordpress_command.is_some() || self.slug.is_some() {
+        } else if !self.refresh_image && (self.wordpress_command.is_some() || self.slug.is_some()) {
             return Err(ApiError::Validation);
         }
 
@@ -1435,6 +1448,50 @@ async fn activate_wordpress_restore(
     Ok(())
 }
 
+async fn run_wordpress_task(
+    docker: &bollard::Docker,
+    store: &Store,
+    op: &Operation,
+    spec: &WebsiteSpec,
+) -> Result<(), ApiError> {
+    let c = spec
+        .wordpress_command
+        .as_deref()
+        .ok_or(ApiError::Validation)?;
+    if let Some(args) = wordpress_arguments(c, spec.slug.as_deref())? {
+        let output = wp(docker, store, op, spec, args, None).await?;
+        if c == "core_check" {
+            let rows: Vec<Value> = serde_json::from_str(&output).map_err(|_| ApiError::Conflict)?;
+            let versions = rows
+                .iter()
+                .filter_map(|row| row["version"].as_str())
+                .map(|v| safe_text(v, spec, 32))
+                .take(50)
+                .collect::<Vec<_>>();
+            let mut j = store.journal.lock().await;
+            let site = j
+                .websites
+                .get_mut(&op.resource_id)
+                .ok_or(ApiError::Internal)?;
+            let info = site.wordpress.get_or_insert_with(|| json!({}));
+            info["core_updates"] = json!(versions);
+            store.save(&j).await?;
+        }
+    }
+    if c == "core_update" {
+        wp(
+            docker,
+            store,
+            op,
+            spec,
+            vec!["core".into(), "update-db".into()],
+            None,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
     spec.validate(op)?;
     let overwrite_site = spec
@@ -1505,7 +1562,8 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             if record.restore_pending && spec.command != "delete" {
                 return Err(ApiError::Conflict);
             }
-            if record.runtime != spec.runtime && spec.command != "configure" {
+            if record.runtime != spec.runtime && (spec.command != "configure" || spec.refresh_image)
+            {
                 return Err(ApiError::Conflict);
             }
             if record.server_id != spec.server_id
@@ -2194,42 +2252,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     } else if spec.command == "wordpress" {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await?;
         verify(&docker, &app, store).await?;
-        let c = spec
-            .wordpress_command
-            .as_deref()
-            .ok_or(ApiError::Validation)?;
-        if let Some(args) = wordpress_arguments(c, spec.slug.as_deref())? {
-            let output = wp(&docker, store, op, spec, args, None).await?;
-            if c == "core_check" {
-                let rows: Vec<Value> =
-                    serde_json::from_str(&output).map_err(|_| ApiError::Conflict)?;
-                let versions = rows
-                    .iter()
-                    .filter_map(|row| row["version"].as_str())
-                    .map(|v| safe_text(v, spec, 32))
-                    .take(50)
-                    .collect::<Vec<_>>();
-                let mut j = store.journal.lock().await;
-                let site = j
-                    .websites
-                    .get_mut(&op.resource_id)
-                    .ok_or(ApiError::Internal)?;
-                let info = site.wordpress.get_or_insert_with(|| json!({}));
-                info["core_updates"] = json!(versions);
-                store.save(&j).await?;
-            }
-        }
-        if c == "core_update" {
-            wp(
-                &docker,
-                store,
-                op,
-                spec,
-                vec!["core".into(), "update-db".into()],
-                None,
-            )
-            .await?;
-        }
+        run_wordpress_task(&docker, store, op, spec).await?;
     } else if spec.command == "configure" {
         // Explicit recreation with a stable files volume. Downtime is acknowledged by the caller.
         let app = store
@@ -2256,7 +2279,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         let network = own(store, &component(&op.resource_id, "network"), "network").await?;
         verify(&docker, &files, store).await?;
         verify(&docker, &network, store).await?;
-        if let Some(app) = &app {
+        let running_image = if let Some(app) = &app {
             let actual = verify(&docker, app, store).await?;
             let mounts = actual["Mounts"].as_array().ok_or(ApiError::Forbidden)?;
             if !mounts
@@ -2265,63 +2288,89 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             {
                 return Err(ApiError::Forbidden);
             }
-        }
+            Some(
+                actual["Image"]
+                    .as_str()
+                    .ok_or(ApiError::Forbidden)?
+                    .to_owned(),
+            )
+        } else {
+            None
+        };
         // Pull before stopping the working runtime; download failures do not cause downtime.
         let image = format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version);
-        match docker.inspect_image(&image).await {
-            Ok(_) => {}
-            Err(bollard::errors::Error::DockerResponseServerError {
-                status_code: 404, ..
-            }) => {
-                crate::mutations::pull(&docker, &image, &None).await?;
-            }
-            Err(e) => return Err(docker_error(e)),
-        }
-        if let Some(app) = app {
-            execute_internal(
+        let recreate = if spec.refresh_image {
+            let (pulled_id, _) = crate::mutations::pull(&docker, &image, &None).await?;
+            let changed = running_image.as_deref() != Some(pulled_id.as_str());
+            step(
                 store,
-                &child(
-                    op,
-                    &op.resource_id,
-                    "wordpress",
-                    Action::ContainerStop,
-                    Some(app.docker_id.clone()),
-                ),
-                false,
+                op,
+                if changed {
+                    "container_image_changed"
+                } else {
+                    "container_image_current"
+                },
             )
             .await?;
-            execute_internal(
-                store,
-                &child(
-                    op,
-                    &op.resource_id,
-                    "wordpress",
-                    Action::ContainerDelete,
-                    Some(app.docker_id.clone()),
-                ),
-                false,
-            )
-            .await?;
-            {
-                let mut j = store.journal.lock().await;
-                j.resources.remove(&app.resource_id);
-                let site = j
-                    .websites
-                    .get_mut(&op.resource_id)
-                    .ok_or(ApiError::Internal)?;
-                site.runtime = spec.runtime.clone();
-                if !site
-                    .steps
-                    .iter()
-                    .any(|s| s == "runtime_recreation_prepared")
-                {
-                    site.steps.push("runtime_recreation_prepared".into());
+            changed
+        } else {
+            match docker.inspect_image(&image).await {
+                Ok(_) => {}
+                Err(bollard::errors::Error::DockerResponseServerError {
+                    status_code: 404, ..
+                }) => {
+                    crate::mutations::pull(&docker, &image, &None).await?;
                 }
-                store.save(&j).await?;
+                Err(e) => return Err(docker_error(e)),
             }
-        }
-        step(store, op, "runtime_recreation_prepared").await?;
-        let app = resource(
+            true
+        };
+        if recreate {
+            if let Some(app) = app {
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "wordpress",
+                        Action::ContainerStop,
+                        Some(app.docker_id.clone()),
+                    ),
+                    false,
+                )
+                .await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "wordpress",
+                        Action::ContainerDelete,
+                        Some(app.docker_id.clone()),
+                    ),
+                    false,
+                )
+                .await?;
+                {
+                    let mut j = store.journal.lock().await;
+                    j.resources.remove(&app.resource_id);
+                    let site = j
+                        .websites
+                        .get_mut(&op.resource_id)
+                        .ok_or(ApiError::Internal)?;
+                    site.runtime = spec.runtime.clone();
+                    if !site
+                        .steps
+                        .iter()
+                        .any(|s| s == "runtime_recreation_prepared")
+                    {
+                        site.steps.push("runtime_recreation_prepared".into());
+                    }
+                    store.save(&j).await?;
+                }
+            }
+            step(store, op, "runtime_recreation_prepared").await?;
+            let app = resource(
             store,
             op,
             &op.resource_id,
@@ -2348,53 +2397,54 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             },
         )
         .await?;
-        upload(
-            &docker,
-            &app.docker_id,
-            "/usr/local/etc/php/conf.d",
-            "zz-syscraft.ini",
-            php_ini(&spec.runtime).as_bytes(),
-        )
-        .await?;
-        let should_run = store
-            .journal
-            .lock()
-            .await
-            .websites
-            .get(&op.resource_id)
-            .is_some_and(|site| site.desired != "stopped");
-        if should_run {
-            start(&docker, store, &app).await?;
-        }
-        // The helper retains environment and PHP image. Recreate it lazily on the next WP-CLI request.
-        if let Ok(cli) = own(store, &component(&op.resource_id, "cli"), "container").await {
-            execute_internal(
-                store,
-                &child(
-                    op,
-                    &op.resource_id,
-                    "cli",
-                    Action::ContainerStop,
-                    Some(cli.docker_id.clone()),
-                ),
-                false,
+            upload(
+                &docker,
+                &app.docker_id,
+                "/usr/local/etc/php/conf.d",
+                "zz-syscraft.ini",
+                php_ini(&spec.runtime).as_bytes(),
             )
             .await?;
-            execute_internal(
-                store,
-                &child(
-                    op,
-                    &op.resource_id,
-                    "cli",
-                    Action::ContainerDelete,
-                    Some(cli.docker_id.clone()),
-                ),
-                false,
-            )
-            .await?;
-            let mut j = store.journal.lock().await;
-            j.resources.remove(&cli.resource_id);
-            store.save(&j).await?;
+            let should_run = store
+                .journal
+                .lock()
+                .await
+                .websites
+                .get(&op.resource_id)
+                .is_some_and(|site| site.desired != "stopped");
+            if should_run {
+                start(&docker, store, &app).await?;
+            }
+            // The helper retains environment and PHP image. Recreate it lazily on the next WP-CLI request.
+            if let Ok(cli) = own(store, &component(&op.resource_id, "cli"), "container").await {
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "cli",
+                        Action::ContainerStop,
+                        Some(cli.docker_id.clone()),
+                    ),
+                    false,
+                )
+                .await?;
+                execute_internal(
+                    store,
+                    &child(
+                        op,
+                        &op.resource_id,
+                        "cli",
+                        Action::ContainerDelete,
+                        Some(cli.docker_id.clone()),
+                    ),
+                    false,
+                )
+                .await?;
+                let mut j = store.journal.lock().await;
+                j.resources.remove(&cli.resource_id);
+                store.save(&j).await?;
+            }
         }
     } else {
         let app = own(store, &component(&op.resource_id, "wordpress"), "container").await;
@@ -2528,7 +2578,12 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         }
         step(store, op, "http_readiness").await?;
     }
-    let wordpress = if ["deploy", "wordpress"].contains(&spec.command.as_str()) {
+    let run_refresh_task = spec.refresh_image && spec.wordpress_command.is_some();
+    if run_refresh_task {
+        run_wordpress_task(&docker, store, op, spec).await?;
+    }
+    let wordpress = if run_refresh_task || ["deploy", "wordpress"].contains(&spec.command.as_str())
+    {
         Some(inventory(&docker, store, op, spec).await?)
     } else {
         None

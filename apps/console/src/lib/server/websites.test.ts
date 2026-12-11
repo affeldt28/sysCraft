@@ -36,6 +36,7 @@ import {
 import { inspectDns } from './domain-dns';
 import { unseal } from './operation-security';
 import {
+	bulkUpdatePhpVersions,
 	createWebsite,
 	inspectWebsiteDomain,
 	websiteDetails,
@@ -212,6 +213,44 @@ it('reserves domains transactionally, encrypts credentials and makes creation id
 			createWebsite({ ...input, idempotencyKey: crypto.randomUUID() }, 'admin'),
 		).rejects.toThrow();
 		await expect(createWebsite({ ...input, title: 'changed' }, 'admin')).rejects.toThrow();
+		await database()
+			.db.update(operations)
+			.set({ status: 'Succeeded', payload: null })
+			.where(eq(operations.resourceId, created.id));
+		await database()
+			.db.update(websites)
+			.set({ lastDeploymentAt: new Date(), provisioningStatus: 'Succeeded' })
+			.where(eq(websites.id, created.id));
+		const batch = {
+			idempotencyKey: crypto.randomUUID(),
+			version: '8.3' as const,
+			websiteIds: [created.id],
+			acknowledgeDowntime: true as const,
+		};
+		expect(await bulkUpdatePhpVersions(batch, 'admin')).toEqual([
+			expect.objectContaining({ id: created.id, status: 'queued' }),
+		]);
+		const [configured] = await database()
+			.db.select()
+			.from(operations)
+			.where(eq(operations.type, 'website_configure'));
+		expect(unseal(configured!.payload!)).toMatchObject({
+			request: {
+				spec: {
+					command: 'configure',
+					runtime: { php: { ...input.runtime.php, version: '8.3' } },
+					acknowledge_no_backup: true,
+				},
+			},
+		});
+		expect(
+			await bulkUpdatePhpVersions(
+				{ ...batch, idempotencyKey: crypto.randomUUID(), version: '8.4' },
+				'admin',
+			),
+		).toEqual([
+			expect.objectContaining({ id: created.id, status: 'skipped', detail: 'conflict' }),
+		]);
 	} finally {
 		await closeDatabase();
 		process.env = previous;

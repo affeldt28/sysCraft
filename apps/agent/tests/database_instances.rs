@@ -242,6 +242,48 @@ async fn two_wordpress_sites_use_managed_mariadb_and_survive_restart() {
             .unwrap();
     }
 
+    let (refresh_site, refresh_runtime) = &sites[1];
+    let before_refresh = hosting::observe(&store, &refresh_site.resource_id)
+        .await
+        .unwrap();
+    let mut refresh = refresh_runtime.clone();
+    refresh.command = "configure".into();
+    refresh.acknowledge_no_backup = true;
+    refresh.refresh_image = true;
+    Box::pin(hosting::execute(&store, refresh_site, &refresh))
+        .await
+        .unwrap();
+    let after_refresh = hosting::observe(&store, &refresh_site.resource_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        after_refresh["container_id"],
+        before_refresh["container_id"]
+    );
+    assert_eq!(after_refresh["status"], "running");
+    assert!(
+        after_refresh["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| step == "container_image_current")
+    );
+
+    let mut php_update = refresh_runtime.clone();
+    php_update.command = "configure".into();
+    php_update.acknowledge_no_backup = true;
+    php_update.runtime.php.version = "8.3".into();
+    Box::pin(hosting::execute(&store, refresh_site, &php_update))
+        .await
+        .unwrap();
+    let after_update = hosting::observe(&store, &refresh_site.resource_id)
+        .await
+        .unwrap();
+    assert_ne!(after_update["container_id"], before_refresh["container_id"]);
+    assert_eq!(after_update["volume_id"], before_refresh["volume_id"]);
+    assert_eq!(after_update["runtime"]["php"]["version"], "8.3");
+    assert_eq!(after_update["status"], "running");
+
     // Rotate one site's account and runtime together, then verify real HTTP readiness.
     let (rotation_site, original_site) = &sites[0];
     let mut rotated_site = original_site.clone();

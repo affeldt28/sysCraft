@@ -547,7 +547,10 @@ export async function tick() {
 							receipt,
 						);
 					}
-					if (row.type === 'website_wordpress' && terminal) {
+					if (
+						['website_wordpress', 'website_container_maintenance'].includes(row.type) &&
+						terminal
+					) {
 						await (await import('./maintenance')).finishMaintenanceOperation(
 							tx,
 							row,

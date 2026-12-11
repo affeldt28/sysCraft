@@ -1,4 +1,5 @@
 import {
+	defaultPhpVersion,
 	type WebsiteCommand,
 	type WebsiteRuntime,
 	websiteObservationSchema,
@@ -55,7 +56,13 @@ import { WebsiteSecurity } from './website-security';
 const defaults: WebsiteRuntime = {
 	type: 'wordpress',
 	version_policy: 'stable',
-	php: { version: '8.4', memory_mib: 128, upload_mib: 64, execution_seconds: 60, opcache: true },
+	php: {
+		version: defaultPhpVersion,
+		memory_mib: 128,
+		upload_mib: 64,
+		execution_seconds: 60,
+		opcache: true,
+	},
 	cpu_cores: 1,
 	memory_mib: 512,
 	restart_policy: 'unless-stopped',
@@ -72,21 +79,23 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function RuntimeFields({
 	value,
 	onChange,
+	onPhpVersionChange,
 }: {
 	value: WebsiteRuntime;
+	onPhpVersionChange?: (version: WebsiteRuntime['php']['version']) => void;
 	onChange: (value: WebsiteRuntime) => void;
 }) {
 	return (
 		<div className="grid sm:grid-cols-2 gap-4">
 			<Field label="PHP version">
 				<SearchableSelect
+					aria-label="PHP version"
 					value={value.php.version}
-					onChange={(e) =>
-						onChange({
-							...value,
-							php: { ...value.php, version: e.target.value as '8.3' | '8.4' },
-						})
-					}
+					onChange={(e) => {
+						const version = e.target.value as WebsiteRuntime['php']['version'];
+						onPhpVersionChange?.(version);
+						onChange({ ...value, php: { ...value.php, version } });
+					}}
 				>
 					<option value="8.4">PHP 8.4</option>
 					<option value="8.3">PHP 8.3</option>
@@ -668,8 +677,9 @@ export function CreateHostedWebsite({
 	});
 	const servers = hosts.data?.servers ?? [];
 	const defaultServerId = useMemo(() => selectDefaultServerId(servers), [servers]);
-	const [runtime, setRuntime] = useState<WebsiteRuntime>(defaults),
-		[values, setValues] = useState(() => ({
+	const [runtimeDraft, setRuntime] = useState<WebsiteRuntime>(defaults);
+	const [phpOverride, setPhpOverride] = useState<WebsiteRuntime['php']['version']>();
+	const [values, setValues] = useState(() => ({
 			name: '',
 			title: '',
 			description: '',
@@ -715,6 +725,20 @@ export function CreateHostedWebsite({
 		serverMariaDbInstances.find((inst) => inst.id === effectiveDatabaseInstanceId) ?? null;
 	const selectedProject =
 		(projectsQuery.data ?? []).find((proj) => proj.id === values.projectId) ?? null;
+	const runtime = {
+		...runtimeDraft,
+		php: {
+			...runtimeDraft.php,
+			version:
+				phpOverride ??
+				selectedProject?.defaultPhpVersion ??
+				preferencesQuery.data?.defaultPhpVersion ??
+				defaultPhpVersion,
+		},
+	};
+	const waitingForPhpDefaults =
+		!phpOverride &&
+		(preferencesQuery.isPending || (Boolean(values.projectId) && projectsQuery.isPending));
 	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
 	useEffect(() => {
 		setReady(true);
@@ -1162,7 +1186,7 @@ export function CreateHostedWebsite({
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					create.mutate();
+					if (!waitingForPhpDefaults) create.mutate();
 				}}
 			>
 				<fieldset disabled={!ready || create.isPending}>
@@ -1613,7 +1637,11 @@ export function CreateHostedWebsite({
 								</div>
 								{showResources && (
 									<div className="mt-4 border-t border-border pt-4">
-										<RuntimeFields value={runtime} onChange={setRuntime} />
+										<RuntimeFields
+											value={runtime}
+											onChange={setRuntime}
+											onPhpVersionChange={setPhpOverride}
+										/>
 									</div>
 								)}
 							</Card>
@@ -1737,7 +1765,11 @@ export function CreateHostedWebsite({
 										</p>
 									)}
 
-									<Button type="submit" className="w-full">
+									<Button
+										type="submit"
+										className="w-full"
+										disabled={waitingForPhpDefaults}
+									>
 										{create.isPending
 											? 'Queuing website…'
 											: 'Provision WordPress'}

@@ -83,6 +83,7 @@ function toPublicProject(
 		...(serverName ? { serverName } : {}),
 		status: (row.status === 'suspended' ? 'suspended' : 'active') as ProjectStatus,
 		domainCount,
+		defaultPhpVersion: row.defaultPhpVersion,
 		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
 	};
@@ -245,6 +246,9 @@ export async function updateProject(value: ProjectUpdate, actor: string) {
 				...(input.description !== undefined ? { description: input.description } : {}),
 				...(input.serverId !== undefined ? { serverId: input.serverId } : {}),
 				...(input.status !== undefined ? { status: input.status } : {}),
+				...(input.defaultPhpVersion !== undefined
+					? { defaultPhpVersion: input.defaultPhpVersion }
+					: {}),
 				updatedAt: new Date(),
 			})
 			.where(eq(projects.id, input.id));

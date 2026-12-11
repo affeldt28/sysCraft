@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { phpVersionSchema } from './websites';
 
 export const projectStatusSchema = z.enum(['active', 'suspended']);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
@@ -30,6 +31,7 @@ export const projectUpdateSchema = z
 		description: z.string().max(500).optional(),
 		serverId: z.uuid().optional(),
 		status: projectStatusSchema.optional(),
+		defaultPhpVersion: phpVersionSchema.nullable().optional(),
 	})
 	.strict();
 export type ProjectUpdate = z.infer<typeof projectUpdateSchema>;
@@ -42,6 +44,7 @@ export const publicProjectSchema = z.object({
 	serverId: z.uuid(),
 	serverName: z.string().optional(),
 	status: projectStatusSchema,
+	defaultPhpVersion: phpVersionSchema.nullable().optional(),
 	domainCount: z.number().int().nonnegative(),
 	createdAt: z.string(),
 	updatedAt: z.string(),

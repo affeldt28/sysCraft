@@ -53,6 +53,7 @@ const navigationGroups = [
 			{ label: 'Projects', href: '/projects', icon: Box },
 			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
 			{ label: 'Maintenance', href: '/maintenance', icon: RefreshCw },
+			{ label: 'PHP runtimes', href: '/php', icon: Settings },
 			{ label: 'Databases', href: '/databases', icon: Database },
 			{ label: 'Backups', href: '/backups', icon: Archive },
 		],

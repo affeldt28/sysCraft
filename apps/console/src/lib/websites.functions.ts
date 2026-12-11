@@ -1,4 +1,5 @@
 import {
+	bulkPhpUpdateSchema,
 	websiteCommandSchema,
 	websiteCreateSchema,
 	websiteHostnameSchema,
@@ -60,5 +61,13 @@ export const inspectWebsiteTls = createServerFn({ method: 'POST' })
 				data.hostname,
 				requestId,
 			),
+		),
+	);
+
+export const updateWebsitePhpVersions = createServerFn({ method: 'POST' })
+	.validator(bulkPhpUpdateSchema)
+	.handler(({ data }) =>
+		run('website.php.bulk_update', async (actor) =>
+			(await import('./server/websites')).bulkUpdatePhpVersions(data, actor),
 		),
 	);

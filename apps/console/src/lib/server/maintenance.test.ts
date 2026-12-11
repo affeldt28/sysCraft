@@ -17,6 +17,7 @@ import {
 	backupRepositories,
 	backupRuns,
 	backupSecrets,
+	backupSnapshots,
 	databaseInstances,
 	dockerResources,
 	maintenancePolicies,
@@ -33,7 +34,7 @@ import {
 	upsertMaintenancePolicy,
 } from './maintenance';
 import { listNotifications, markNotificationRead } from './notifications';
-import { seal } from './operation-security';
+import { unseal } from './operation-security';
 import { createWebsite, wordpressRuntime } from './websites';
 
 describe('scheduled WordPress maintenance service', () => {
@@ -100,6 +101,7 @@ describe('scheduled WordPress maintenance service', () => {
 					scheduleCron: '0 3 * * 0',
 					timezone: 'UTC',
 					coreMode: 'auto',
+					containerAutoUpdate: true,
 					pluginMode: 'notify',
 					themeMode: 'manual',
 					requireBackup: true,
@@ -108,6 +110,7 @@ describe('scheduled WordPress maintenance service', () => {
 				'admin',
 			);
 			expect(policy.enabled).toBe(true);
+			expect(policy.containerAutoUpdate).toBe(true);
 			expect(policy.nextRunAt).toBeTruthy();
 
 			// Make policy due right now while deploy operation holds lock -> must record Skipped without overlap
@@ -217,8 +220,9 @@ describe('scheduled WordPress maintenance service', () => {
 					nextRunAt: new Date(Date.now() + 86400_000),
 					createdBy: 'admin',
 				});
+			const backupRunId = crypto.randomUUID();
 			await database().db.insert(backupRuns).values({
-				id: crypto.randomUUID(),
+				id: backupRunId,
 				policyId: bPolicyId,
 				repositoryId: repoId,
 				resourceId: created.id,
@@ -231,17 +235,50 @@ describe('scheduled WordPress maintenance service', () => {
 				.set({ nextRunAt: new Date(Date.now() - 60_000) })
 				.where(eq(maintenancePolicies.id, policy.id));
 
+			expect(await scheduleMaintenance(new Date())).toBe(0);
+			await database()
+				.db.insert(backupSnapshots)
+				.values({
+					id: crypto.randomUUID(),
+					repositoryId: repoId,
+					policyId: bPolicyId,
+					resourceId: created.id,
+					resourceType: 'website',
+					runId: backupRunId,
+					resticId: 'a'.repeat(64),
+					metadata: {},
+					verification: 'metadata_verified',
+				});
+			await database()
+				.db.update(maintenancePolicies)
+				.set({ nextRunAt: new Date(Date.now() - 60_000) })
+				.where(eq(maintenancePolicies.id, policy.id));
+
 			expect(await scheduleMaintenance(new Date())).toBe(1);
 			const [runningRun] = await database()
 				.db.select()
 				.from(maintenanceRuns)
 				.where(eq(maintenanceRuns.status, 'Running'));
 			expect(runningRun?.operationIds).toHaveLength(1);
+			expect(runningRun?.scopes).toContain('container');
 
 			const [opRow] = await database()
 				.db.select()
 				.from(operations)
 				.where(eq(operations.id, runningRun!.operationIds[0]!));
+
+			expect(opRow?.type).toBe('website_container_maintenance');
+			expect(unseal(opRow!.payload!)).toMatchObject({
+				request: {
+					spec: {
+						command: 'configure',
+						refresh_image: true,
+						acknowledge_no_backup: true,
+						wordpress_command: 'core_update',
+						runtime: { php: { version: '8.4' } },
+					},
+				},
+			});
 
 			await database().db.transaction(async (tx) => {
 				await finishMaintenanceOperation(tx, opRow!, {
@@ -260,9 +297,6 @@ describe('scheduled WordPress maintenance service', () => {
 			await markNotificationRead(crit!.id);
 			const afterRead = await listNotifications();
 			expect(afterRead.find((n) => n.id === crit!.id)?.read).toBe(true);
-
-			// Keep seal reference verified
-			void seal;
 		} finally {
 			await closeDatabase().catch(() => undefined);
 			process.env = previous;

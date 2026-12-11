@@ -24,6 +24,20 @@ A deterministic identifier names each component. Provisioning verifies existing 
 
 PHP configuration, CPU/memory limits, restart policy and PHP version changes explicitly recreate the application container using the same verified files volume. The new image is pulled before stopping the old container. Expect downtime. A failed replacement retains storage and database; no automatic rollback or recovery point is promised. Inspect failed operations and retry deployment after correcting the cause.
 
+Open **PHP runtimes** to set the global PHP default for new WordPress
+websites or queue a version change for selected or all deployed WordPress
+websites. A project can set its own default on the project page. A version
+explicitly selected in the website setup form takes precedence over both
+defaults. Saving a default affects future websites only. Bulk changes use the
+same runtime recreation operation as an individual website and report sites
+that are already on the requested version or could not be queued.
+
+On a WordPress website’s **Maintenance** tab, enable its schedule and select
+**Automatically refresh the WordPress container image** to check the pinned
+image tag on each run. SysCraft recreates the container only when the image ID
+changes. It retains the PHP version, files volume and database, and follows the
+schedule’s backup requirement. WordPress core update settings remain separate.
+
 Start/stop/restart target the application, not shared MariaDB or Traefik. Default deletion removes application/helper containers and the hostname route while retaining files, database and the private network. A completed deletion releases hostname reservations so a new website can use that hostname. Purging files or the website database requires explicit confirmation and acknowledgement that no automatic recovery point exists. The shared database service, its storage and the router are never removed with a website. Retained resources intentionally remain visible for later operator recovery; full retention and database administration belongs to later phases.
 
 Reconciliation reports running/stopped/missing/unhealthy states and changes in resource limits, PHP version, restart policy or storage association. It does not silently repair external changes. Docker health and desired process state are separate from successful installation.

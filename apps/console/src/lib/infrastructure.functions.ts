@@ -1,4 +1,8 @@
-import { operationInputSchema, websiteHostnameSchema } from '@syscraft/api-contract';
+import {
+	operationInputSchema,
+	phpVersionSchema,
+	websiteHostnameSchema,
+} from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
@@ -62,7 +66,8 @@ export const updatePreferences = createServerFn({ method: 'POST' })
 	.validator(
 		z
 			.object({
-				appName: z.string().trim().min(1).max(80),
+				appName: z.string().trim().min(1).max(80).optional(),
+				defaultPhpVersion: phpVersionSchema.optional(),
 				defaultDomain: z.string().trim().pipe(defaultDomainSchema).optional(),
 			})
 			.strict(),

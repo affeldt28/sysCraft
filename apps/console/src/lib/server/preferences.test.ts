@@ -34,6 +34,7 @@ it('persists, normalizes, and clears the configurable default website domain pre
 		expect(saved).toEqual({
 			appName: 'Agency Panel',
 			defaultDomain: 'mydomain.com',
+			defaultPhpVersion: '8.4',
 		});
 		expect(await preferences()).toMatchObject({
 			appName: 'Agency Panel',
@@ -47,6 +48,12 @@ it('persists, normalizes, and clears the configurable default website domain pre
 			),
 		).rejects.toThrow();
 
+		await saveSettings({ defaultPhpVersion: '8.3' }, 'prefs-admin');
+		expect(await preferences()).toMatchObject({
+			appName: 'Agency Panel',
+			defaultDomain: 'mydomain.com',
+			defaultPhpVersion: '8.3',
+		});
 		await saveSettings({ appName: 'Agency Panel', defaultDomain: '' }, 'prefs-admin');
 		expect(await preferences()).toMatchObject({
 			appName: 'Agency Panel',
