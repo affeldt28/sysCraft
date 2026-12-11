@@ -1,13 +1,12 @@
-import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Badge, Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Box, Check, Globe, Plus, Server as ServerIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
+import { getInfrastructure } from '@/lib/infrastructure.functions';
 import {
 	createProject,
 	deleteProject,
@@ -17,64 +16,8 @@ import {
 } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
-import { generateDefaultHostname } from '@/lib/website-defaults';
-import { addWebsite } from '@/lib/websites.functions';
 
 const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-
-const defaultNginxRuntime: WebsiteRuntime = {
-	type: 'default-nginx',
-	version_policy: 'stable',
-	php: { version: '8.4', memory_mib: 128, upload_mib: 64, execution_seconds: 60, opcache: true },
-	cpu_cores: 0.5,
-	memory_mib: 256,
-	restart_policy: 'unless-stopped',
-};
-
-type DomainServiceType =
-	| 'default-nginx'
-	| 'wordpress'
-	| 'github-static'
-	| 'github-compose'
-	| 'git-repo';
-
-const DOMAIN_SERVICE_OPTIONS: ReadonlyArray<{
-	id: DomainServiceType;
-	label: string;
-	badge: string;
-	description: string;
-}> = [
-	{
-		id: 'default-nginx',
-		label: 'Default Nginx site',
-		badge: 'Default',
-		description: 'Deploy an isolated Nginx welcome page immediately upon domain creation.',
-	},
-	{
-		id: 'wordpress',
-		label: 'WordPress',
-		badge: 'CMS',
-		description: 'Managed PHP 8.4 + MariaDB WordPress site inside this project.',
-	},
-	{
-		id: 'github-static',
-		label: 'GitHub · Static build',
-		badge: 'Static',
-		description: 'Build and publish a static frontend from a connected GitHub repo.',
-	},
-	{
-		id: 'github-compose',
-		label: 'GitHub · Docker Compose',
-		badge: 'Containers',
-		description: 'Run a multi-container Compose stack from a GitHub repository.',
-	},
-	{
-		id: 'git-repo',
-		label: 'Git Repository',
-		badge: 'HTTPS / SSH',
-		description: 'Deploy any HTTPS/SSH Git repository with static or Dockerfile build.',
-	},
-];
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
 	return (
@@ -102,15 +45,6 @@ function serviceLabel(type: string): string {
 		default:
 			return type;
 	}
-}
-
-function sanitizeSiteNameFromDomain(domain: string): string {
-	const cleaned = domain
-		.trim()
-		.toLowerCase()
-		.replace(/[^a-z0-9.-]+/g, '-')
-		.replace(/^\.+|\.+$/g, '');
-	return cleaned.slice(0, 80) || 'nginx-site';
 }
 
 export function ProjectsList() {
@@ -433,67 +367,6 @@ export function ProjectDetailPage({ id }: { id: string }) {
 		queryFn: async () => unwrap(await getProject({ data: id })),
 		refetchInterval: 10000,
 	});
-	const hosts = useQuery({
-		queryKey: keys.overview,
-		queryFn: async () => unwrap(await getInfrastructure()),
-	});
-	const preferencesQuery = useQuery({
-		queryKey: ['preferences'],
-		queryFn: async () => unwrap(await getPreferences()),
-	});
-
-	const domainTouched = useRef(false);
-	const [serviceType, setServiceType] = useState<DomainServiceType>('default-nginx');
-	const [domainName, setDomainName] = useState('');
-	const [domainServerId, setDomainServerId] = useState('');
-	const [siteTitle, setSiteTitle] = useState('');
-	const [lastAddedMessage, setLastAddedMessage] = useState<string | null>(null);
-	const [addKey, setAddKey] = useState(() => crypto.randomUUID());
-
-	const project = query.data;
-	const targetServerId = domainServerId || project?.serverId || '';
-	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
-
-	useEffect(() => {
-		if (!defaultDomain || domainTouched.current || domainName) return;
-		setDomainName(generateDefaultHostname(defaultDomain));
-	}, [defaultDomain, domainName]);
-
-	const deployDefaultDomain = useMutation({
-		mutationFn: async () => {
-			const cleanDomain = domainName.trim().toLowerCase();
-			const derivedName = sanitizeSiteNameFromDomain(cleanDomain);
-			return unwrap(
-				await addWebsite({
-					data: {
-						idempotencyKey: addKey,
-						name: derivedName,
-						title: siteTitle.trim() || cleanDomain,
-						description: project ? `Project domain for ${project.name}` : '',
-						serverId: targetServerId,
-						projectId: id,
-						hostname: cleanDomain,
-						language: 'en_US',
-						runtime: defaultNginxRuntime,
-					},
-				}),
-			);
-		},
-		onSuccess: async (site) => {
-			setLastAddedMessage(
-				`Queued default Nginx site for ${site.primaryDomain} (${site.name}).`,
-			);
-			domainTouched.current = false;
-			setDomainName(defaultDomain ? generateDefaultHostname(defaultDomain) : '');
-			setSiteTitle('');
-			setAddKey(crypto.randomUUID());
-			await Promise.all([
-				cache.invalidateQueries({ queryKey: ['project', id] }),
-				cache.invalidateQueries({ queryKey: ['projects'] }),
-				cache.invalidateQueries({ queryKey: ['websites'] }),
-			]);
-		},
-	});
 
 	const toggleStatus = useMutation({
 		mutationFn: async (nextStatus: 'active' | 'suspended') =>
@@ -514,6 +387,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
 		},
 	});
 
+	const project = query.data;
 	if (query.isLoading && !project) {
 		return <p className="text-sm text-muted-foreground">Loading project…</p>;
 	}
@@ -526,19 +400,6 @@ export function ProjectDetailPage({ id }: { id: string }) {
 			</Card>
 		);
 	}
-
-	const handleServiceContinue = () => {
-		if (serviceType === 'git-repo') {
-			void navigate({ to: '/deployments', search: { projectId: project.id } });
-			return;
-		}
-		if (serviceType !== 'default-nginx') {
-			void navigate({
-				to: '/websites/new',
-				search: { projectId: project.id, type: serviceType },
-			});
-		}
-	};
 
 	return (
 		<>
@@ -565,190 +426,22 @@ export function ProjectDetailPage({ id }: { id: string }) {
 					>
 						{project.status === 'active' ? 'Suspend project' : 'Activate project'}
 					</Button>
+					<Button
+						type="button"
+						onClick={() =>
+							void navigate({
+								to: '/websites/new',
+								search: { projectId: project.id },
+							})
+						}
+					>
+						<Plus size={14} aria-hidden="true" />
+						Add domain &amp; deploy service
+					</Button>
 				</div>
 			</PageHeader>
 
 			<div className="space-y-6">
-				<Card
-					title="Add domain & deploy service"
-					description="Select what should be deployed to the new domain. New domains default to a ready-to-serve Nginx welcome site."
-				>
-					<div className="space-y-5">
-						<div
-							role="radiogroup"
-							aria-label="Domain service"
-							className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
-						>
-							{DOMAIN_SERVICE_OPTIONS.map((option) => {
-								const selected = serviceType === option.id;
-								return (
-									<button
-										key={option.id}
-										type="button"
-										role="radio"
-										aria-checked={selected}
-										onClick={() => {
-											setServiceType(option.id);
-											setLastAddedMessage(null);
-										}}
-										className={`flex cursor-pointer flex-col justify-between rounded-lg border p-3.5 text-left transition-colors ${
-											selected
-												? 'border-primary bg-accent/60 ring-1 ring-primary/35'
-												: 'border-border bg-background hover:border-primary/40 hover:bg-muted/30'
-										}`}
-									>
-										<div className="space-y-1.5">
-											<div className="flex items-center justify-between gap-2">
-												<span className="font-heading text-sm font-semibold text-foreground">
-													{option.label}
-												</span>
-												<span
-													className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium ${
-														selected
-															? 'bg-primary text-primary-foreground'
-															: 'bg-muted text-muted-foreground'
-													}`}
-												>
-													{option.badge}
-												</span>
-											</div>
-											<p className="text-xs leading-relaxed text-muted-foreground">
-												{option.description}
-											</p>
-										</div>
-									</button>
-								);
-							})}
-						</div>
-
-						{serviceType === 'default-nginx' ? (
-							<form
-								onSubmit={(e) => {
-									e.preventDefault();
-									deployDefaultDomain.mutate();
-								}}
-								className="rounded-lg border border-border bg-muted/25 p-4"
-							>
-								<div className="grid gap-4 md:grid-cols-12 md:items-end">
-									<div className="md:col-span-5">
-										<Field label="Domain name">
-											<Input
-												className={inputClass}
-												required
-												value={domainName}
-												onChange={(e) => {
-													domainTouched.current = true;
-													setDomainName(e.target.value);
-												}}
-												placeholder={
-													defaultDomain
-														? `subdomain.${defaultDomain}`
-														: 'example.com or app.localhost'
-												}
-											/>
-										</Field>
-									</div>
-									<div className="md:col-span-3">
-										<Field label="Site title (optional)">
-											<Input
-												className={inputClass}
-												value={siteTitle}
-												onChange={(e) => setSiteTitle(e.target.value)}
-												placeholder="Landing page"
-											/>
-										</Field>
-									</div>
-									<div className="md:col-span-2">
-										<Field label="Server">
-											<SearchableSelect
-												aria-label="Target server"
-												value={targetServerId}
-												onChange={(e) => setDomainServerId(e.target.value)}
-											>
-												{(hosts.data?.servers ?? []).map(({ server }) => (
-													<option key={server.id} value={server.id}>
-														{server.name}
-													</option>
-												))}
-											</SearchableSelect>
-										</Field>
-									</div>
-									<div className="md:col-span-2">
-										<Button
-											type="submit"
-											className="w-full"
-											disabled={
-												deployDefaultDomain.isPending ||
-												!domainName.trim() ||
-												!targetServerId
-											}
-										>
-											{deployDefaultDomain.isPending
-												? 'Deploying…'
-												: 'Add domain'}
-										</Button>
-									</div>
-								</div>
-								{defaultDomain && (
-									<div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-										<span>Default domain: {defaultDomain}</span>
-										<button
-											type="button"
-											onClick={() => {
-												domainTouched.current = false;
-												setDomainName(
-													generateDefaultHostname(defaultDomain),
-												);
-											}}
-											className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
-										>
-											New subdomain
-										</button>
-									</div>
-								)}
-								{deployDefaultDomain.error && (
-									<p role="alert" className="mt-3 text-xs text-destructive">
-										{deployDefaultDomain.error.message}
-									</p>
-								)}
-								{lastAddedMessage && (
-									<p className="mt-3 text-xs font-medium text-success">
-										{lastAddedMessage}
-									</p>
-								)}
-							</form>
-						) : (
-							<div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-muted/25 p-4">
-								<div className="space-y-1 text-sm">
-									<p className="font-medium text-foreground">
-										Configure{' '}
-										{
-											DOMAIN_SERVICE_OPTIONS.find(
-												(opt) => opt.id === serviceType,
-											)?.label
-										}{' '}
-										for this project
-									</p>
-									<p className="text-xs text-muted-foreground">
-										Opens the guided deployment flow with{' '}
-										<span className="font-medium text-foreground">
-											{project.name}
-										</span>{' '}
-										pre-selected.
-									</p>
-								</div>
-								<Button type="button" onClick={handleServiceContinue}>
-									Continue with{' '}
-									{
-										DOMAIN_SERVICE_OPTIONS.find((opt) => opt.id === serviceType)
-											?.label
-									}
-								</Button>
-							</div>
-						)}
-					</div>
-				</Card>
-
 				<Card
 					title="Domains & services"
 					description="Every domain and website attached to this project workspace."
@@ -756,7 +449,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
 					<DataTable
 						rows={project.websites}
 						searchLabel="Search project domains"
-						empty="No domains added to this project yet. Add one above to deploy a default Nginx site or choose an app stack."
+						empty="No domains added to this project yet. Use Add domain & deploy service above to provision a site."
 						columns={[
 							{
 								key: 'domain',

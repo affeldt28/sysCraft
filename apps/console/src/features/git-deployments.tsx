@@ -4,9 +4,10 @@ import type {
 	PublicGitCredential,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
+import { ArrowLeft } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -22,6 +23,7 @@ import {
 import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
 import { getProjects } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
+import { selectDefaultServerId } from '@/lib/server-selection';
 import { generateDefaultHostname } from '@/lib/website-defaults';
 import { getWebsite } from '@/lib/websites.functions';
 
@@ -105,7 +107,13 @@ function DeploymentLogModal({
 	);
 }
 
-export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?: string } = {}) {
+export function GitDeploymentsConsole({
+	initialProjectId,
+	onBack,
+}: {
+	initialProjectId?: string;
+	onBack?: () => void;
+} = {}) {
 	const cache = useQueryClient();
 	const deploymentsQuery = useQuery({
 		queryKey: ['git-deployments', 'all'],
@@ -129,6 +137,7 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 		queryFn: async () => unwrap(await getPreferences()),
 	});
 	const hostnameTouched = useRef(false);
+	const serverTouched = useRef(false);
 
 	const [credName, setCredName] = useState('');
 	const [credAuthType, setCredAuthType] = useState<'https_token' | 'ssh_key'>('https_token');
@@ -154,6 +163,11 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 	const [port, setPort] = useState('3000');
 	const [envLines, setEnvLines] = useState('');
 	const [logRecord, setLogRecord] = useState<PublicDeploymentRecord | null>(null);
+	const defaultServerId = useMemo(
+		() => selectDefaultServerId(infraQuery.data?.servers ?? []),
+		[infraQuery.data?.servers],
+	);
+	const effectiveServerId = serverTouched.current ? serverId : serverId || defaultServerId;
 	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
 	useEffect(() => {
 		if (!defaultDomain || hostnameTouched.current || hostname) return;
@@ -202,7 +216,7 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 						name: appName.trim(),
 						title: appName.trim(),
 						description: '',
-						serverId,
+						serverId: effectiveServerId,
 						...(projectId ? { projectId } : {}),
 						hostname: hostname.trim(),
 						cpuCores: 1,
@@ -235,6 +249,7 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 			return Promise.all([
 				cache.invalidateQueries({ queryKey: ['git-deployments', 'all'] }),
 				cache.invalidateQueries({ queryKey: ['websites'] }),
+				cache.invalidateQueries({ queryKey: ['projects'] }),
 			]);
 		},
 	});
@@ -248,7 +263,14 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 			<PageHeader
 				title="Git Deployments"
 				description="Deploy static applications and Docker containers from Git repositories using isolated containerized builds."
-			/>
+			>
+				{onBack && (
+					<Button type="button" variant="outline" onClick={onBack}>
+						<ArrowLeft size={14} aria-hidden="true" />
+						All website types
+					</Button>
+				)}
+			</PageHeader>
 
 			{(deploymentsQuery.error || saveCredential.error || deploySite.error) && (
 				<p
@@ -294,8 +316,11 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 						<div className="grid gap-3 sm:grid-cols-2">
 							<Field label="Target server">
 								<SearchableSelect
-									value={serverId}
-									onChange={(e) => setServerId(e.target.value)}
+									value={effectiveServerId}
+									onChange={(e) => {
+										serverTouched.current = true;
+										setServerId(e.target.value);
+									}}
 									required
 								>
 									<option value="">Select server</option>
@@ -430,7 +455,7 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 								placeholder="NODE_ENV=production"
 							/>
 						</Field>
-						<Button type="submit" disabled={deploySite.isPending || !serverId}>
+						<Button type="submit" disabled={deploySite.isPending || !effectiveServerId}>
 							{deploySite.isPending ? 'Queuing deployment…' : 'Create & deploy'}
 						</Button>
 					</form>

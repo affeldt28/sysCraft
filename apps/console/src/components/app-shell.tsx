@@ -15,7 +15,6 @@ import {
 	Settings,
 	Shield,
 	SlidersHorizontal,
-	Terminal,
 } from '@/components/ui/icons';
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
 import { useSecurityNotifications } from '@/features/security-notifications';
@@ -53,7 +52,6 @@ const navigationGroups = [
 			{ label: 'Overview', href: '/', icon: LayoutDashboard },
 			{ label: 'Projects', href: '/projects', icon: Box },
 			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
-			{ label: 'Deployments', href: '/deployments', icon: Terminal },
 			{ label: 'Maintenance', href: '/maintenance', icon: RefreshCw },
 			{ label: 'Databases', href: '/databases', icon: Database },
 			{ label: 'Backups', href: '/backups', icon: Archive },

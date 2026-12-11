@@ -496,9 +496,12 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(ghStaticCard).toBeTruthy();
 		expect(ghComposeCard).toBeTruthy();
 
-		// Clicking Git Repository navigates directly to /deployments.
+		// Clicking Git Repository navigates directly to /websites/new/deployments.
 		fireEvent.click(gitRepoCard);
-		expect(mocks.navigate).toHaveBeenCalledWith({ to: '/deployments' });
+		expect(mocks.navigate).toHaveBeenCalledWith({
+			to: '/websites/new/deployments',
+			search: {},
+		});
 
 		// Clicking Default Nginx site opens streamlined Nginx view without WordPress credentials.
 		fireEvent.click(nginxCard);
@@ -612,5 +615,43 @@ describe('CreateHostedWebsite defaults', () => {
 		fireEvent.click(screen.getByRole('button', { name: /Regenerate name & title/i }));
 		expect(nameInput.value).toMatch(/^nginx-[a-z0-9]{5}$/);
 		expect(nameInput.value.toLowerCase()).not.toContain('wordpress');
+	});
+
+	it('prefills projectId and carries it into deployments and website forms', async () => {
+		mocks.projects = [
+			{
+				id: 'proj-42',
+				name: 'Client Portal',
+				slug: 'client-portal',
+				description: '',
+				serverId: 'local-1',
+				status: 'active',
+				domainCount: 0,
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				websites: [],
+			},
+		];
+
+		render(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite initialProjectId="proj-42" />
+			</RuntimeProvider>,
+		);
+
+		fireEvent.click(screen.getByRole('button', { name: /Git Repository/i }));
+		expect(mocks.navigate).toHaveBeenCalledWith({
+			to: '/websites/new/deployments',
+			search: { projectId: 'proj-42' },
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: /Default Nginx site/i }));
+		await waitFor(() =>
+			expect(screen.getByRole('combobox', { name: 'Project' }).textContent).toContain(
+				'Client Portal',
+			),
+		);
 	});
 });

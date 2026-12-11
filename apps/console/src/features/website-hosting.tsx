@@ -832,7 +832,10 @@ export function CreateHostedWebsite({
 	);
 	const handleSelectOption = (option: WebsiteOptionId) => {
 		if (option === 'git-repo') {
-			void navigate({ to: '/deployments' });
+			void navigate({
+				to: '/websites/new/deployments',
+				search: values.projectId ? { projectId: values.projectId } : {},
+			});
 			return;
 		}
 		setActiveType(option);
@@ -851,8 +854,21 @@ export function CreateHostedWebsite({
 			<>
 				<PageHeader
 					title="Add a website"
-					description="Choose how you want to create and deploy your new website."
-				/>
+					description={
+						selectedProject
+							? `Choose a service to deploy into project "${selectedProject.name}".`
+							: 'Choose how you want to create and deploy your new website.'
+					}
+				>
+					{values.projectId && (
+						<NavLink href={`/projects/${values.projectId}`}>
+							<Button type="button" variant="outline">
+								<ArrowLeft size={14} aria-hidden="true" />
+								Back to project
+							</Button>
+						</NavLink>
+					)}
+				</PageHeader>
 				<div className="grid gap-5 md:grid-cols-2">
 					{WEBSITE_CREATION_OPTIONS.map((option) => (
 						<button

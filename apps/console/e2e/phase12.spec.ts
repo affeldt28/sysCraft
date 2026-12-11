@@ -17,10 +17,7 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 
-	// Sidebar includes new Phase 12 navigation items.
-	await expect(
-		page.getByRole('link', { name: 'Deployments', exact: true }).first(),
-	).toBeVisible();
+	// Sidebar includes Phase 12 maintenance navigation.
 	await expect(
 		page.getByRole('link', { name: 'Maintenance', exact: true }).first(),
 	).toBeVisible();
@@ -46,9 +43,11 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 		await expect(existingHost).toBeVisible();
 	}
 
-	// 1. Git credentials and Git application creation (/deployments)
+	// 1. Git credentials and Git application creation (/websites/new/deployments)
 	const secretToken = 'glpat-phase12-e2e-secret-999';
-	await page.getByRole('link', { name: 'Deployments', exact: true }).first().click();
+	await page.getByRole('link', { name: 'Websites & Domains', exact: true }).first().click();
+	await page.getByRole('link', { name: 'Add website', exact: true }).first().click();
+	await page.getByRole('button', { name: /Git Repository/i }).click();
 	await expect(page.getByRole('heading', { name: 'Git Deployments', exact: true })).toBeVisible();
 	await expect(
 		page
