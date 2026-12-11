@@ -21,11 +21,22 @@ import {
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getDatabaseInstances } from '@/lib/databases.functions';
-import { getInfrastructure, getLiveContainer } from '@/lib/infrastructure.functions';
+import {
+	getInfrastructure,
+	getLiveContainer,
+	getPreferences,
+} from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
+import {
+	generateDefaultHostname,
+	generateNginxSiteIdentity,
+	generateWordPressPassword,
+	generateWordPressSiteIdentity,
+	generateWordPressUsername,
+} from '@/lib/website-defaults';
 import {
 	addWebsite,
 	getWebsite,
@@ -355,65 +366,14 @@ export function HostedWebsites() {
 		</>
 	);
 }
-const LOWER_ALNUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
-const UPPER_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const LOWER_CHARS = 'abcdefghijkmnopqrstuvwxyz';
-const DIGIT_CHARS = '23456789';
-const SYMBOL_CHARS = '!@#$%^&*()-_=+';
-const ALL_PASSWORD_CHARS = `${UPPER_CHARS}${LOWER_CHARS}${DIGIT_CHARS}${SYMBOL_CHARS}`;
-
-function randomIndex(max: number): number {
-	const limit = Math.floor(0x100000000 / max) * max;
-	const buf = new Uint32Array(1);
-	let value = 0;
-	do {
-		crypto.getRandomValues(buf);
-		value = buf[0] ?? 0;
-	} while (value >= limit);
-	return value % max;
-}
-
-function randomChars(length: number, alphabet: string): string {
-	let out = '';
-	for (let i = 0; i < length; i += 1) {
-		out += alphabet[randomIndex(alphabet.length)]!;
-	}
-	return out;
-}
-
-export function generateWordPressUsername(): string {
-	return `adm_${randomChars(5, LOWER_ALNUM)}`;
-}
-
-export function generateWordPressSiteIdentity(): { name: string; title: string } {
-	const suffix = randomChars(5, LOWER_ALNUM);
-	return {
-		name: `wordpress-${suffix}`,
-		title: `WordPress ${suffix.toUpperCase()}`,
-	};
-}
-
-export function generateWordPressPassword(length = 24): string {
-	const targetLength = Math.max(16, Math.min(128, length));
-	const chars = [
-		UPPER_CHARS[randomIndex(UPPER_CHARS.length)]!,
-		LOWER_CHARS[randomIndex(LOWER_CHARS.length)]!,
-		DIGIT_CHARS[randomIndex(DIGIT_CHARS.length)]!,
-		SYMBOL_CHARS[randomIndex(SYMBOL_CHARS.length)]!,
-	];
-	while (chars.length < targetLength) {
-		chars.push(ALL_PASSWORD_CHARS[randomIndex(ALL_PASSWORD_CHARS.length)]!);
-	}
-	for (let i = chars.length - 1; i > 0; i -= 1) {
-		const j = randomIndex(i + 1);
-		const tmp = chars[i]!;
-		chars[i] = chars[j]!;
-		chars[j] = tmp;
-	}
-	return chars.join('');
-}
-
-export { selectDefaultServerId };
+export {
+	generateDefaultHostname,
+	generateNginxSiteIdentity,
+	generateWordPressPassword,
+	generateWordPressSiteIdentity,
+	generateWordPressUsername,
+	selectDefaultServerId,
+};
 
 type WebsiteOptionId =
 	| 'default-nginx'
@@ -676,6 +636,9 @@ export function CreateHostedWebsite({
 	const [ready, setReady] = useState(false);
 	const serverTouched = useRef(false);
 	const databaseTouched = useRef(false);
+	const identityTouched = useRef(false);
+	const hostnameTouched = useRef(false);
+	const lastIdentityType = useRef<string | null>(null);
 	const [showPassword, setShowPassword] = useState(false);
 	const [copiedPassword, setCopiedPassword] = useState(false);
 	const [showAlias, setShowAlias] = useState(false);
@@ -683,6 +646,10 @@ export function CreateHostedWebsite({
 	const hosts = useQuery({
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
+	});
+	const preferencesQuery = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
 	});
 	const dbInstances = useQuery({
 		queryKey: ['database-instances'],
@@ -741,19 +708,43 @@ export function CreateHostedWebsite({
 		serverMariaDbInstances.find((inst) => inst.id === effectiveDatabaseInstanceId) ?? null;
 	const selectedProject =
 		(projectsQuery.data ?? []).find((proj) => proj.id === values.projectId) ?? null;
+	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
 	useEffect(() => {
 		setReady(true);
-		const identity = generateWordPressSiteIdentity();
 		const username = generateWordPressUsername();
 		const password = generateWordPressPassword();
 		setValues((prev) => ({
 			...prev,
-			name: prev.name || identity.name,
-			title: prev.title || identity.title,
 			adminUsername: prev.adminUsername || username,
 			adminPassword: prev.adminPassword || password,
 		}));
 	}, []);
+	useEffect(() => {
+		if (!ready || (activeType !== 'wordpress' && activeType !== 'default-nginx')) return;
+		if (!identityTouched.current && lastIdentityType.current !== activeType) {
+			lastIdentityType.current = activeType;
+			const identity =
+				activeType === 'default-nginx'
+					? generateNginxSiteIdentity()
+					: generateWordPressSiteIdentity();
+			setValues((prev) => ({
+				...prev,
+				name: identity.name,
+				title: identity.title,
+			}));
+		}
+	}, [ready, activeType]);
+	useEffect(() => {
+		if (!ready || !defaultDomain) return;
+		if (activeType !== 'wordpress' && activeType !== 'default-nginx') return;
+		if (!hostnameTouched.current && !values.hostname) {
+			setValues((prev) =>
+				prev.hostname
+					? prev
+					: { ...prev, hostname: generateDefaultHostname(defaultDomain) },
+			);
+		}
+	}, [ready, activeType, defaultDomain, values.hostname]);
 	useEffect(() => {
 		if (!user?.email) return;
 		setValues((prev) => (prev.adminEmail ? prev : { ...prev, adminEmail: user.email }));
@@ -831,6 +822,8 @@ export function CreateHostedWebsite({
 				value={values[name]}
 				onChange={(e) => {
 					const nextValue = e.target.value;
+					if (name === 'name' || name === 'title') identityTouched.current = true;
+					if (name === 'hostname') hostnameTouched.current = true;
 					if (name === 'adminPassword') setCopiedPassword(false);
 					setValues((prev) => ({ ...prev, [name]: nextValue }));
 				}}
@@ -947,13 +940,58 @@ export function CreateHostedWebsite({
 									description="Assign the domain and target server where Nginx will serve files."
 								>
 									<div className="space-y-4">
-										{text(
-											'hostname',
-											'Primary hostname',
-											'text',
-											true,
-											'example.com or site.localhost',
-										)}
+										<div className="space-y-2">
+											{text(
+												'hostname',
+												'Primary hostname',
+												'text',
+												true,
+												defaultDomain
+													? `subdomain.${defaultDomain}`
+													: 'example.com or site.localhost',
+											)}
+											{defaultDomain ? (
+												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+													<span>Default domain: {defaultDomain}</span>
+													<button
+														type="button"
+														onClick={() => {
+															hostnameTouched.current = false;
+															setValues((prev) => ({
+																...prev,
+																hostname:
+																	generateDefaultHostname(
+																		defaultDomain,
+																	),
+															}));
+														}}
+														className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+													>
+														New subdomain
+													</button>
+												</div>
+											) : (
+												!values.hostname &&
+												values.name && (
+													<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+														<span>Quick local domain:</span>
+														<button
+															type="button"
+															onClick={() => {
+																hostnameTouched.current = true;
+																setValues((prev) => ({
+																	...prev,
+																	hostname: `${prev.name}.localhost`,
+																}));
+															}}
+															className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+														>
+															Use {values.name}.localhost
+														</button>
+													</div>
+												)
+											)}
+										</div>
 										<div className="grid gap-4 sm:grid-cols-2">
 											<Field label="Server">
 												<SearchableSelect
@@ -1005,7 +1043,26 @@ export function CreateHostedWebsite({
 									description="Display name and internal slug for managing this site."
 								>
 									<div className="grid gap-4 sm:grid-cols-2">
-										{text('name', 'Website name')}
+										<div className="space-y-1.5">
+											{text('name', 'Website name')}
+											<Button
+												type="button"
+												variant="ghost"
+												onClick={() => {
+													const identity = generateNginxSiteIdentity();
+													identityTouched.current = true;
+													setValues((prev) => ({
+														...prev,
+														name: identity.name,
+														title: identity.title,
+													}));
+												}}
+												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
+											>
+												<RefreshCw size={12} aria-hidden="true" />
+												Regenerate name &amp; title
+											</Button>
+										</div>
 										{text('title', 'Site title')}
 									</div>
 								</Card>
@@ -1116,24 +1173,50 @@ export function CreateHostedWebsite({
 											'Primary hostname',
 											'text',
 											true,
-											'example.com or mysite.localhost',
+											defaultDomain
+												? `subdomain.${defaultDomain}`
+												: 'example.com or mysite.localhost',
 										)}
-										{!values.hostname && values.name && (
+										{defaultDomain ? (
 											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-												<span>Quick local domain:</span>
+												<span>Default domain: {defaultDomain}</span>
 												<button
 													type="button"
-													onClick={() =>
+													onClick={() => {
+														hostnameTouched.current = false;
 														setValues((prev) => ({
 															...prev,
-															hostname: `${prev.name}.localhost`,
-														}))
-													}
+															hostname:
+																generateDefaultHostname(
+																	defaultDomain,
+																),
+														}));
+													}}
 													className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
 												>
-													Use {values.name}.localhost
+													New subdomain
 												</button>
 											</div>
+										) : (
+											!values.hostname &&
+											values.name && (
+												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+													<span>Quick local domain:</span>
+													<button
+														type="button"
+														onClick={() => {
+															hostnameTouched.current = true;
+															setValues((prev) => ({
+																...prev,
+																hostname: `${prev.name}.localhost`,
+															}));
+														}}
+														className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+													>
+														Use {values.name}.localhost
+													</button>
+												</div>
+											)
 										)}
 									</div>
 

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	addWebsite: vi.fn(),
 	navigate: vi.fn(),
 	site: {} as Record<string, unknown>,
+	defaultDomain: '',
 	databaseInstances: [] as Array<{
 		id: string;
 		name: string;
@@ -55,6 +56,10 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 		mocks.getInfrastructureImpl
 			? mocks.getInfrastructureImpl()
 			: { data: { servers: mocks.servers }, error: null },
+	getPreferences: async () => ({
+		data: { appName: 'SysCraft', defaultDomain: mocks.defaultDomain, endpoints: [] },
+		error: null,
+	}),
 }));
 vi.mock('@/lib/github.functions', () => ({
 	getGithub: async () => ({
@@ -141,6 +146,7 @@ beforeEach(() => {
 	mocks.addWebsite.mockResolvedValue({ data: { id: 'new-site-id' }, error: null });
 	mocks.navigate.mockReset();
 	mocks.servers = [];
+	mocks.defaultDomain = '';
 	mocks.databaseInstances = [];
 	mocks.projects = [];
 	mocks.getInfrastructureImpl = null;
@@ -562,5 +568,49 @@ describe('CreateHostedWebsite defaults', () => {
 				'Panel Host',
 			),
 		);
+	});
+
+	it('generates nginx-specific site names without wordpress and uses configured defaultDomain hostnames', async () => {
+		mocks.defaultDomain = 'mydomain.com';
+		mocks.servers = [
+			{
+				server: {
+					id: 'local-1',
+					name: 'Local host',
+					hostname: 'local-host',
+					status: 'Connected',
+					isLocal: true,
+				},
+			},
+		];
+
+		render(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite />
+			</RuntimeProvider>,
+		);
+
+		fireEvent.click(screen.getByRole('button', { name: /Default Nginx site/i }));
+		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
+		const titleInput = screen.getByLabelText('Site title') as HTMLInputElement;
+		const hostnameInput = screen.getByLabelText('Primary hostname') as HTMLInputElement;
+
+		expect(nameInput.value).toMatch(/^nginx-[a-z0-9]{5}$/);
+		expect(nameInput.value.toLowerCase()).not.toContain('wordpress');
+		expect(titleInput.value).toMatch(/^Nginx [A-Z0-9]{5}$/);
+		expect(titleInput.value.toLowerCase()).not.toContain('wordpress');
+
+		await waitFor(() => expect(hostnameInput.value).toMatch(/^[a-z0-9]{6}\.mydomain\.com$/));
+		const firstGeneratedHost = hostnameInput.value;
+
+		fireEvent.click(screen.getByRole('button', { name: 'New subdomain' }));
+		expect(hostnameInput.value).toMatch(/^[a-z0-9]{6}\.mydomain\.com$/);
+		expect(hostnameInput.value).not.toBe(firstGeneratedHost);
+
+		fireEvent.click(screen.getByRole('button', { name: /Regenerate name & title/i }));
+		expect(nameInput.value).toMatch(/^nginx-[a-z0-9]{5}$/);
+		expect(nameInput.value.toLowerCase()).not.toContain('wordpress');
 	});
 });

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	updateProject: vi.fn(),
 	deleteProject: vi.fn(),
 	addWebsite: vi.fn(),
+	defaultDomain: '',
 	project: {
 		id: 'proj-1',
 		name: 'Client Workspace',
@@ -39,6 +40,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('@/lib/infrastructure.functions', () => ({
 	getInfrastructure: async () => ({ data: { servers: mocks.servers }, error: null }),
+	getPreferences: async () => ({
+		data: { appName: 'SysCraft', defaultDomain: mocks.defaultDomain, endpoints: [] },
+		error: null,
+	}),
 }));
 vi.mock('@/lib/projects.functions', () => ({
 	getProjects: async () => ({ data: [mocks.project], error: null }),
@@ -86,6 +91,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
 	mocks.navigate.mockReset();
+	mocks.defaultDomain = '';
 	mocks.createProject.mockReset();
 	mocks.createProject.mockResolvedValue({ data: { id: 'proj-new' }, error: null });
 	mocks.updateProject.mockReset();
@@ -139,6 +145,23 @@ describe('Projects UI', () => {
 			projectId: 'proj-1',
 			serverId: 'local-1',
 			hostname: 'portal.localhost',
+			runtime: { type: 'default-nginx' },
+		});
+	});
+
+	it('prefills <random>.<defaultDomain> in ProjectDetailPage when a default website domain is configured', async () => {
+		mocks.defaultDomain = 'mydomain.com';
+		render(<ProjectDetailPage id="proj-1" />, { wrapper });
+
+		const domainInput = (await screen.findByLabelText('Domain name')) as HTMLInputElement;
+		await waitFor(() => expect(domainInput.value).toMatch(/^[a-z0-9]{6}\.mydomain\.com$/));
+		const generatedHostname = domainInput.value;
+
+		fireEvent.submit(screen.getByRole('button', { name: 'Add domain' }).closest('form')!);
+		await waitFor(() => expect(mocks.addWebsite).toHaveBeenCalledOnce());
+		expect(mocks.addWebsite.mock.calls[0]?.[0].data).toMatchObject({
+			projectId: 'proj-1',
+			hostname: generatedHostname,
 			runtime: { type: 'default-nginx' },
 		});
 	});

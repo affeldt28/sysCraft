@@ -4,7 +4,7 @@ import type {
 	PublicGitCredential,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Badge, Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,9 +19,10 @@ import {
 	rollbackGitDeployment,
 	triggerGitDeployment,
 } from '@/lib/git-deployments.functions';
-import { getInfrastructure } from '@/lib/infrastructure.functions';
+import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
 import { getProjects } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
+import { generateDefaultHostname } from '@/lib/website-defaults';
 import { getWebsite } from '@/lib/websites.functions';
 
 const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -123,6 +124,11 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 		queryKey: ['projects'],
 		queryFn: async () => unwrap(await getProjects()),
 	});
+	const preferencesQuery = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+	});
+	const hostnameTouched = useRef(false);
 
 	const [credName, setCredName] = useState('');
 	const [credAuthType, setCredAuthType] = useState<'https_token' | 'ssh_key'>('https_token');
@@ -148,6 +154,11 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 	const [port, setPort] = useState('3000');
 	const [envLines, setEnvLines] = useState('');
 	const [logRecord, setLogRecord] = useState<PublicDeploymentRecord | null>(null);
+	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
+	useEffect(() => {
+		if (!defaultDomain || hostnameTouched.current || hostname) return;
+		setHostname(generateDefaultHostname(defaultDomain));
+	}, [defaultDomain, hostname]);
 
 	const saveCredential = useMutation({
 		mutationFn: async () =>
@@ -270,8 +281,13 @@ export function GitDeploymentsConsole({ initialProjectId }: { initialProjectId?:
 								<Input
 									required
 									value={hostname}
-									onChange={(e) => setHostname(e.target.value)}
-									placeholder="docs.example.com"
+									onChange={(e) => {
+										hostnameTouched.current = true;
+										setHostname(e.target.value);
+									}}
+									placeholder={
+										defaultDomain ? `app.${defaultDomain}` : 'docs.example.com'
+									}
 								/>
 							</Field>
 						</div>

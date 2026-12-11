@@ -1,7 +1,7 @@
 import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
@@ -14,10 +14,11 @@ import {
 	getGithubRepositories,
 	installGithubApp,
 } from '@/lib/github.functions';
-import { getInfrastructure } from '@/lib/infrastructure.functions';
+import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
 import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
+import { generateDefaultHostname } from '@/lib/website-defaults';
 import { addWebsite } from '@/lib/websites.functions';
 
 export function GithubSettings() {
@@ -136,9 +137,14 @@ export function CreateGithubWebsite({
 		queryFn: async () => unwrap(await getProjects()),
 	});
 	const serverTouched = useRef(false);
+	const hostnameTouched = useRef(false);
 	const hosts = useQuery({
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
+	});
+	const preferencesQuery = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
 	});
 	const defaultServerId = useMemo(
 		() => (hosts.data?.servers ? selectDefaultServerId(hosts.data.servers) : ''),
@@ -169,6 +175,13 @@ export function CreateGithubWebsite({
 	});
 	const [automatic, setAutomatic] = useState(true);
 	const [key] = useState(() => crypto.randomUUID());
+	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
+	useEffect(() => {
+		if (!defaultDomain || hostnameTouched.current || values.hostname) return;
+		setValues((prev) =>
+			prev.hostname ? prev : { ...prev, hostname: generateDefaultHostname(defaultDomain) },
+		);
+	}, [defaultDomain, values.hostname]);
 	const selected = repositories.data?.find((repository) => repository.id === repositoryId);
 	const effectiveServerId = serverTouched.current
 		? values.serverId
@@ -246,9 +259,10 @@ export function CreateGithubWebsite({
 									: undefined
 					}
 					value={values[key]}
-					onChange={(event) =>
-						setValues((prev) => ({ ...prev, [key]: event.target.value }))
-					}
+					onChange={(event) => {
+						if (key === 'hostname') hostnameTouched.current = true;
+						setValues((prev) => ({ ...prev, [key]: event.target.value }));
+					}}
 				/>
 			</label>
 		</FieldGroup>

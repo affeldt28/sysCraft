@@ -1,13 +1,13 @@
 import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Box, Check, Globe, Plus, Server as ServerIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { getInfrastructure } from '@/lib/infrastructure.functions';
+import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
 import {
 	createProject,
 	deleteProject,
@@ -17,6 +17,7 @@ import {
 } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
+import { generateDefaultHostname } from '@/lib/website-defaults';
 import { addWebsite } from '@/lib/websites.functions';
 
 const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -436,7 +437,12 @@ export function ProjectDetailPage({ id }: { id: string }) {
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
+	const preferencesQuery = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+	});
 
+	const domainTouched = useRef(false);
 	const [serviceType, setServiceType] = useState<DomainServiceType>('default-nginx');
 	const [domainName, setDomainName] = useState('');
 	const [domainServerId, setDomainServerId] = useState('');
@@ -446,6 +452,12 @@ export function ProjectDetailPage({ id }: { id: string }) {
 
 	const project = query.data;
 	const targetServerId = domainServerId || project?.serverId || '';
+	const defaultDomain = preferencesQuery.data?.defaultDomain?.trim() ?? '';
+
+	useEffect(() => {
+		if (!defaultDomain || domainTouched.current || domainName) return;
+		setDomainName(generateDefaultHostname(defaultDomain));
+	}, [defaultDomain, domainName]);
 
 	const deployDefaultDomain = useMutation({
 		mutationFn: async () => {
@@ -471,7 +483,8 @@ export function ProjectDetailPage({ id }: { id: string }) {
 			setLastAddedMessage(
 				`Queued default Nginx site for ${site.primaryDomain} (${site.name}).`,
 			);
-			setDomainName('');
+			domainTouched.current = false;
+			setDomainName(defaultDomain ? generateDefaultHostname(defaultDomain) : '');
 			setSiteTitle('');
 			setAddKey(crypto.randomUUID());
 			await Promise.all([
@@ -623,8 +636,15 @@ export function ProjectDetailPage({ id }: { id: string }) {
 												className={inputClass}
 												required
 												value={domainName}
-												onChange={(e) => setDomainName(e.target.value)}
-												placeholder="example.com or app.localhost"
+												onChange={(e) => {
+													domainTouched.current = true;
+													setDomainName(e.target.value);
+												}}
+												placeholder={
+													defaultDomain
+														? `subdomain.${defaultDomain}`
+														: 'example.com or app.localhost'
+												}
 											/>
 										</Field>
 									</div>
@@ -669,6 +689,23 @@ export function ProjectDetailPage({ id }: { id: string }) {
 										</Button>
 									</div>
 								</div>
+								{defaultDomain && (
+									<div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+										<span>Default domain: {defaultDomain}</span>
+										<button
+											type="button"
+											onClick={() => {
+												domainTouched.current = false;
+												setDomainName(
+													generateDefaultHostname(defaultDomain),
+												);
+											}}
+											className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+										>
+											New subdomain
+										</button>
+									</div>
+								)}
 								{deployDefaultDomain.error && (
 									<p role="alert" className="mt-3 text-xs text-destructive">
 										{deployDefaultDomain.error.message}

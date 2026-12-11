@@ -113,6 +113,10 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 		},
 		error: null,
 	}),
+	getPreferences: async () => ({
+		data: { appName: 'SysCraft', defaultDomain: '', endpoints: [] },
+		error: null,
+	}),
 }));
 
 vi.mock('@/lib/websites.functions', () => ({
