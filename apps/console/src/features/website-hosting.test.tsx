@@ -81,7 +81,21 @@ vi.mock('@/lib/projects.functions', () => ({
 }));
 vi.mock('./docker-management', () => ({ OperationPanel: () => <p>Persisted operations</p> }));
 vi.mock('./docker-logs', () => ({ DockerLogs: () => <p>Live logs</p> }));
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
+vi.mock('@tanstack/react-router', () => ({
+	useNavigate: () => mocks.navigate,
+	Link: ({
+		to,
+		search,
+		children,
+	}: {
+		to: string;
+		search: Record<string, string>;
+		children: ReactNode;
+	}) => {
+		const query = new URLSearchParams(search).toString();
+		return <a href={query ? `${to}?${query}` : to}>{children}</a>;
+	},
+}));
 vi.mock('@/components/shared/ui', () => ({
 	Card: ({ title, children }: { title?: string; children: ReactNode }) => (
 		<section>
@@ -488,31 +502,14 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(screen.getByRole('heading', { name: 'Add a website' })).toBeTruthy();
 		expect(screen.queryByRole('combobox', { name: 'Website type' })).toBeNull();
 
-		const wpCard = screen.getByRole('button', { name: /WordPress/i });
-		const nginxCard = screen.getByRole('button', { name: /Default Nginx site/i });
-		const ghStaticCard = screen.getByRole('button', { name: /GitHub · Static build/i });
-		const ghComposeCard = screen.getByRole('button', { name: /GitHub · Docker Compose/i });
-		const gitRepoCard = screen.getByRole('button', { name: /Git Repository/i });
-		expect(wpCard).toBeTruthy();
-		expect(nginxCard).toBeTruthy();
-		expect(ghStaticCard).toBeTruthy();
-		expect(ghComposeCard).toBeTruthy();
-
-		// Clicking Git Repository navigates directly to /websites/new/deployments.
-		fireEvent.click(gitRepoCard);
-		expect(mocks.navigate).toHaveBeenCalledWith({
-			to: '/websites/new/deployments',
-			search: {},
-		});
-
-		for (const [card, path] of [
-			[wpCard, '/websites/new/wordpress'],
-			[nginxCard, '/websites/new/nginx'],
-			[ghStaticCard, '/websites/new/github-static'],
-			[ghComposeCard, '/websites/new/github-compose'],
+		for (const [label, path] of [
+			[/WordPress/i, '/websites/new/wordpress'],
+			[/Default Nginx site/i, '/websites/new/nginx'],
+			[/GitHub · Static build/i, '/websites/new/github-static'],
+			[/GitHub · Docker Compose/i, '/websites/new/github-compose'],
+			[/Git Repository/i, '/websites/new/deployments'],
 		] as const) {
-			fireEvent.click(card);
-			expect(mocks.navigate).toHaveBeenLastCalledWith({ to: path, search: {} });
+			expect(screen.getByRole('link', { name: label }).getAttribute('href')).toBe(path);
 		}
 	});
 
@@ -699,11 +696,9 @@ describe('CreateHostedWebsite defaults', () => {
 			</RuntimeProvider>,
 		);
 
-		fireEvent.click(screen.getByRole('button', { name: /Git Repository/i }));
-		expect(mocks.navigate).toHaveBeenCalledWith({
-			to: '/websites/new/deployments',
-			search: { projectId: 'proj-42' },
-		});
+		expect(screen.getByRole('link', { name: /Git Repository/i }).getAttribute('href')).toBe(
+			'/websites/new/deployments?projectId=proj-42',
+		);
 
 		rerender(
 			<RuntimeProvider

@@ -63,7 +63,7 @@ test(
 			timeout: 5000,
 		});
 		await page.goto('/websites/new');
-		await page.getByRole('button', { name: /WordPress/i }).click();
+		await page.getByRole('link', { name: /WordPress/i }).click();
 		await page.getByLabel('Website name', { exact: true }).fill('Browser WordPress');
 		await page.getByLabel('Site title', { exact: true }).fill('Browser WordPress site');
 		await page.getByRole('combobox', { name: 'Server', exact: true }).click();

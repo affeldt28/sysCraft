@@ -47,7 +47,7 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 	const secretToken = 'glpat-phase12-e2e-secret-999';
 	await page.getByRole('link', { name: 'Websites & Domains', exact: true }).first().click();
 	await page.getByRole('link', { name: 'Add website', exact: true }).first().click();
-	await page.getByRole('button', { name: /Git Repository/i }).click();
+	await page.getByRole('link', { name: /Git Repository/i }).click();
 	await expect(page.getByRole('heading', { name: 'Git Deployments', exact: true })).toBeVisible();
 	await expect(
 		page

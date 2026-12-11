@@ -4,7 +4,7 @@ import {
 	websiteObservationSchema,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
@@ -842,11 +842,6 @@ export function CreateHostedWebsite({
 			to: '/websites/new',
 			search: values.projectId ? { projectId: values.projectId } : {},
 		});
-	const handleSelectOption = (option: WebsiteOptionId) =>
-		void navigate({
-			to: websiteCreationPaths[option],
-			search: values.projectId ? { projectId: values.projectId } : {},
-		});
 	if (activeType === 'github-static' || activeType === 'github-compose')
 		return (
 			<CreateGithubWebsite
@@ -880,10 +875,10 @@ export function CreateHostedWebsite({
 				</PageHeader>
 				<div className="grid gap-5 md:grid-cols-2">
 					{WEBSITE_CREATION_OPTIONS.map((option) => (
-						<button
+						<Link
 							key={option.id}
-							type="button"
-							onClick={() => handleSelectOption(option.id)}
+							to={websiteCreationPaths[option.id]}
+							search={values.projectId ? { projectId: values.projectId } : {}}
 							className={`group flex h-full cursor-pointer flex-col justify-between rounded-lg border bg-card p-5 text-left hover:border-primary/60 hover:bg-muted/30 hover:shadow-soft ${
 								option.recommended ? 'border-primary/35' : 'border-border'
 							}`}
@@ -928,7 +923,7 @@ export function CreateHostedWebsite({
 									className="transition-transform group-hover:translate-x-0.5"
 								/>
 							</div>
-						</button>
+						</Link>
 					))}
 				</div>
 			</>
