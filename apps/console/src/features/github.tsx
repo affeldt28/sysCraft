@@ -2,8 +2,8 @@ import type { WebsiteRuntime } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Card, NavLink, PageHeader } from '@/components/shared/ui';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Card, PageHeader } from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
 import { ArrowLeft } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -15,13 +15,14 @@ import {
 	installGithubApp,
 } from '@/lib/github.functions';
 import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
-import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { generateDefaultHostname } from '@/lib/website-defaults';
 import { addWebsite } from '@/lib/websites.functions';
 
-export function GithubSettings() {
+import { DeploymentProjectPicker } from './deployment-project-picker';
+
+export function GithubSettings({ inline = false }: { inline?: boolean }) {
 	const [organization, setOrganization] = useState('');
 	const query = useQuery({
 		queryKey: ['github'],
@@ -38,6 +39,10 @@ export function GithubSettings() {
 			);
 			const form = document.createElement('form');
 			form.method = 'POST';
+			if (inline) {
+				form.target = '_blank';
+				form.rel = 'noopener';
+			}
 			form.action = result.action;
 			const input = document.createElement('input');
 			input.type = 'hidden';
@@ -46,11 +51,12 @@ export function GithubSettings() {
 			form.append(input);
 			document.body.append(form);
 			form.submit();
+			form.remove();
 		},
 	});
 	return (
 		<Card
-			title="GitHub App"
+			title={inline ? 'Connect GitHub' : 'GitHub App'}
 			description="Connect repositories from your personal account or organization."
 		>
 			{query.isPending && <p role="status">Checking GitHub connection…</p>}
@@ -67,12 +73,25 @@ export function GithubSettings() {
 						<p key={installation.id}>{installation.account} · Installed</p>
 					))}
 					<div className="flex flex-wrap gap-3">
-						<Button
-							disabled={action.isPending}
-							onClick={() => action.mutate('install')}
-						>
-							Install or manage repository access
-						</Button>
+						{inline ? (
+							<Button asChild>
+								<a
+									href={`https://github.com/apps/${query.data.slug}/installations/new`}
+									target="_blank"
+									rel="noreferrer"
+								>
+									Install or manage repository access
+								</a>
+							</Button>
+						) : (
+							<Button
+								disabled={action.isPending}
+								onClick={() => action.mutate('install')}
+							>
+								Install or manage repository access
+							</Button>
+						)}
+
 						<Button variant="outline" asChild>
 							<a
 								href={`https://github.com/apps/${query.data.slug}`}
@@ -109,6 +128,27 @@ export function GithubSettings() {
 					</Button>
 				</div>
 			) : null}
+			{inline && (
+				<div className="mt-4 space-y-2">
+					<p className="text-sm text-muted-foreground">
+						Complete setup in the GitHub tab, then return here to refresh the
+						connection.
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={query.isFetching}
+						onClick={() => void query.refetch()}
+					>
+						Refresh GitHub connection
+					</Button>
+					<Button variant="ghost" asChild>
+						<a href="https://github.com/signup" target="_blank" rel="noreferrer">
+							Create a GitHub account
+						</a>
+					</Button>
+				</div>
+			)}
 			{(query.error || action.error) && (
 				<FieldError className="mt-4">
 					{query.error?.message ?? action.error?.message}
@@ -125,17 +165,13 @@ export function CreateGithubWebsite({
 	projectId: initialProjectId,
 }: {
 	type: 'github-static' | 'github-compose';
-	onBack: () => void;
+	onBack: (projectId: string) => void;
 	defaults: WebsiteRuntime;
 	projectId?: string;
 }) {
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const app = useQuery({ queryKey: ['github'], queryFn: async () => unwrap(await getGithub()) });
-	const projectsQuery = useQuery({
-		queryKey: ['projects'],
-		queryFn: async () => unwrap(await getProjects()),
-	});
 	const serverTouched = useRef(false);
 	const hostnameTouched = useRef(false);
 	const hosts = useQuery({
@@ -267,6 +303,33 @@ export function CreateGithubWebsite({
 			</label>
 		</FieldGroup>
 	);
+	const serverField = (
+		<FieldGroup asChild>
+			<label>
+				<span>Server</span>
+				<SearchableSelect
+					required
+					value={effectiveServerId}
+					onChange={(event) => {
+						serverTouched.current = true;
+						setValues((prev) => ({
+							...prev,
+							serverId: event.target.value,
+						}));
+					}}
+				>
+					<option value="">
+						{hosts.isLoading && !hosts.data ? 'Loading servers…' : 'Choose server'}
+					</option>
+					{hosts.data?.servers.map(({ server }) => (
+						<option key={server.id} value={server.id}>
+							{server.name}
+						</option>
+					))}
+				</SearchableSelect>
+			</label>
+		</FieldGroup>
+	);
 	return (
 		<>
 			<PageHeader
@@ -280,23 +343,27 @@ export function CreateGithubWebsite({
 				<Button
 					type="button"
 					variant="outline"
-					onClick={onBack}
+					onClick={() => onBack(projectId)}
 					disabled={create.isPending}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					All website types
 				</Button>
 			</PageHeader>
-			{app.data && (!app.data.configured || app.data.installations.length === 0) ? (
-				<Card title="Connect GitHub first">
-					<p>
-						Set up your GitHub App and install it on the account containing this
-						repository.
-					</p>
-					<NavLink href="/settings" className={buttonVariants({ className: 'mt-4' })}>
-						Open application settings
-					</NavLink>
-				</Card>
+			{!app.data?.configured || app.data.installations.length === 0 ? (
+				<div className="space-y-5">
+					<GithubSettings inline />
+					<Card title="Deployment project">
+						<div className="grid gap-5 md:grid-cols-2">
+							{serverField}
+							<DeploymentProjectPicker
+								value={projectId}
+								onChange={setProjectId}
+								serverId={effectiveServerId}
+							/>
+						</div>
+					</Card>
+				</div>
 			) : (
 				<form
 					className="space-y-5"
@@ -310,50 +377,12 @@ export function CreateGithubWebsite({
 							<div className="grid gap-5 md:grid-cols-2">
 								{field('name', 'Website name')}
 								{field('hostname', 'Primary hostname')}
-								<FieldGroup asChild>
-									<label>
-										<span>Server</span>
-										<SearchableSelect
-											required
-											value={effectiveServerId}
-											onChange={(event) => {
-												serverTouched.current = true;
-												setValues((prev) => ({
-													...prev,
-													serverId: event.target.value,
-												}));
-											}}
-										>
-											<option value="">
-												{hosts.isLoading && !hosts.data
-													? 'Loading servers…'
-													: 'Choose server'}
-											</option>
-											{hosts.data?.servers.map(({ server }) => (
-												<option key={server.id} value={server.id}>
-													{server.name}
-												</option>
-											))}
-										</SearchableSelect>
-									</label>
-								</FieldGroup>
-								<FieldGroup asChild>
-									<label>
-										<span>Project</span>
-										<SearchableSelect
-											aria-label="Project"
-											value={projectId}
-											onChange={(event) => setProjectId(event.target.value)}
-										>
-											<option value="">No project (standalone)</option>
-											{(projectsQuery.data ?? []).map((proj) => (
-												<option key={proj.id} value={proj.id}>
-													{proj.name}
-												</option>
-											))}
-										</SearchableSelect>
-									</label>
-								</FieldGroup>
+								{serverField}
+								<DeploymentProjectPicker
+									value={projectId}
+									onChange={setProjectId}
+									serverId={effectiveServerId}
+								/>
 								<FieldGroup asChild>
 									<label>
 										<span>GitHub account</span>

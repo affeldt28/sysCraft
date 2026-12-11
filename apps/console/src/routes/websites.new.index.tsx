@@ -1,28 +1,31 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { CreateHostedWebsite } from '@/features/website-hosting';
+import { websiteCreationSearch } from '@/lib/website-creation-search';
 
-type WebsiteNewSearch = {
-	projectId?: string;
-	type?: 'default-nginx' | 'wordpress' | 'github-static' | 'github-compose';
-};
-
-const allowedTypes = new Set(['default-nginx', 'wordpress', 'github-static', 'github-compose']);
+const legacyPaths = {
+	'default-nginx': '/websites/new/nginx',
+	wordpress: '/websites/new/wordpress',
+	'github-static': '/websites/new/github-static',
+	'github-compose': '/websites/new/github-compose',
+} as const;
 
 export const Route = createFileRoute('/websites/new/')({
-	validateSearch: (search: Record<string, unknown>): WebsiteNewSearch => {
-		const rawType = typeof search.type === 'string' ? search.type : undefined;
-		const rawProject = typeof search.projectId === 'string' ? search.projectId : undefined;
-		return {
-			...(rawProject ? { projectId: rawProject } : {}),
-			...(rawType && allowedTypes.has(rawType)
-				? { type: rawType as WebsiteNewSearch['type'] }
-				: {}),
-		};
+	validateSearch: (
+		search: Record<string, unknown>,
+	): { projectId?: string; type?: keyof typeof legacyPaths } => ({
+		...websiteCreationSearch(search),
+		type:
+			typeof search.type === 'string' && Object.hasOwn(legacyPaths, search.type)
+				? (search.type as keyof typeof legacyPaths)
+				: undefined,
+	}),
+	beforeLoad: ({ search: { type, projectId } }) => {
+		if (type) throw redirect({ to: legacyPaths[type], search: projectId ? { projectId } : {} });
 	},
 	component: WebsitesNewRoute,
 });
 
 function WebsitesNewRoute() {
-	const search = Route.useSearch();
-	return <CreateHostedWebsite initialType={search.type} initialProjectId={search.projectId} />;
+	const { projectId } = Route.useSearch();
+	return <CreateHostedWebsite initialProjectId={projectId} />;
 }

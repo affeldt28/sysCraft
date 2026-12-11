@@ -1,44 +1,44 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 168,
-	"totalLinesAdded": 150832,
-	"totalLinesRemoved": 46312,
-	"totalTokens": 1091778584,
-	"totalSessions": 15,
-	"totalTurns": 207,
+	"totalCommits": 184,
+	"totalLinesAdded": 156662,
+	"totalLinesRemoved": 47586,
+	"totalTokens": 1120521479,
+	"totalSessions": 16,
+	"totalTurns": 215,
 	"sourceCode": {
-		"files": 430,
-		"totalLines": 89881,
-		"nonBlankLines": 87251
+		"files": 448,
+		"totalLines": 94270,
+		"nonBlankLines": 91436
 	},
 	"productionCode": {
-		"files": 337,
-		"totalLines": 73375,
-		"nonBlankLines": 71294
+		"files": 352,
+		"totalLines": 76690,
+		"nonBlankLines": 74485
 	},
 	"testCode": {
-		"files": 93,
-		"totalLines": 16506,
-		"nonBlankLines": 15957
+		"files": 96,
+		"totalLines": 17580,
+		"nonBlankLines": 16951
 	},
 	"allTrackedText": {
-		"files": 568,
-		"totalLines": 104520,
-		"nonBlankLines": 100904
+		"files": 586,
+		"totalLines": 109076,
+		"nonBlankLines": 105256
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 347,
-			"totalLines": 55274,
-			"nonBlankLines": 53563,
+			"files": 365,
+			"totalLines": 59210,
+			"nonBlankLines": 57307,
 			"isSource": true
 		},
 		{
 			"category": "Rust",
 			"files": 58,
-			"totalLines": 29220,
-			"nonBlankLines": 28700,
+			"totalLines": 29647,
+			"nonBlankLines": 29115,
 			"isSource": true
 		},
 		{
@@ -51,8 +51,8 @@
 		{
 			"category": "SQL",
 			"files": 1,
-			"totalLines": 966,
-			"nonBlankLines": 966,
+			"totalLines": 992,
+			"nonBlankLines": 992,
 			"isSource": true
 		},
 		{
@@ -72,8 +72,8 @@
 		{
 			"category": "Config & Infra",
 			"files": 49,
-			"totalLines": 10734,
-			"nonBlankLines": 10477,
+			"totalLines": 10901,
+			"nonBlankLines": 10644,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 168,
-			"linesAdded": 150832,
-			"linesRemoved": 46312,
+			"commits": 184,
+			"linesAdded": 156662,
+			"linesRemoved": 47586,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -105,23 +105,23 @@
 			"id": "gpt-6.2-sol",
 			"name": "GPT-6.2-Sol",
 			"agent": "OpenAI Codex",
-			"commits": 71,
-			"linesAdded": 16594,
-			"linesRemoved": 8427,
+			"commits": 72,
+			"linesAdded": 17046,
+			"linesRemoved": 8637,
 			"sessions": 6,
 			"turns": 106,
-			"tokens": 491999730
+			"tokens": 502582154
 		},
 		{
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 52,
-			"linesAdded": 35105,
-			"linesRemoved": 1416,
-			"sessions": 5,
-			"turns": 28,
-			"tokens": 129092605
+			"commits": 67,
+			"linesAdded": 40483,
+			"linesRemoved": 2480,
+			"sessions": 6,
+			"turns": 36,
+			"tokens": 147253076
 		},
 		{
 			"id": "gpt-6.1-sol",

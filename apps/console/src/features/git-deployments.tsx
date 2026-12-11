@@ -21,11 +21,12 @@ import {
 	triggerGitDeployment,
 } from '@/lib/git-deployments.functions';
 import { getInfrastructure, getPreferences } from '@/lib/infrastructure.functions';
-import { getProjects } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { generateDefaultHostname } from '@/lib/website-defaults';
 import { getWebsite } from '@/lib/websites.functions';
+
+import { DeploymentProjectPicker } from './deployment-project-picker';
 
 const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
 
@@ -128,10 +129,7 @@ export function GitDeploymentsConsole({
 		queryKey: ['infrastructure'],
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
-	const projectsQuery = useQuery({
-		queryKey: ['projects'],
-		queryFn: async () => unwrap(await getProjects()),
-	});
+
 	const preferencesQuery = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
@@ -331,19 +329,11 @@ export function GitDeploymentsConsole({
 									))}
 								</SearchableSelect>
 							</Field>
-							<Field label="Project (optional)">
-								<SearchableSelect
-									value={projectId}
-									onChange={(e) => setProjectId(e.target.value)}
-								>
-									<option value="">No project</option>
-									{(projectsQuery.data ?? []).map((proj) => (
-										<option key={proj.id} value={proj.id}>
-											{proj.name}
-										</option>
-									))}
-								</SearchableSelect>
-							</Field>
+							<DeploymentProjectPicker
+								value={projectId}
+								onChange={setProjectId}
+								serverId={effectiveServerId}
+							/>
 							<Field label="Build strategy">
 								<SearchableSelect
 									value={buildStrategy}

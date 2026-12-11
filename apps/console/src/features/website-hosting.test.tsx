@@ -9,6 +9,8 @@ import { RuntimeProvider } from '@/lib/live-context';
 const mocks = vi.hoisted(() => ({
 	command: vi.fn(),
 	addWebsite: vi.fn(),
+	createProject: vi.fn(),
+	github: { configured: false, slug: '', installations: [] as { id: number; account: string }[] },
 	navigate: vi.fn(),
 	site: {} as Record<string, unknown>,
 	defaultDomain: '',
@@ -63,7 +65,7 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 }));
 vi.mock('@/lib/github.functions', () => ({
 	getGithub: async () => ({
-		data: { configured: false, installations: [] },
+		data: mocks.github,
 		error: null,
 	}),
 	getGithubRepositories: async () => ({ data: [], error: null }),
@@ -74,6 +76,7 @@ vi.mock('@/lib/databases.functions', () => ({
 	getDatabaseInstances: async () => ({ data: mocks.databaseInstances, error: null }),
 }));
 vi.mock('@/lib/projects.functions', () => ({
+	createProject: mocks.createProject,
 	getProjects: async () => ({ data: mocks.projects, error: null }),
 }));
 vi.mock('./docker-management', () => ({ OperationPanel: () => <p>Persisted operations</p> }));
@@ -145,6 +148,8 @@ beforeEach(() => {
 	mocks.addWebsite.mockReset();
 	mocks.addWebsite.mockResolvedValue({ data: { id: 'new-site-id' }, error: null });
 	mocks.navigate.mockReset();
+	mocks.createProject.mockReset();
+	mocks.github = { configured: false, slug: '', installations: [] };
 	mocks.servers = [];
 	mocks.defaultDomain = '';
 	mocks.databaseInstances = [];
@@ -390,12 +395,9 @@ describe('CreateHostedWebsite defaults', () => {
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
 			>
-				<CreateHostedWebsite />
+				<CreateHostedWebsite initialType="wordpress" />
 			</RuntimeProvider>,
 		);
-
-		// Screen 1 -> 1-click WordPress card opens single-page setup directly.
-		fireEvent.click(screen.getByRole('button', { name: /WordPress/i }));
 
 		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
 		const titleInput = screen.getByLabelText('Site title') as HTMLInputElement;
@@ -503,20 +505,78 @@ describe('CreateHostedWebsite defaults', () => {
 			search: {},
 		});
 
-		// Clicking Default Nginx site opens streamlined Nginx view without WordPress credentials.
-		fireEvent.click(nginxCard);
-		expect(await screen.findByRole('heading', { name: 'Create Nginx website' })).toBeTruthy();
-		expect(screen.queryByLabelText('Administrator password')).toBeNull();
-		fireEvent.click(screen.getByRole('button', { name: 'All website types' }));
-		expect(await screen.findByRole('heading', { name: 'Add a website' })).toBeTruthy();
+		for (const [card, path] of [
+			[wpCard, '/websites/new/wordpress'],
+			[nginxCard, '/websites/new/nginx'],
+			[ghStaticCard, '/websites/new/github-static'],
+			[ghComposeCard, '/websites/new/github-compose'],
+		] as const) {
+			fireEvent.click(card);
+			expect(mocks.navigate).toHaveBeenLastCalledWith({ to: path, search: {} });
+		}
+	});
 
-		// Clicking GitHub · Static build opens the GitHub deployment view and supports returning.
-		fireEvent.click(screen.getByRole('button', { name: /GitHub · Static build/i }));
-		expect(
-			await screen.findByRole('heading', { name: 'Deploy static site from GitHub' }),
-		).toBeTruthy();
+	it('sets up GitHub from the deployment page and selects an inline project without submitting the website', async () => {
+		mocks.servers = [
+			{ server: { id: 'local-1', name: 'Local host', hostname: 'localhost', isLocal: true } },
+		];
+		const project = {
+			id: 'new-project',
+			name: 'Deployment project',
+			slug: 'deployment-project',
+			description: '',
+			serverId: 'local-1',
+			status: 'active' as const,
+			domainCount: 0,
+			createdAt: '',
+			updatedAt: '',
+			websites: [],
+		};
+		mocks.createProject.mockImplementation(async () => {
+			mocks.projects = [project];
+			return { data: project, error: null };
+		});
+		render(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite initialType="github-compose" />
+			</RuntimeProvider>,
+		);
+
+		expect(await screen.findByRole('button', { name: 'Create GitHub App' })).toBeTruthy();
+		mocks.github = { configured: true, slug: 'fixture', installations: [] };
+		fireEvent.click(screen.getByRole('button', { name: 'Refresh GitHub connection' }));
+		const install = await screen.findByRole('link', {
+			name: 'Install or manage repository access',
+		});
+		expect(install.getAttribute('href')).toBe(
+			'https://github.com/apps/fixture/installations/new',
+		);
+		expect(install.getAttribute('target')).toBe('_blank');
+		mocks.github = { ...mocks.github, installations: [{ id: 1, account: 'owner' }] };
+		fireEvent.click(screen.getByRole('button', { name: 'Refresh GitHub connection' }));
+		await screen.findByRole('combobox', { name: 'GitHub account' });
+
+		fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+		fireEvent.change(await screen.findByLabelText('Project name'), {
+			target: { value: project.name },
+		});
+		fireEvent.submit(screen.getByRole('button', { name: 'Create project' }).closest('form')!);
+		await waitFor(() =>
+			expect(screen.getByRole('combobox', { name: 'Project' }).textContent).toContain(
+				project.name,
+			),
+		);
+		expect(mocks.createProject).toHaveBeenCalledWith({
+			data: { name: project.name, description: '', serverId: 'local-1' },
+		});
+		expect(mocks.addWebsite).not.toHaveBeenCalled();
 		fireEvent.click(screen.getByRole('button', { name: 'All website types' }));
-		expect(await screen.findByRole('heading', { name: 'Add a website' })).toBeTruthy();
+		expect(mocks.navigate).toHaveBeenLastCalledWith({
+			to: '/websites/new',
+			search: { projectId: project.id },
+		});
 	});
 
 	it('auto-selects local server even when servers finish loading after editing fields', async () => {
@@ -530,11 +590,10 @@ describe('CreateHostedWebsite defaults', () => {
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
 			>
-				<CreateHostedWebsite />
+				<CreateHostedWebsite initialType="wordpress" />
 			</RuntimeProvider>,
 		);
 
-		fireEvent.click(screen.getByRole('button', { name: /WordPress/i }));
 		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
 		fireEvent.change(nameInput, { target: { value: 'custom-site' } });
 
@@ -591,11 +650,10 @@ describe('CreateHostedWebsite defaults', () => {
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
 			>
-				<CreateHostedWebsite />
+				<CreateHostedWebsite initialType="default-nginx" />
 			</RuntimeProvider>,
 		);
 
-		fireEvent.click(screen.getByRole('button', { name: /Default Nginx site/i }));
 		const nameInput = (await screen.findByLabelText('Website name')) as HTMLInputElement;
 		const titleInput = screen.getByLabelText('Site title') as HTMLInputElement;
 		const hostnameInput = screen.getByLabelText('Primary hostname') as HTMLInputElement;
@@ -633,7 +691,7 @@ describe('CreateHostedWebsite defaults', () => {
 			},
 		];
 
-		render(
+		const { rerender } = render(
 			<RuntimeProvider
 				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
 			>
@@ -647,7 +705,13 @@ describe('CreateHostedWebsite defaults', () => {
 			search: { projectId: 'proj-42' },
 		});
 
-		fireEvent.click(screen.getByRole('button', { name: /Default Nginx site/i }));
+		rerender(
+			<RuntimeProvider
+				value={{ user: { id: 'u1', name: 'Owner', email: 'owner@example.com' } }}
+			>
+				<CreateHostedWebsite initialType="default-nginx" initialProjectId="proj-42" />
+			</RuntimeProvider>,
+		);
 		await waitFor(() =>
 			expect(screen.getByRole('combobox', { name: 'Project' }).textContent).toContain(
 				'Client Portal',

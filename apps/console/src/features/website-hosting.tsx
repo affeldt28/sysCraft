@@ -46,6 +46,7 @@ import {
 	inspectWebsiteTls,
 	mutateWebsite,
 } from '@/lib/websites.functions';
+import { DeploymentProjectPicker } from './deployment-project-picker';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 import { CreateGithubWebsite } from './github';
@@ -382,6 +383,14 @@ type WebsiteOptionId =
 	| 'github-compose'
 	| 'git-repo';
 
+const websiteCreationPaths = {
+	'default-nginx': '/websites/new/nginx',
+	wordpress: '/websites/new/wordpress',
+	'github-static': '/websites/new/github-static',
+	'github-compose': '/websites/new/github-compose',
+	'git-repo': '/websites/new/deployments',
+} as const satisfies Record<WebsiteOptionId, string>;
+
 function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
 	if (visible) {
 		return (
@@ -627,9 +636,7 @@ export function CreateHostedWebsite({
 	initialType?: 'default-nginx' | 'wordpress' | 'github-static' | 'github-compose';
 	initialProjectId?: string;
 } = {}) {
-	const [activeType, setActiveType] = useState<
-		'default-nginx' | 'wordpress' | 'github-static' | 'github-compose' | null
-	>(initialType ?? null);
+	const activeType = initialType ?? null;
 	const navigate = useNavigate(),
 		cache = useQueryClient();
 	const { user } = useRuntime();
@@ -830,23 +837,25 @@ export function CreateHostedWebsite({
 			/>
 		</Field>
 	);
-	const handleSelectOption = (option: WebsiteOptionId) => {
-		if (option === 'git-repo') {
-			void navigate({
-				to: '/websites/new/deployments',
-				search: values.projectId ? { projectId: values.projectId } : {},
-			});
-			return;
-		}
-		setActiveType(option);
-	};
+	const allWebsiteTypes = () =>
+		void navigate({
+			to: '/websites/new',
+			search: values.projectId ? { projectId: values.projectId } : {},
+		});
+	const handleSelectOption = (option: WebsiteOptionId) =>
+		void navigate({
+			to: websiteCreationPaths[option],
+			search: values.projectId ? { projectId: values.projectId } : {},
+		});
 	if (activeType === 'github-static' || activeType === 'github-compose')
 		return (
 			<CreateGithubWebsite
 				type={activeType}
 				defaults={defaults}
 				projectId={values.projectId || undefined}
-				onBack={() => setActiveType(null)}
+				onBack={(projectId) =>
+					void navigate({ to: '/websites/new', search: projectId ? { projectId } : {} })
+				}
 			/>
 		);
 	if (activeType === null) {
@@ -935,7 +944,7 @@ export function CreateHostedWebsite({
 					<Button
 						type="button"
 						variant="outline"
-						onClick={() => setActiveType(null)}
+						onClick={allWebsiteTypes}
 						disabled={create.isPending}
 					>
 						<ArrowLeft size={14} aria-hidden="true" />
@@ -1030,27 +1039,13 @@ export function CreateHostedWebsite({
 													))}
 												</SearchableSelect>
 											</Field>
-											<Field label="Project">
-												<SearchableSelect
-													aria-label="Project"
-													value={values.projectId}
-													onChange={(e) =>
-														setValues((prev) => ({
-															...prev,
-															projectId: e.target.value,
-														}))
-													}
-												>
-													<option value="">
-														No project (standalone website)
-													</option>
-													{(projectsQuery.data ?? []).map((proj) => (
-														<option key={proj.id} value={proj.id}>
-															{proj.name}
-														</option>
-													))}
-												</SearchableSelect>
-											</Field>
+											<DeploymentProjectPicker
+												value={values.projectId}
+												serverId={effectiveServerId}
+												onChange={(projectId) =>
+													setValues((prev) => ({ ...prev, projectId }))
+												}
+											/>
 										</div>
 									</div>
 								</Card>
@@ -1162,7 +1157,7 @@ export function CreateHostedWebsite({
 				<Button
 					type="button"
 					variant="outline"
-					onClick={() => setActiveType(null)}
+					onClick={allWebsiteTypes}
 					disabled={create.isPending}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
@@ -1326,27 +1321,13 @@ export function CreateHostedWebsite({
 													</p>
 												)}
 										</div>
-										<Field label="Project">
-											<SearchableSelect
-												aria-label="Project"
-												value={values.projectId}
-												onChange={(e) =>
-													setValues((prev) => ({
-														...prev,
-														projectId: e.target.value,
-													}))
-												}
-											>
-												<option value="">
-													No project (standalone website)
-												</option>
-												{(projectsQuery.data ?? []).map((proj) => (
-													<option key={proj.id} value={proj.id}>
-														{proj.name}
-													</option>
-												))}
-											</SearchableSelect>
-										</Field>
+										<DeploymentProjectPicker
+											value={values.projectId}
+											serverId={effectiveServerId}
+											onChange={(projectId) =>
+												setValues((prev) => ({ ...prev, projectId }))
+											}
+										/>
 									</div>
 
 									<div className="space-y-3 border-t border-border pt-3">
