@@ -9,6 +9,7 @@ import {
 	servicesSchema,
 	systemInfoSchema,
 	systemMetricsSchema,
+	websiteHostnameSchema,
 } from '@syscraft/api-contract';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
@@ -304,12 +305,33 @@ export async function containerLogs(
 	});
 	return logs;
 }
-export async function saveSettings(value: { appName: string }, actor: string) {
+export async function saveSettings(
+	value: { appName: string; defaultDomain?: string },
+	actor: string,
+) {
+	const rawDomain = value.defaultDomain;
+	const normalizedDomain =
+		rawDomain === undefined
+			? undefined
+			: rawDomain.trim() === ''
+				? ''
+				: websiteHostnameSchema.parse(rawDomain);
+	let savedValue = { appName: value.appName, defaultDomain: normalizedDomain ?? '' };
 	await database().db.transaction(async (tx) => {
+		const [existing] = await tx.select().from(settings).where(eq(settings.key, 'general'));
+		const existingDomain =
+			typeof existing?.value.defaultDomain === 'string' ? existing.value.defaultDomain : '';
+		savedValue = {
+			appName: value.appName,
+			defaultDomain: normalizedDomain ?? existingDomain,
+		};
 		await tx
 			.insert(settings)
-			.values({ key: 'general', value })
-			.onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+			.values({ key: 'general', value: savedValue })
+			.onConflictDoUpdate({
+				target: settings.key,
+				set: { value: savedValue, updatedAt: new Date() },
+			});
 		await tx.insert(auditEvents).values({
 			id: crypto.randomUUID(),
 			actor,
@@ -319,12 +341,13 @@ export async function saveSettings(value: { appName: string }, actor: string) {
 			result: 'Success',
 		});
 	});
-	return value;
+	return savedValue;
 }
 export async function preferences() {
 	const [row] = await database().db.select().from(settings).where(eq(settings.key, 'general'));
 	return {
 		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'SysCraft',
+		defaultDomain: typeof row?.value.defaultDomain === 'string' ? row.value.defaultDomain : '',
 		endpoints: Object.keys(enrollments(process.env)),
 	};
 }

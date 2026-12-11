@@ -1,4 +1,4 @@
-import { operationInputSchema } from '@syscraft/api-contract';
+import { operationInputSchema, websiteHostnameSchema } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
@@ -56,8 +56,17 @@ export const getLiveLogs = createServerFn({ method: 'POST' })
 export const getPreferences = createServerFn({ method: 'GET' }).handler(() =>
 	run('settings.read', async () => (await import('./server/infrastructure')).preferences()),
 );
+const defaultDomainSchema = z.union([z.literal(''), websiteHostnameSchema]);
+
 export const updatePreferences = createServerFn({ method: 'POST' })
-	.validator(z.object({ appName: z.string().trim().min(1).max(80) }).strict())
+	.validator(
+		z
+			.object({
+				appName: z.string().trim().min(1).max(80),
+				defaultDomain: z.string().trim().pipe(defaultDomainSchema).optional(),
+			})
+			.strict(),
+	)
 	.handler(({ data }) =>
 		run('settings.update', async (actor) =>
 			(await import('./server/infrastructure')).saveSettings(data, actor),

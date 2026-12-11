@@ -736,12 +736,26 @@ export function LiveSettings() {
 				<Card>
 					<FieldsForm
 						successMessage="Settings saved."
-						initial={{ appName: query.data.appName }}
-						fields={[{ name: 'appName', label: 'Application name', required: true }]}
+						initial={{
+							appName: query.data.appName,
+							defaultDomain: query.data.defaultDomain ?? '',
+						}}
+						fields={[
+							{ name: 'appName', label: 'Application name', required: true },
+							{
+								name: 'defaultDomain',
+								label: 'Default website domain',
+								placeholder: 'mydomain.com',
+								hint: 'Optional base domain used to generate default hostnames such as <random>.mydomain.com.',
+							},
+						]}
 						onSave={async (values) => {
 							unwrap(
 								await updatePreferences({
-									data: { appName: values.appName ?? 'SysCraft' },
+									data: {
+										appName: values.appName ?? 'SysCraft',
+										defaultDomain: (values.defaultDomain ?? '').trim(),
+									},
 								}),
 							);
 							await client.invalidateQueries({ queryKey: ['preferences'] });
