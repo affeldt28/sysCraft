@@ -3,7 +3,9 @@ import { gitRuntimeConfigSchema } from './git-deployments';
 import { repositoryPathSchema, websiteHostnameSchema } from './shared';
 
 export { repositoryPathSchema, websiteHostnameSchema };
-export const phpVersionSchema = z.enum(['8.3', '8.4']);
+export const phpVersionPattern = '^[1-9][0-9]?\\.(0|[1-9][0-9]?)$';
+export const phpVersionSchema = z.string().regex(new RegExp(phpVersionPattern));
+export const builtInPhpVersions = ['8.3', '8.4'] as const;
 export const bulkPhpUpdateSchema = z
 	.object({
 		idempotencyKey: z.uuid(),

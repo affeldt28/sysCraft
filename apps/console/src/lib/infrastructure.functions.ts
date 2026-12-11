@@ -131,3 +131,11 @@ export const cancelDockerOperation = createServerFn({ method: 'POST' })
 			(await import('./server/operations')).cancelOperation(data, actor),
 		),
 	);
+
+export const addPhpVersion = createServerFn({ method: 'POST' })
+	.validator(phpVersionSchema)
+	.handler(({ data }) =>
+		run('php.version.register', async (actor) =>
+			(await import('./server/php-versions')).registerPhpVersion(data, actor),
+		),
+	);

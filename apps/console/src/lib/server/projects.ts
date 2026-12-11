@@ -14,6 +14,7 @@ import { database } from './db';
 import { auditEvents, projects, servers, user, websiteDomains, websites } from './db/schema';
 import { ControlError } from './errors';
 import { server } from './infrastructure';
+import { assertPhpVersionRegistered } from './php-versions';
 import { publicWebsite } from './websites';
 
 type DbTx = Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0];
@@ -229,6 +230,7 @@ export async function createProject(value: ProjectCreate, actor: string) {
 export async function updateProject(value: ProjectUpdate, actor: string) {
 	await administrator(actor);
 	const input = projectUpdateSchema.parse(value);
+	if (input.defaultPhpVersion) await assertPhpVersionRegistered(input.defaultPhpVersion);
 	if (input.serverId) {
 		await server(input.serverId);
 	}

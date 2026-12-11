@@ -67,7 +67,16 @@ export function LiveSecurityNotifications() {
 								value: (row) => `${row.title} ${row.message}`,
 								render: (row) => (
 									<div>
-										<p className="font-medium">{row.title}</p>
+										{row.resourceType === 'php' ? (
+											<NavLink
+												href="/php"
+												className="font-medium text-accent-text hover:underline"
+											>
+												{row.title}
+											</NavLink>
+										) : (
+											<p className="font-medium">{row.title}</p>
+										)}
 										<p className="text-xs text-muted-foreground">
 											{row.message}
 										</p>

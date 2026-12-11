@@ -460,7 +460,7 @@ CREATE TABLE "projects" (
 	"deleted_at" timestamp with time zone,
 	CONSTRAINT "projects_slug_unique" UNIQUE("slug"),
 	CONSTRAINT "projects_status" CHECK ("projects"."status" IN ('active','suspended')),
-	CONSTRAINT "projects_default_php_version" CHECK ("projects"."default_php_version" IN ('8.3','8.4'))
+	CONSTRAINT "projects_default_php_version" CHECK ("projects"."default_php_version" ~ '^[1-9][0-9]?[.](0|[1-9][0-9]?)$')
 );
 --> statement-breakpoint
 CREATE TABLE "rate_limit" (

@@ -21,6 +21,7 @@ import { database } from './db';
 import { auditEvents, servers, settings, snapshots } from './db/schema';
 import { enrollments, validateRegistration } from './enrollment';
 import { ControlError } from './errors';
+import { assertPhpVersionRegistered, listPhpVersions } from './php-versions';
 
 const INFO_CACHE_MAX = 256;
 const SNAPSHOT_PRUNE_INTERVAL_MS = 5 * 60_000;
@@ -312,6 +313,7 @@ export async function saveSettings(
 	value: { appName?: string; defaultDomain?: string; defaultPhpVersion?: PhpVersion },
 	actor: string,
 ) {
+	if (value.defaultPhpVersion) await assertPhpVersionRegistered(value.defaultPhpVersion);
 	const rawDomain = value.defaultDomain;
 	const normalizedDomain =
 		rawDomain === undefined
@@ -360,6 +362,7 @@ export async function preferences() {
 		defaultPhpVersion:
 			phpVersionSchema.safeParse(row?.value.defaultPhpVersion).data ?? defaultPhpVersion,
 		defaultDomain: typeof row?.value.defaultDomain === 'string' ? row.value.defaultDomain : '',
+		phpVersions: await listPhpVersions(),
 		endpoints: Object.keys(enrollments(process.env)),
 	};
 }

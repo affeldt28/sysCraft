@@ -51,7 +51,7 @@ it('validates controlled runtimes, domain names and PHP resource combinations', 
 	expect(
 		websiteRuntimeSchema.safeParse({
 			...wordpressRuntime.defaultConfiguration,
-			php: { ...wordpressRuntime.defaultConfiguration.php, version: '5.6' },
+			php: { ...wordpressRuntime.defaultConfiguration.php, version: '8.4-alpine' },
 		}).success,
 	).toBe(false);
 	expect(

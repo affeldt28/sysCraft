@@ -32,6 +32,16 @@ defaults. Saving a default affects future websites only. Bulk changes use the
 same runtime recreation operation as an individual website and report sites
 that are already on the requested version or could not be queued.
 
+Use **Add a PHP version** on the same page to register a branch such as
+`8.5` or `9.0`. SysCraft checks both official WordPress image tags before
+making the branch selectable. Added branches use the official Apache and CLI
+tags for that PHP branch. The built-in branches retain their pinned images.
+SysCraft checks PHP’s stable release feed daily and posts an in-app notification
+for new major and minor branches and newer patches on supported branches.
+The first successful check records the current releases as a baseline.
+[PHP release feed](https://www.php.net/releases/branches.php) ·
+[WordPress image tags](https://hub.docker.com/_/wordpress)
+
 On a WordPress website’s **Maintenance** tab, enable its schedule and select
 **Automatically refresh the WordPress container image** to check the pinned
 image tag on each run. SysCraft recreates the container only when the image ID

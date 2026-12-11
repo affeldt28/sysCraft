@@ -40,6 +40,37 @@ pub struct Runtime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<Value>,
 }
+const WORDPRESS_IMAGE_VERSION: &str = "7.1.3";
+const WORDPRESS_CLI_VERSION: &str = "2.12.0";
+
+fn valid_php_version(version: &str) -> bool {
+    let Some((major, minor)) = version.split_once('.') else {
+        return false;
+    };
+    let component = |value: &str| {
+        (1..=2).contains(&value.len())
+            && value.bytes().all(|byte| byte.is_ascii_digit())
+            && (value.len() == 1 || !value.starts_with('0'))
+    };
+    component(major) && major != "0" && component(minor)
+}
+
+fn wordpress_image(php: &str) -> String {
+    if matches!(php, "8.3" | "8.4") {
+        format!("wordpress:{WORDPRESS_IMAGE_VERSION}-php{php}-apache")
+    } else {
+        format!("wordpress:php{php}-apache")
+    }
+}
+
+fn wordpress_cli_image(php: &str) -> String {
+    if matches!(php, "8.3" | "8.4") {
+        format!("wordpress:cli-{WORDPRESS_CLI_VERSION}-php{php}")
+    } else {
+        format!("wordpress:cli-php{php}")
+    }
+}
+
 const DEFAULT_NGINX_IMAGE: &str = "nginx:1.27-alpine";
 
 impl Runtime {
@@ -66,7 +97,7 @@ impl Runtime {
         let p = &self.php;
         if self.github.is_some()
             || self.version_policy != "stable"
-            || !["8.3", "8.4"].contains(&p.version.as_str())
+            || !valid_php_version(&p.version)
             || !(32..=2048).contains(&p.memory_mib)
             || !(2..=512).contains(&p.upload_mib)
             || p.upload_mib > p.memory_mib
@@ -1034,7 +1065,7 @@ async fn wp(
             config: Box::new({
                 let mut c = config(
                     label_name(&op.resource_id, "cli"),
-                    format!("wordpress:cli-2.12.0-php{}", spec.runtime.php.version),
+                    wordpress_cli_image(&spec.runtime.php.version),
                     environment(spec, &op.resource_id),
                     vec![Mount {
                         resource_id: files.resource_id,
@@ -2014,7 +2045,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
                 config: Box::new({
                     let mut c = config(
                         label_name(&op.resource_id, "wordpress"),
-                        format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version),
+                        wordpress_image(&spec.runtime.php.version),
                         environment(spec, &op.resource_id),
                         vec![Mount {
                             resource_id: files.resource_id,
@@ -2298,7 +2329,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             None
         };
         // Pull before stopping the working runtime; download failures do not cause downtime.
-        let image = format!("wordpress:7.1.3-php{}-apache", spec.runtime.php.version);
+        let image = wordpress_image(&spec.runtime.php.version);
         let recreate = if spec.refresh_image {
             let (pulled_id, _) = crate::mutations::pull(&docker, &image, &None).await?;
             let changed = running_image.as_deref() != Some(pulled_id.as_str());
@@ -2819,6 +2850,27 @@ pub async fn diagnostics(store: &Store, id: &str) -> Value {
 #[cfg(test)]
 mod validation_tests {
     use super::*;
+    #[test]
+    fn php_branches_support_future_majors_without_accepting_image_syntax() {
+        for version in ["8.4", "8.5", "9.0", "10.12"] {
+            assert!(valid_php_version(version));
+        }
+        for version in [
+            "0.0",
+            "09.0",
+            "9.00",
+            "9.0.1",
+            "9.0-beta",
+            "docker.io/x:9.0",
+            "9.0\n",
+        ] {
+            assert!(!valid_php_version(version));
+        }
+        assert_eq!(wordpress_image("9.0"), "wordpress:php9.0-apache");
+        assert_eq!(wordpress_cli_image("9.0"), "wordpress:cli-php9.0");
+        assert_eq!(wordpress_image("8.4"), "wordpress:7.1.3-php8.4-apache");
+    }
+
     fn spec() -> WebsiteSpec {
         serde_json::from_value(json!({"server_id":uuid::Uuid::new_v4().to_string(),"title":"Test","hostnames":["test.localhost"],"runtime":{"type":"wordpress","version_policy":"stable","php":{"version":"8.4","memory_mib":128,"upload_mib":64,"execution_seconds":60,"opcache":true},"cpu_cores":1,"memory_mib":512,"restart_policy":"unless-stopped"},"secrets":{"database_password":"a".repeat(64),"admin_password":"unique-administrator-password","admin_username":"owner","admin_email":"owner@example.test","language":"en_US","salts":(["AUTH_KEY","SECURE_AUTH_KEY","LOGGED_IN_KEY","NONCE_KEY","AUTH_SALT","SECURE_AUTH_SALT","LOGGED_IN_SALT","NONCE_SALT"].into_iter().map(|key|(key,"b".repeat(64))).collect::<BTreeMap<_,_>>())},"database_root_password":"c".repeat(64),"command":"deploy","wordpress_command":null,"slug":null,"purge_data":false,"purge_database":false,"acknowledge_no_backup":false})).unwrap()
     }
@@ -2841,7 +2893,7 @@ mod validation_tests {
         s.runtime.php.memory_mib = 512;
         assert!(s.validate(&op).is_err());
         s.runtime.php.memory_mib = 128;
-        s.runtime.php.version = "5.6".into();
+        s.runtime.php.version = "8.4-alpine".into();
         assert!(s.validate(&op).is_err());
         s.runtime.php.version = "8.4".into();
         s.runtime.cpu_cores = f64::NAN;

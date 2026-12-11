@@ -39,6 +39,7 @@ import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { fingerprint, seal, unseal } from './operation-security';
 import { ensureWorker, publicOperation } from './operations';
+import { assertPhpVersionRegistered } from './php-versions';
 
 export const wordpressRuntime = {
 	type: 'wordpress' as const,
@@ -330,6 +331,8 @@ export async function reserveWebsite(
 		restore?: { siteId: string; source: Record<string, unknown> };
 	},
 ) {
+	if (input.runtime.type === 'wordpress' && !restore)
+		await assertPhpVersionRegistered(input.runtime.php.version, tx);
 	const hosts = [
 		input.hostname,
 		...(input.developmentHostname ? [input.developmentHostname] : []),
@@ -508,6 +511,12 @@ async function enqueueWebsite(
 		throw new ControlError('validation_error');
 	if (options?.runtime && options.runtime.type !== row.runtime.type)
 		throw new ControlError('validation_error');
+	if (
+		options?.runtime?.type === 'wordpress' &&
+		options.runtime.php.version !== row.runtime.php.version
+	) {
+		await assertPhpVersionRegistered(options.runtime.php.version);
+	}
 	const github = (options?.runtime ?? row.runtime).github;
 	const githubToken =
 		github && ['deploy', 'configure'].includes(command)
@@ -766,6 +775,7 @@ export async function bulkUpdatePhpVersions(
 	actor: string,
 ) {
 	const input = bulkPhpUpdateSchema.parse(value);
+	await assertPhpVersionRegistered(input.version);
 	const sites = await database()
 		.db.select()
 		.from(websites)

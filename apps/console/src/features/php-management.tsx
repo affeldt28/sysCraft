@@ -1,11 +1,17 @@
-import { defaultPhpVersion, type PhpVersion, phpVersionSchema } from '@syscraft/api-contract';
+import {
+	builtInPhpVersions,
+	defaultPhpVersion,
+	type PhpVersion,
+	phpVersionSchema,
+} from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Card, DataTable, NavLink, PageHeader, useFeedback } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { getPreferences, updatePreferences } from '@/lib/infrastructure.functions';
+import { addPhpVersion, getPreferences, updatePreferences } from '@/lib/infrastructure.functions';
 import { updateProject } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsites, updateWebsitePhpVersions } from '@/lib/websites.functions';
@@ -19,7 +25,6 @@ export function PhpDefault({
 	const preferences = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
-		enabled: !project,
 	});
 	const current = project
 		? (project.defaultPhpVersion ?? '')
@@ -67,7 +72,7 @@ export function PhpDefault({
 						disabled={save.isPending || (!project && !preferences.data)}
 					>
 						{project && <option value="">Use global default</option>}
-						{phpVersionSchema.options.map((item) => (
+						{(preferences.data?.phpVersions ?? builtInPhpVersions).map((item) => (
 							<option key={item} value={item}>
 								PHP {item}
 							</option>
@@ -95,6 +100,20 @@ export function PhpManagement() {
 	const cache = useQueryClient();
 	const { confirm } = useFeedback();
 	const [version, setVersion] = useState<PhpVersion>(defaultPhpVersion);
+	const [newVersion, setNewVersion] = useState('');
+	const preferences = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+	});
+	const register = useMutation({
+		mutationFn: async (branch: string) => unwrap(await addPhpVersion({ data: branch })),
+		onSuccess: async (result) => {
+			if (result.status === 'registered') {
+				await cache.invalidateQueries({ queryKey: ['preferences'] });
+				setNewVersion('');
+			}
+		},
+	});
 	const sites = useQuery({
 		queryKey: ['websites'],
 		queryFn: async () => unwrap(await getWebsites()),
@@ -137,6 +156,61 @@ export function PhpManagement() {
 			/>
 			<div className="space-y-5">
 				<PhpDefault />
+				<Card
+					title="Add a PHP version"
+					description="Enter a major.minor branch. SysCraft checks for matching official WordPress runtime and command-line images."
+				>
+					<form
+						className="flex flex-wrap items-end gap-3"
+						onSubmit={(event) => {
+							event.preventDefault();
+							const parsed = phpVersionSchema.safeParse(newVersion.trim());
+							if (parsed.success && !register.isPending) register.mutate(parsed.data);
+						}}
+					>
+						<label className="block min-w-48 space-y-2 text-sm">
+							<span>New PHP version</span>
+							<Input
+								required
+								value={newVersion}
+								placeholder="9.0"
+								maxLength={5}
+								disabled={register.isPending}
+								onChange={(event) => {
+									setNewVersion(event.target.value);
+									register.reset();
+								}}
+							/>
+						</label>
+						<Button
+							type="submit"
+							disabled={
+								register.isPending ||
+								!phpVersionSchema.safeParse(newVersion.trim()).success
+							}
+						>
+							{register.isPending ? 'Checking images…' : 'Add PHP version'}
+						</Button>
+					</form>
+					{register.data?.status === 'registered' && (
+						<p role="status" className="mt-3 text-sm">
+							PHP version is available to select.
+						</p>
+					)}
+					{register.data?.status === 'missing_images' && (
+						<FieldError className="mt-3">
+							The matching WordPress images are unavailable for this PHP branch.
+						</FieldError>
+					)}
+					{register.data?.status === 'registry_unavailable' && (
+						<FieldError className="mt-3">
+							Docker Hub could not verify the images. Try again later.
+						</FieldError>
+					)}
+					{register.error && (
+						<FieldError className="mt-3">{register.error.message}</FieldError>
+					)}
+				</Card>
 				<Card title="WordPress websites">
 					<div className="mb-4 flex flex-wrap items-end gap-3">
 						<label className="block min-w-48 space-y-2 text-sm">
@@ -149,11 +223,13 @@ export function PhpManagement() {
 								}
 								disabled={update.isPending}
 							>
-								{phpVersionSchema.options.map((item) => (
-									<option key={item} value={item}>
-										PHP {item}
-									</option>
-								))}
+								{(preferences.data?.phpVersions ?? builtInPhpVersions).map(
+									(item) => (
+										<option key={item} value={item}>
+											PHP {item}
+										</option>
+									),
+								)}
 							</SearchableSelect>
 						</label>
 						<Button

@@ -257,13 +257,13 @@ Icon provider attribution and license notices are retained in the source catalog
 ## Build stats
 
 <!-- BEGIN:build-stats -->
-SysCraft currently comprises **95,001 lines of source code** (77,264 production + 17,737 test/verification lines across 449 source files; 109,838 tracked text lines including docs and config) over **186 commits** (~1.15B recorded tokens).
+SysCraft currently comprises **95,418 lines of source code** (77,597 production + 17,821 test/verification lines across 451 source files; 110,265 tracked text lines including docs and config) over **187 commits** (~1.17B recorded tokens).
 
-- **Languages:** 59,840 TypeScript/TSX · 29,745 Rust · 5,416 Python/SQL/Shell/CSS
+- **Languages:** 60,205 TypeScript/TSX · 29,797 Rust · 5,416 Python/SQL/Shell/CSS
 
 | Model | Agent | Commits | Lines Added | Lines Removed | Tokens |
 | --- | --- | ---: | ---: | ---: | ---: |
-| **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 74 | +18,077 | -8,906 | 533.7M |
+| **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 75 | +18,546 | -8,948 | 554.1M |
 | **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 67 | +40,483 | -2,480 | 147.3M |
 | **GPT-6.1-Sol** (`gpt-6.1-sol`) | OpenAI Codex | 41 | +96,899 | -36,429 | 470.7M |
 

@@ -1,4 +1,5 @@
 import {
+	builtInPhpVersions,
 	defaultPhpVersion,
 	type WebsiteCommand,
 	type WebsiteRuntime,
@@ -80,7 +81,9 @@ function RuntimeFields({
 	value,
 	onChange,
 	onPhpVersionChange,
+	versions,
 }: {
+	versions?: readonly string[];
 	value: WebsiteRuntime;
 	onPhpVersionChange?: (version: WebsiteRuntime['php']['version']) => void;
 	onChange: (value: WebsiteRuntime) => void;
@@ -97,8 +100,13 @@ function RuntimeFields({
 						onChange({ ...value, php: { ...value.php, version } });
 					}}
 				>
-					<option value="8.4">PHP 8.4</option>
-					<option value="8.3">PHP 8.3</option>
+					{[...new Set([...(versions ?? builtInPhpVersions), value.php.version])].map(
+						(version) => (
+							<option key={version} value={version}>
+								PHP {version}
+							</option>
+						),
+					)}
 				</SearchableSelect>
 			</Field>
 			{(
@@ -595,7 +603,7 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 		title: 'WordPress',
 		badge: 'Recommended',
 		recommended: true,
-		tags: ['PHP 8.4', 'MariaDB', 'Staging'],
+		tags: ['PHP', 'MariaDB', 'Staging'],
 		cta: 'Configure WordPress site',
 		description:
 			'Managed WordPress with persistent storage, isolated database credentials, and one-click staging.',
@@ -1641,6 +1649,7 @@ export function CreateHostedWebsite({
 											value={runtime}
 											onChange={setRuntime}
 											onPhpVersionChange={setPhpOverride}
+											versions={preferencesQuery.data?.phpVersions}
 										/>
 									</div>
 								)}
@@ -1800,6 +1809,11 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 		queryKey: ['websites'],
 		queryFn: async () => unwrap(await getWebsites()),
 		enabled: tab === 'domains',
+	});
+	const phpPreferences = useQuery({
+		queryKey: ['preferences'],
+		queryFn: async () => unwrap(await getPreferences()),
+		enabled: tab === 'settings',
 	});
 	const [alias, setAlias] = useState('');
 	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
@@ -2541,6 +2555,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						</p>
 						<RuntimeFields
 							value={runtimeDraft ?? site.runtime}
+							versions={phpPreferences.data?.phpVersions}
 							onChange={setRuntimeDraft}
 						/>
 						<label className="block mt-4 text-sm">

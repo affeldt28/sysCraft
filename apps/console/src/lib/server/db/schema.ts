@@ -222,7 +222,7 @@ export const projects = pgTable(
 			.notNull()
 			.references(() => servers.id),
 		status: text('status').notNull().default('active'),
-		defaultPhpVersion: text('default_php_version').$type<'8.3' | '8.4'>(),
+		defaultPhpVersion: text('default_php_version'),
 		createdBy: text('created_by')
 			.notNull()
 			.references(() => user.id),
@@ -233,7 +233,10 @@ export const projects = pgTable(
 	(table) => [
 		index('projects_server').on(table.serverId),
 		check('projects_status', sql`${table.status} IN ('active','suspended')`),
-		check('projects_default_php_version', sql`${table.defaultPhpVersion} IN ('8.3','8.4')`),
+		check(
+			'projects_default_php_version',
+			sql`${table.defaultPhpVersion} ~ '^[1-9][0-9]?[.](0|[1-9][0-9]?)$'`,
+		),
 	],
 );
 

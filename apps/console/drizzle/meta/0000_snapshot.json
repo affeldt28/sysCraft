@@ -1,5 +1,5 @@
 {
-	"id": "e8a211e7-1ac4-454d-b987-ed2db6c74cef",
+	"id": "633f2be6-674b-4c01-aa79-8bba3c0804d7",
 	"prevId": "00000000-0000-0000-0000-000000000000",
 	"version": "7",
 	"dialect": "postgresql",
@@ -4183,7 +4183,7 @@
 				},
 				"projects_default_php_version": {
 					"name": "projects_default_php_version",
-					"value": "\"projects\".\"default_php_version\" IN ('8.3','8.4')"
+					"value": "\"projects\".\"default_php_version\" ~ '^[1-9][0-9]?[.](0|[1-9][0-9]?)$'"
 				}
 			},
 			"isRLSEnabled": false
