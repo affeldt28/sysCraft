@@ -139,3 +139,9 @@ export const addPhpVersion = createServerFn({ method: 'POST' })
 			(await import('./server/php-versions')).registerPhpVersion(data, actor),
 		),
 	);
+
+export const getPhpReleaseStatus = createServerFn({ method: 'GET' }).handler(() =>
+	run('php.releases.read', async () =>
+		(await import('./server/php-versions')).getPhpReleaseStatus(),
+	),
+);

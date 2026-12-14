@@ -15,7 +15,7 @@ const releaseSchema = z
 	.object({
 		branch: phpVersionSchema,
 		latest: z.string().regex(/^[1-9][0-9]?\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]*)$/),
-		state: z.enum(['stable', 'security']),
+		state: z.enum(['stable', 'security', 'eol']),
 	})
 	.refine((release) => release.latest.startsWith(`${release.branch}.`));
 
@@ -83,12 +83,29 @@ export async function registerPhpVersion(raw: string, actor: string) {
 	});
 }
 
+const cachedReleases = z.array(releaseSchema);
+
+export async function getPhpReleaseStatus() {
+	const [row] = await database().db.select().from(settings).where(eq(settings.key, releasesKey));
+	const releases = cachedReleases.safeParse(row?.value.releases);
+	schedulePhpReleaseMonitoring();
+	return {
+		releases: releases.data ?? [],
+		checkedAt: releases.success && row ? row.updatedAt.toISOString() : null,
+	};
+}
+
 export async function checkPhpReleases(now = new Date()) {
 	const [cached] = await database()
 		.db.select()
 		.from(settings)
 		.where(eq(settings.key, releasesKey));
-	if (cached && now.getTime() - cached.updatedAt.getTime() < checkInterval) return;
+	if (
+		cached &&
+		cachedReleases.safeParse(cached.value.releases).success &&
+		now.getTime() - cached.updatedAt.getTime() < checkInterval
+	)
+		return;
 	const response = await fetch('https://www.php.net/releases/branches.php', {
 		redirect: 'error',
 		signal: AbortSignal.timeout(8000),
@@ -101,16 +118,23 @@ export async function checkPhpReleases(now = new Date()) {
 			return parsed.success ? [parsed.data] : [];
 		})
 		.sort((a, b) => compareVersions(a.branch, b.branch));
-	if (!releases.length) throw new Error('PHP release feed contains no supported branches');
+	if (!releases.some(({ state }) => state !== 'eol'))
+		throw new Error('PHP release feed contains no supported branches');
 
 	await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711824)`);
 		const [current] = await tx.select().from(settings).where(eq(settings.key, releasesKey));
-		if (current && now.getTime() - current.updatedAt.getTime() < checkInterval) return;
+		if (
+			current &&
+			cachedReleases.safeParse(current.value.releases).success &&
+			now.getTime() - current.updatedAt.getTime() < checkInterval
+		)
+			return;
 		const history =
 			z.record(phpVersionSchema, z.string()).safeParse(current?.value.latest).data ?? {};
 		const majors = new Set(Object.keys(history).map((branch) => branch.split('.')[0]));
-		for (const { branch, latest } of releases) {
+		for (const { branch, latest, state } of releases) {
+			if (state === 'eol') continue;
 			const previous = history[branch];
 			if (previous && compareVersions(latest, previous) <= 0) continue;
 			const major = branch.split('.')[0];
@@ -132,7 +156,7 @@ export async function checkPhpReleases(now = new Date()) {
 			history[branch] = latest;
 			majors.add(major);
 		}
-		const value = { latest: history };
+		const value = { latest: history, releases };
 		await tx
 			.insert(settings)
 			.values({ key: releasesKey, value, updatedAt: now })

@@ -7,11 +7,17 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Card, DataTable, NavLink, PageHeader, useFeedback } from '@/components/shared/ui';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { addPhpVersion, getPreferences, updatePreferences } from '@/lib/infrastructure.functions';
+import {
+	addPhpVersion,
+	getPhpReleaseStatus,
+	getPreferences,
+	updatePreferences,
+} from '@/lib/infrastructure.functions';
 import { updateProject } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsites, updateWebsitePhpVersions } from '@/lib/websites.functions';
@@ -98,13 +104,32 @@ export function PhpDefault({
 
 export function PhpManagement() {
 	const cache = useQueryClient();
-	const { confirm } = useFeedback();
+	const { confirm, run } = useFeedback();
 	const [version, setVersion] = useState<PhpVersion>(defaultPhpVersion);
 	const [newVersion, setNewVersion] = useState('');
 	const preferences = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
 	});
+	const releaseStatus = useQuery({
+		queryKey: ['php-releases'],
+		queryFn: async () => unwrap(await getPhpReleaseStatus()),
+		refetchInterval: 60_000,
+	});
+	const registered: readonly string[] = preferences.data?.phpVersions ?? builtInPhpVersions;
+	const releases = (releaseStatus.data?.releases ?? []).slice().reverse();
+	const newest = releases.find((release) => release.state !== 'eol')?.branch;
+	const deprecation = (branch: string) =>
+		releases.find((release) => release.branch === branch)?.state === 'eol';
+	const branchLabel = (branch: string) => (
+		<span className="inline-flex flex-wrap items-center gap-2">
+			<code>{branch}</code>
+			{deprecation(branch) && (
+				<Badge className="bg-warning-surface text-warning">Deprecated</Badge>
+			)}
+		</span>
+	);
+
 	const register = useMutation({
 		mutationFn: async (branch: string) => unwrap(await addPhpVersion({ data: branch })),
 		onSuccess: async (result) => {
@@ -169,7 +194,7 @@ export function PhpManagement() {
 						}}
 					>
 						<label className="block min-w-48 space-y-2 text-sm">
-							<span>New PHP version</span>
+							<span className="mb-3 block">New PHP version</span>
 							<Input
 								required
 								value={newVersion}
@@ -210,6 +235,97 @@ export function PhpManagement() {
 					{register.error && (
 						<FieldError className="mt-3">{register.error.message}</FieldError>
 					)}
+				</Card>
+				<Card title="PHP releases">
+					<div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+						<a
+							href="https://www.php.net/releases/?view=supported"
+							target="_blank"
+							rel="noreferrer"
+							className="text-sm text-accent-text underline underline-offset-4"
+						>
+							Current PHP releases on PHP.net
+						</a>
+						<p className="text-sm text-muted-foreground" role="status">
+							{releaseStatus.isError
+								? 'Release status could not be loaded.'
+								: releaseStatus.data?.checkedAt
+									? `Last checked ${new Date(releaseStatus.data.checkedAt).toLocaleString()}`
+									: 'Waiting for the automatic release check.'}
+						</p>
+					</div>
+					<ul className="divide-y divide-border">
+						{releases
+							.filter(
+								(release) =>
+									release.state !== 'eol' || registered.includes(release.branch),
+							)
+							.map((release) => (
+								<li
+									className="flex flex-wrap items-center justify-between gap-2 py-2"
+									key={release.branch}
+								>
+									<div className="flex flex-wrap items-center gap-2 text-sm">
+										{branchLabel(release.branch)}
+										<code
+											className="text-muted-foreground"
+											aria-label="Latest release"
+										>
+											{release.latest}
+										</code>
+										{registered.includes(release.branch) && (
+											<Badge className="bg-muted text-muted-foreground">
+												Registered
+											</Badge>
+										)}
+										{newest === release.branch && (
+											<Badge className="bg-accent text-accent-foreground">
+												Newest branch
+											</Badge>
+										)}
+										{release.state === 'security' && (
+											<Badge className="bg-muted text-muted-foreground">
+												Security fixes only
+											</Badge>
+										)}
+									</div>
+									<div className="flex flex-wrap gap-2">
+										<Button
+											type="button"
+											variant="outline"
+											aria-label={`Copy PHP branch ${release.branch}`}
+											onClick={() =>
+												void run(
+													() =>
+														navigator.clipboard.writeText(
+															release.branch,
+														),
+													`Copied ${release.branch}`,
+												)
+											}
+										>
+											Copy branch
+										</Button>
+										<Button
+											type="button"
+											variant="ghost"
+											aria-label={`Copy PHP release ${release.latest}`}
+											onClick={() =>
+												void run(
+													() =>
+														navigator.clipboard.writeText(
+															release.latest,
+														),
+													`Copied ${release.latest}`,
+												)
+											}
+										>
+											Copy release
+										</Button>
+									</div>
+								</li>
+							))}
+					</ul>
 				</Card>
 				<Card title="WordPress websites">
 					<div className="mb-4 flex flex-wrap items-end gap-3">
@@ -273,11 +389,16 @@ export function PhpManagement() {
 								label: 'Observed PHP',
 								value: (site) =>
 									site.observation?.runtime.php.version ?? 'Unavailable',
+								render: (site) =>
+									site.observation
+										? branchLabel(site.observation.runtime.php.version)
+										: 'Unavailable',
 							},
 							{
 								key: 'desired',
 								label: 'Configured PHP',
 								value: (site) => site.runtime.php.version,
+								render: (site) => branchLabel(site.runtime.php.version),
 							},
 							{
 								key: 'status',

@@ -9,6 +9,7 @@ import { listNotifications } from './notifications';
 import {
 	assertPhpVersionRegistered,
 	checkPhpReleases,
+	getPhpReleaseStatus,
 	listPhpVersions,
 	registerPhpVersion,
 } from './php-versions';
@@ -46,7 +47,9 @@ it('checks official images, registers future branches and notifies once about up
 
 		const baseline = new Date('2026-01-01T00:00:00Z');
 		const patch = { branch: '8.4', latest: '8.4.10', state: 'stable' };
-		fetch.mockResolvedValueOnce(Response.json([patch]));
+		fetch.mockResolvedValueOnce(
+			Response.json([patch, { branch: '8.3', latest: '8.3.40', state: 'security' }]),
+		);
 		await checkPhpReleases(baseline);
 		expect(await listNotifications()).toHaveLength(0);
 
@@ -54,12 +57,22 @@ it('checks official images, registers future branches and notifies once about up
 		fetch.mockImplementation(async () =>
 			Response.json([
 				{ ...patch, latest: '8.4.11' },
+				{ branch: '8.3', latest: '8.3.40', state: 'eol' },
 				{ branch: '8.5', latest: '8.5.0', state: 'stable' },
 				{ branch: '9.0', latest: '9.0.0', state: 'stable' },
 				{ branch: '10.0', latest: '10.0.0beta1', state: 'beta' },
 			]),
 		);
 		await Promise.all([checkPhpReleases(newer), checkPhpReleases(newer)]);
+		expect(await getPhpReleaseStatus()).toMatchObject({
+			checkedAt: newer.toISOString(),
+			releases: [
+				{ branch: '8.3', latest: '8.3.40', state: 'eol' },
+				{ branch: '8.4', latest: '8.4.11', state: 'stable' },
+				{ branch: '8.5', latest: '8.5.0', state: 'stable' },
+				{ branch: '9.0', latest: '9.0.0', state: 'stable' },
+			],
+		});
 		expect((await listNotifications()).map(({ title }) => title).sort()).toEqual([
 			'New PHP major version available: 9.0.0',
 			'New PHP version available: 8.5.0',
