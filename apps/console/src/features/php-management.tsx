@@ -10,6 +10,7 @@ import { Card, DataTable, NavLink, PageHeader, useFeedback } from '@/components/
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
+import { Plus, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -105,7 +106,7 @@ export function PhpDefault({
 
 export function PhpManagement() {
 	const cache = useQueryClient();
-	const { confirm, run } = useFeedback();
+	const { busy, confirm, run } = useFeedback();
 	const [targetVersion, setVersion] = useState<PhpVersion>();
 	const [newVersion, setNewVersion] = useState('');
 	const preferences = useQuery({
@@ -158,14 +159,21 @@ export function PhpManagement() {
 	);
 
 	const register = useMutation({
-		mutationFn: async (branch: string) => unwrap(await addPhpVersion({ data: branch })),
-		onSuccess: async (result) => {
-			if (result.status === 'registered') {
-				await cache.invalidateQueries({ queryKey: ['preferences'] });
-				setNewVersion('');
-			}
+		mutationFn: async ({ branch }: { branch: string; fromRelease?: boolean }) => {
+			const result = unwrap(await addPhpVersion({ data: branch }));
+			if (result.status === 'missing_images')
+				throw new Error(
+					'The matching WordPress images are unavailable for this PHP branch.',
+				);
+			if (result.status === 'registry_unavailable')
+				throw new Error('Docker Hub could not verify the images. Try again later.');
+		},
+		onSuccess: async (_result, { fromRelease }) => {
+			await cache.invalidateQueries({ queryKey: ['preferences'] });
+			if (!fromRelease) setNewVersion('');
 		},
 	});
+	const manualRegistration = !register.variables?.fromRelease;
 	const sites = useQuery({
 		queryKey: ['websites'],
 		queryFn: async () => unwrap(await getWebsites()),
@@ -217,7 +225,8 @@ export function PhpManagement() {
 						onSubmit={(event) => {
 							event.preventDefault();
 							const parsed = phpVersionSchema.safeParse(newVersion.trim());
-							if (parsed.success && !register.isPending) register.mutate(parsed.data);
+							if (parsed.success && !register.isPending && !busy)
+								register.mutate({ branch: parsed.data });
 						}}
 					>
 						<label className="block min-w-48 space-y-2 text-sm">
@@ -227,7 +236,7 @@ export function PhpManagement() {
 								value={newVersion}
 								placeholder="9.0"
 								maxLength={5}
-								disabled={register.isPending}
+								disabled={register.isPending || busy}
 								onChange={(event) => {
 									setNewVersion(event.target.value);
 									register.reset();
@@ -238,28 +247,21 @@ export function PhpManagement() {
 							type="submit"
 							disabled={
 								register.isPending ||
+								busy ||
 								!phpVersionSchema.safeParse(newVersion.trim()).success
 							}
 						>
-							{register.isPending ? 'Checking images…' : 'Add PHP version'}
+							{manualRegistration && register.isPending
+								? 'Checking images…'
+								: 'Add PHP version'}
 						</Button>
 					</form>
-					{register.data?.status === 'registered' && (
+					{manualRegistration && register.isSuccess && (
 						<p role="status" className="mt-3 text-sm">
 							PHP version is available to select.
 						</p>
 					)}
-					{register.data?.status === 'missing_images' && (
-						<FieldError className="mt-3">
-							The matching WordPress images are unavailable for this PHP branch.
-						</FieldError>
-					)}
-					{register.data?.status === 'registry_unavailable' && (
-						<FieldError className="mt-3">
-							Docker Hub could not verify the images. Try again later.
-						</FieldError>
-					)}
-					{register.error && (
+					{manualRegistration && register.error && (
 						<FieldError className="mt-3">{register.error.message}</FieldError>
 					)}
 				</Card>
@@ -336,40 +338,42 @@ export function PhpManagement() {
 											</Badge>
 										)}
 									</div>
-									<div className="flex flex-wrap gap-2">
+									{registered.includes(release.branch) ? (
 										<Button
 											type="button"
 											variant="outline"
-											aria-label={`Copy PHP branch ${release.branch}`}
-											onClick={() =>
-												void run(
-													() =>
-														navigator.clipboard.writeText(
-															release.branch,
-														),
-													`Copied ${release.branch}`,
-												)
+											disabled={
+												!preferences.data || busy || register.isPending
 											}
+											aria-label={`Unregister PHP ${release.branch}`}
+											onClick={() => requestUnregister(release.branch)}
 										>
-											Copy branch
+											<X size={14} aria-hidden="true" />
+											Unregister
 										</Button>
+									) : (
 										<Button
 											type="button"
-											variant="ghost"
-											aria-label={`Copy PHP release ${release.latest}`}
+											variant="outline"
+											disabled={
+												!preferences.data || busy || register.isPending
+											}
+											aria-label={`Register PHP ${release.branch}`}
 											onClick={() =>
 												void run(
 													() =>
-														navigator.clipboard.writeText(
-															release.latest,
-														),
-													`Copied ${release.latest}`,
+														register.mutateAsync({
+															branch: release.branch,
+															fromRelease: true,
+														}),
+													`PHP ${release.branch} registered.`,
 												)
 											}
 										>
-											Copy release
+											<Plus size={14} aria-hidden="true" />
+											Register
 										</Button>
-									</div>
+									)}
 								</li>
 							))}
 					</ul>
