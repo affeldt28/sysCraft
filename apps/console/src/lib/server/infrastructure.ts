@@ -313,7 +313,6 @@ export async function saveSettings(
 	value: { appName?: string; defaultDomain?: string; defaultPhpVersion?: PhpVersion },
 	actor: string,
 ) {
-	if (value.defaultPhpVersion) await assertPhpVersionRegistered(value.defaultPhpVersion);
 	const rawDomain = value.defaultDomain;
 	const normalizedDomain =
 		rawDomain === undefined
@@ -324,6 +323,7 @@ export async function saveSettings(
 	let savedValue = { appName: 'SysCraft', defaultDomain: '', defaultPhpVersion };
 	await database().db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711824)`);
+		if (value.defaultPhpVersion) await assertPhpVersionRegistered(value.defaultPhpVersion, tx);
 		const [existing] = await tx.select().from(settings).where(eq(settings.key, 'general'));
 		const existingDomain =
 			typeof existing?.value.defaultDomain === 'string' ? existing.value.defaultDomain : '';

@@ -230,11 +230,11 @@ export async function createProject(value: ProjectCreate, actor: string) {
 export async function updateProject(value: ProjectUpdate, actor: string) {
 	await administrator(actor);
 	const input = projectUpdateSchema.parse(value);
-	if (input.defaultPhpVersion) await assertPhpVersionRegistered(input.defaultPhpVersion);
 	if (input.serverId) {
 		await server(input.serverId);
 	}
 	await database().db.transaction(async (tx) => {
+		if (input.defaultPhpVersion) await assertPhpVersionRegistered(input.defaultPhpVersion, tx);
 		const [existing] = await tx
 			.select()
 			.from(projects)

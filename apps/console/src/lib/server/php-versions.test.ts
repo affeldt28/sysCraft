@@ -12,6 +12,7 @@ import {
 	getPhpReleaseStatus,
 	listPhpVersions,
 	registerPhpVersion,
+	unregisterPhpVersion,
 } from './php-versions';
 
 it('checks official images, registers future branches and notifies once about upstream releases', async () => {
@@ -88,6 +89,18 @@ it('checks official images, registers future branches and notifies once about up
 		]);
 		expect(await listPhpVersions()).toEqual(['8.3', '8.4', '9.0']);
 		await expect(assertPhpVersionRegistered('9.0')).resolves.toBeUndefined();
+		expect(await unregisterPhpVersion('8.4', 'php-admin')).toEqual({
+			status: 'global_default',
+		});
+		expect(await unregisterPhpVersion('8.3', 'php-admin')).toEqual({ status: 'unregistered' });
+		expect(await unregisterPhpVersion('8.3', 'php-admin')).toEqual({ status: 'unregistered' });
+		expect(await unregisterPhpVersion('9.0', 'php-admin')).toEqual({ status: 'unregistered' });
+		expect(await listPhpVersions()).toEqual(['8.4']);
+		await expect(assertPhpVersionRegistered('8.3')).rejects.toMatchObject({
+			code: 'validation_error',
+		});
+		expect((await registerPhpVersion('8.3', 'php-admin')).status).toBe('registered');
+		expect(await listPhpVersions()).toEqual(['8.3', '8.4']);
 	} finally {
 		vi.unstubAllGlobals();
 		await closeDatabase();

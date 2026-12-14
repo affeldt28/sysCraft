@@ -16,6 +16,7 @@ import {
 	addPhpVersion,
 	getPhpReleaseStatus,
 	getPreferences,
+	removePhpVersion,
 	updatePreferences,
 } from '@/lib/infrastructure.functions';
 import { updateProject } from '@/lib/projects.functions';
@@ -105,7 +106,7 @@ export function PhpDefault({
 export function PhpManagement() {
 	const cache = useQueryClient();
 	const { confirm, run } = useFeedback();
-	const [version, setVersion] = useState<PhpVersion>(defaultPhpVersion);
+	const [targetVersion, setVersion] = useState<PhpVersion>();
 	const [newVersion, setNewVersion] = useState('');
 	const preferences = useQuery({
 		queryKey: ['preferences'],
@@ -117,6 +118,32 @@ export function PhpManagement() {
 		refetchInterval: 60_000,
 	});
 	const registered: readonly string[] = preferences.data?.phpVersions ?? builtInPhpVersions;
+	const version =
+		targetVersion && registered.includes(targetVersion)
+			? targetVersion
+			: (preferences.data?.defaultPhpVersion ?? defaultPhpVersion);
+	function requestUnregister(branch: string) {
+		confirm({
+			title: `Unregister PHP ${branch}?`,
+			message: 'This removes the branch from PHP version selectors.',
+			label: 'Unregister PHP version',
+			action: async () => {
+				const result = unwrap(await removePhpVersion({ data: branch }));
+				if (result.status === 'global_default')
+					throw new Error('Choose a different global PHP default first.');
+				if (result.status === 'project_default')
+					throw new Error(
+						'Change the PHP defaults in projects that use this branch first.',
+					);
+				if (result.status === 'website_in_use')
+					throw new Error(
+						'Update the WordPress websites that still use this branch first.',
+					);
+				await cache.invalidateQueries({ queryKey: ['preferences'] });
+			},
+		});
+	}
+
 	const releases = (releaseStatus.data?.releases ?? []).slice().reverse();
 	const newest = releases.find((release) => release.state !== 'eol')?.branch;
 	const deprecation = (branch: string) =>
@@ -235,6 +262,26 @@ export function PhpManagement() {
 					{register.error && (
 						<FieldError className="mt-3">{register.error.message}</FieldError>
 					)}
+				</Card>
+				<Card title="Registered PHP versions">
+					<ul className="divide-y divide-border">
+						{preferences.data?.phpVersions.map((branch) => (
+							<li
+								className="flex items-center justify-between gap-2 py-2"
+								key={branch}
+							>
+								{branchLabel(branch)}
+								<Button
+									type="button"
+									variant="outline"
+									aria-label={`Unregister PHP ${branch}`}
+									onClick={() => requestUnregister(branch)}
+								>
+									Unregister
+								</Button>
+							</li>
+						))}
+					</ul>
 				</Card>
 				<Card title="PHP releases">
 					<div className="mb-4 flex flex-wrap items-center justify-between gap-2">

@@ -1,9 +1,9 @@
 import '@tanstack/react-start/server-only';
-import { builtInPhpVersions, phpVersionSchema } from '@syscraft/api-contract';
-import { eq, sql } from 'drizzle-orm';
+import { builtInPhpVersions, defaultPhpVersion, phpVersionSchema } from '@syscraft/api-contract';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { database } from './db';
-import { auditEvents, settings } from './db/schema';
+import { auditEvents, projects, settings, websites } from './db/schema';
 import { ControlError } from './errors';
 import { createNotification } from './notifications';
 
@@ -29,12 +29,12 @@ export async function listPhpVersions(
 	db: DbTx | ReturnType<typeof database>['db'] = database().db,
 ) {
 	const [row] = await db.select().from(settings).where(eq(settings.key, catalogKey));
-	const extra = phpVersionSchema.array().safeParse(row?.value.versions).data ?? [];
-	return [...new Set([...builtInPhpVersions, ...extra])].sort(compareVersions);
+	const versions = phpVersionSchema.array().nonempty().safeParse(row?.value.versions).data;
+	return [...new Set(versions ?? builtInPhpVersions)].sort(compareVersions);
 }
 
 export async function assertPhpVersionRegistered(version: string, tx?: DbTx) {
-	if (builtInPhpVersions.some((item) => item === version)) return;
+	if (tx) await tx.execute(sql`SELECT pg_advisory_xact_lock(4711824)`);
 	if (!(await listPhpVersions(tx)).includes(version)) throw new ControlError('validation_error');
 }
 
@@ -80,6 +80,63 @@ export async function registerPhpVersion(raw: string, actor: string) {
 			});
 		}
 		return { status: 'registered' } as const;
+	});
+}
+
+export async function unregisterPhpVersion(raw: string, actor: string) {
+	const version = phpVersionSchema.parse(raw);
+	return database().db.transaction(async (tx) => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711824)`);
+		const versions = await listPhpVersions(tx);
+		if (!versions.includes(version)) return { status: 'unregistered' } as const;
+
+		const [general] = await tx.select().from(settings).where(eq(settings.key, 'general'));
+		const currentDefault =
+			phpVersionSchema.safeParse(general?.value.defaultPhpVersion).data ?? defaultPhpVersion;
+		if (currentDefault === version) return { status: 'global_default' } as const;
+
+		const [project] = await tx
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(isNull(projects.deletedAt), eq(projects.defaultPhpVersion, version)))
+			.limit(1);
+		if (project) return { status: 'project_default' } as const;
+
+		const [site] = await tx
+			.select({ id: websites.id })
+			.from(websites)
+			.where(
+				and(
+					eq(websites.type, 'wordpress'),
+					isNull(websites.deletedAt),
+					ne(websites.desiredState, 'deleted'),
+					or(
+						sql`${websites.runtime} #>> '{php,version}' = ${version}`,
+						sql`${websites.observation} #>> '{runtime,php,version}' = ${version}`,
+					),
+				),
+			)
+			.limit(1);
+		if (site) return { status: 'website_in_use' } as const;
+
+		const value = { versions: versions.filter((branch) => branch !== version) };
+		await tx
+			.insert(settings)
+			.values({ key: catalogKey, value })
+			.onConflictDoUpdate({
+				target: settings.key,
+				set: { value, updatedAt: new Date() },
+			});
+		await tx.insert(auditEvents).values({
+			id: crypto.randomUUID(),
+			actor,
+			action: 'php.version.unregister',
+			resourceType: 'settings',
+			resourceId: catalogKey,
+			result: 'Success',
+			metadata: { version },
+		});
+		return { status: 'unregistered' } as const;
 	});
 }
 

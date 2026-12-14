@@ -140,6 +140,14 @@ export const addPhpVersion = createServerFn({ method: 'POST' })
 		),
 	);
 
+export const removePhpVersion = createServerFn({ method: 'POST' })
+	.validator(phpVersionSchema)
+	.handler(({ data }) =>
+		run('php.version.unregister', async (actor) =>
+			(await import('./server/php-versions')).unregisterPhpVersion(data, actor),
+		),
+	);
+
 export const getPhpReleaseStatus = createServerFn({ method: 'GET' }).handler(() =>
 	run('php.releases.read', async () =>
 		(await import('./server/php-versions')).getPhpReleaseStatus(),

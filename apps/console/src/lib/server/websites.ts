@@ -511,12 +511,6 @@ async function enqueueWebsite(
 		throw new ControlError('validation_error');
 	if (options?.runtime && options.runtime.type !== row.runtime.type)
 		throw new ControlError('validation_error');
-	if (
-		options?.runtime?.type === 'wordpress' &&
-		options.runtime.php.version !== row.runtime.php.version
-	) {
-		await assertPhpVersionRegistered(options.runtime.php.version);
-	}
 	const github = (options?.runtime ?? row.runtime).github;
 	const githubToken =
 		github && ['deploy', 'configure'].includes(command)
@@ -534,6 +528,12 @@ async function enqueueWebsite(
 			if (duplicate.fingerprint !== hash || duplicate.requestedBy !== actor)
 				throw new ControlError('validation_error');
 			return duplicate;
+		}
+		if (
+			options?.runtime?.type === 'wordpress' &&
+			options.runtime.php.version !== row.runtime.php.version
+		) {
+			await assertPhpVersionRegistered(options.runtime.php.version, tx);
 		}
 		if (expectedRevision) {
 			const [current] = await tx
