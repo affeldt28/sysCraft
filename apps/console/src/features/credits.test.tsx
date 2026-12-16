@@ -138,7 +138,10 @@ describe('CreditsPage', () => {
 		expect(aiScope.getByText('GPT / Codex')).toBeTruthy();
 		expect(aiScope.getAllByText('100.0%')).toHaveLength(2);
 		expect(aiScope.queryByText('80.0%')).toBeNull();
-		expect(screen.getByText('1 verified in Git history')).toBeTruthy();
+		expect(screen.getByText('+500 / -100 lines')).toBeTruthy();
+		expect(screen.getByText('2 human-only commits (20.0%)')).toBeTruthy();
+		expect(screen.getByText('8 AI-assisted commits (80.0%)')).toBeTruthy();
+		expect(screen.queryByText(/verified in Git history/i)).toBeNull();
 		expect(screen.queryByText(/human-authored commits/i)).toBeNull();
 		expect(screen.getByText('No session logs recorded')).toBeTruthy();
 	});

@@ -17,14 +17,16 @@
 		"db:init": "bun --env-file=../../.env other/initialize-db.ts"
 	},
 	"dependencies": {
-		"@syscraft/api-contract": "workspace:*",
+		"@electric-sql/pglite": "0.5.10",
 		"@radix-ui/react-slot": "1.5.0",
+		"@syscraft/api-contract": "workspace:*",
 		"@tanstack/react-query": "5.104.4",
 		"@tanstack/react-router": "1.170.45",
 		"@tanstack/react-start": "1.169.3",
 		"better-auth": "1.7.10",
 		"class-variance-authority": "0.7.1",
 		"clsx": "2.1.1",
+		"cn": "0.5.2",
 		"drizzle-orm": "0.45.4",
 		"pg": "8.23.1",
 		"radix-ui": "1.8.1",
@@ -32,8 +34,7 @@
 		"react-dom": "19.3.1",
 		"recharts": "3.10.1",
 		"tailwind-merge": "3.7.0",
-		"zod": "4.6.7",
-		"@electric-sql/pglite": "0.5.10"
+		"zod": "4.6.7"
 	},
 	"devDependencies": {
 		"@playwright/test": "1.64.1",

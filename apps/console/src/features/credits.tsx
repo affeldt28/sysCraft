@@ -31,7 +31,9 @@ export function CreditsPage({
 }) {
 	const { summary, humans, models } = credits;
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
-	const verifiedHumans = humans.filter((person) => person.verified).length;
+	const humanOnlyCommits = Math.max(0, summary.total_commits - summary.ai_assisted_commits);
+	const humanOnlyPercent =
+		summary.total_commits > 0 ? (humanOnlyCommits / summary.total_commits) * 100 : 0;
 	const aiAssistedPercent =
 		summary.total_commits > 0 ? (summary.ai_assisted_commits / summary.total_commits) * 100 : 0;
 	const hasRecordedUsage = models.some(
@@ -52,22 +54,23 @@ export function CreditsPage({
 				<Metric
 					label="Total commits"
 					value={formatCount(summary.total_commits)}
+					detail={
+						summary.lines_included
+							? `${formatSignedLines(summary.lines_added, '+')} / ${formatSignedLines(summary.lines_deleted, '-')} lines`
+							: `${formatCount(summary.ai_assisted_commits)} AI-assisted · ${formatCount(humanOnlyCommits)} human-only`
+					}
 					icon={<Activity size={15} />}
 				/>
 				<Metric
 					label="Human contributors"
 					value={formatCount(humans.length)}
-					detail={
-						verifiedHumans > 0
-							? `${formatCount(verifiedHumans)} verified in Git history`
-							: 'From Git commit history'
-					}
+					detail={`${formatCount(humanOnlyCommits)} human-only ${humanOnlyCommits === 1 ? 'commit' : 'commits'} (${formatShare(humanOnlyPercent)})`}
 					icon={<User size={15} />}
 				/>
 				<Metric
 					label="AI models"
 					value={formatCount(models.length)}
-					detail={`${formatCount(summary.ai_assisted_commits)} attributed commits (${formatShare(aiAssistedPercent)})`}
+					detail={`${formatCount(summary.ai_assisted_commits)} AI-assisted ${summary.ai_assisted_commits === 1 ? 'commit' : 'commits'} (${formatShare(aiAssistedPercent)})`}
 					icon={<Terminal size={15} />}
 				/>
 				<Metric
