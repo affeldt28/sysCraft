@@ -1,20 +1,20 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 192,
-	"totalLinesAdded": 158736,
-	"totalLinesRemoved": 48053,
-	"totalTokens": 1202741408,
+	"totalCommits": 194,
+	"totalLinesAdded": 159976,
+	"totalLinesRemoved": 48096,
+	"totalTokens": 1230625202,
 	"totalSessions": 16,
 	"totalTurns": 215,
 	"sourceCode": {
-		"files": 451,
-		"totalLines": 95819,
-		"nonBlankLines": 92939
+		"files": 455,
+		"totalLines": 97010,
+		"nonBlankLines": 94091
 	},
 	"productionCode": {
-		"files": 354,
-		"totalLines": 77939,
-		"nonBlankLines": 75696
+		"files": 358,
+		"totalLines": 79130,
+		"nonBlankLines": 76848
 	},
 	"testCode": {
 		"files": 97,
@@ -22,23 +22,23 @@
 		"nonBlankLines": 17243
 	},
 	"allTrackedText": {
-		"files": 589,
-		"totalLines": 110666,
-		"nonBlankLines": 106797
+		"files": 593,
+		"totalLines": 111890,
+		"nonBlankLines": 107977
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 368,
-			"totalLines": 60606,
-			"nonBlankLines": 58665,
+			"files": 371,
+			"totalLines": 61278,
+			"nonBlankLines": 59319,
 			"isSource": true
 		},
 		{
 			"category": "Rust",
-			"files": 58,
-			"totalLines": 29797,
-			"nonBlankLines": 29257,
+			"files": 59,
+			"totalLines": 30316,
+			"nonBlankLines": 29755,
 			"isSource": true
 		},
 		{
@@ -72,15 +72,15 @@
 		{
 			"category": "Config & Infra",
 			"files": 49,
-			"totalLines": 10918,
-			"nonBlankLines": 10661,
+			"totalLines": 10930,
+			"nonBlankLines": 10672,
 			"isSource": false
 		},
 		{
 			"category": "Markdown Docs",
 			"files": 32,
-			"totalLines": 3564,
-			"nonBlankLines": 2832,
+			"totalLines": 3585,
+			"nonBlankLines": 2849,
 			"isSource": false
 		},
 		{
@@ -94,9 +94,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 192,
-			"linesAdded": 158736,
-			"linesRemoved": 48053,
+			"commits": 194,
+			"linesAdded": 159976,
+			"linesRemoved": 48096,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -105,12 +105,12 @@
 			"id": "gpt-6.2-sol",
 			"name": "GPT-6.2-Sol",
 			"agent": "OpenAI Codex",
-			"commits": 80,
-			"linesAdded": 19120,
-			"linesRemoved": 9104,
+			"commits": 81,
+			"linesAdded": 20351,
+			"linesRemoved": 9123,
 			"sessions": 6,
 			"turns": 106,
-			"tokens": 584802083
+			"tokens": 612685877
 		},
 		{
 			"id": "gemini-4-neon",

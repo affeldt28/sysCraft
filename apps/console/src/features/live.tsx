@@ -43,6 +43,7 @@ import {
 	ServerFleetSettings,
 } from './fleet';
 import { GithubSettings } from './github';
+import { HostPackages } from './host-packages';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
@@ -223,6 +224,7 @@ export function LiveServers() {
 				</Button>
 			</PageHeader>
 			<State query={query} />
+			<HostPackages />
 			<FleetSummaryMetrics />
 			{query.data && (
 				<DataTable

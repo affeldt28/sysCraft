@@ -13,6 +13,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if std::env::args().nth(1).as_deref() == Some("--host-package-job") {
+        let mut args = std::env::args().skip(2);
+        let id = args.next().ok_or("missing job id")?.parse()?;
+        let action = args.next().ok_or("missing job action")?;
+        let deadline = args.next().ok_or("missing job deadline")?.parse()?;
+        let package = args.next();
+        if args.next().is_some() {
+            return Err("unexpected package job arguments".into());
+        }
+        return syscraft_agent::host_packages::execute(id, &action, deadline, package.as_deref())
+            .await;
+    }
     match dotenvy::from_filename(".env") {
         Ok(_) => {}
         Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}

@@ -92,6 +92,21 @@ pub fn router_with_store_and_monitor(
         )
         .route("/api/v1/websites", get(websites))
         .route("/api/v1/docker/operations", axum::routing::post(submit))
+        .route(
+            "/api/v1/system/packages",
+            get(|| async { crate::host_packages::inventory().await.map(Json) })
+                .post(host_package_job),
+        )
+        .route(
+            "/api/v1/system/package-jobs/{id}",
+            get(
+                |axum::extract::Path(id): axum::extract::Path<uuid::Uuid>| async move {
+                    crate::host_packages::status(id)
+                        .await
+                        .map(|status| Json(serde_json::json!({ "status": status })))
+                },
+            ),
+        )
         .route("/api/v1/system/info", get(info))
         .route("/api/v1/system/metrics", get(metrics))
         .route("/api/v1/metrics/prometheus", get(metrics_prometheus))
@@ -500,6 +515,28 @@ async fn security_managed(
     Ok(Json(
         crate::security::management::managed_observation(&state.operations, &id).await?,
     ))
+}
+
+async fn host_package_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.len() > 1024 {
+        return Err(ApiError::Validation);
+    }
+    let expires = headers
+        .get("x-syscraft-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-syscraft-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, &body)?;
+    let job = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
+    let status = crate::host_packages::submit(job).await?;
+    Ok(Json(serde_json::json!({ "status": status })))
 }
 
 async fn agent_update(

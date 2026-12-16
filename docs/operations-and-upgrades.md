@@ -130,3 +130,24 @@ Rollout controls:
 - **Port conflict during install:** Inspect `ss -H -lnt`. Set `SYSCRAFT_HTTPS_PROXY=external` if Caddy cannot bind `80`/`443`.
 - **Traefik / ACME failure:** Check Domains tab DNS inspection and `/api/diagnostics`. Verify TCP `80`/`443` reachability and Traefik dynamic route status.
 - **Backup repository failure:** Verify `SYSCRAFT_RESTIC_BIN`, Restic repository passphrase, S3/TLS certificates, and `/var/lib/syscraft/backups` space.
+
+## Host packages and security patches
+
+Open **Servers → Server updates and packages** to inspect installed packages and
+available updates from the host’s package cache. Select a server to install,
+update, or remove a package by name. Apply all updates or security patches to one server or
+queue them across the fleet. SysCraft refreshes APT metadata before installing
+packages or applying updates.
+
+Package jobs require the updated native SysCraft agent on a systemd Linux host
+with APT or DNF. APT security-only jobs require `unattended-upgrades`. They
+select Debian and Ubuntu security origins and disable unattended reboots. DNF
+security jobs select advisories marked as security updates.
+
+Set the earliest and latest start for an off-peak window. The dashboard uses
+your browser timezone. The running console dispatches one package job at a
+time. Jobs that have yet to start expire after their window closes. A package
+transaction may continue after the latest start, and package scripts may
+restart services. Cancel queued jobs from the dashboard. For a failed job, use
+its ID to find the native agent unit’s logs with
+`journalctl -u syscraft-package-<job-id>.service` on that host.

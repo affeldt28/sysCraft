@@ -276,6 +276,7 @@ export async function tick() {
 		(await import('./security-sync')).scheduleSecuritySync();
 		(await import('./certificate-monitor')).scheduleCertificateMonitoring();
 		(await import('./php-versions')).schedulePhpReleaseMonitoring();
+		(await import('./host-packages')).scheduleHostPackages();
 		const owner = crypto.randomUUID();
 		const claimed = await database().db.transaction(async (tx) => {
 			const [row] = await tx
