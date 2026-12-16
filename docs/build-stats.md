@@ -2,11 +2,11 @@
 
 Reproducible lines-of-code, contributor, and AI model usage report for **SysCraft**.
 
-- **Commits:** `194` (`+159,976` / `-48,096` lines across attributed history, excl. lockfiles)
-- **Source code:** `97,010` lines (`94,091` non-blank across `455` files)
-- **Production vs. test files:** `79,130` production lines (`358` files) · `17,880` test/verification lines (`97` files, plus inline Rust `#[cfg(test)]` modules)
-- **All tracked text (excl. lockfiles & binaries):** `111,890` lines (`593` files)
-- **Recorded token volume:** `1,230,625,202` tokens (~1.23B) across `16` sessions and `215` turns
+- **Commits:** `196` (`+160,252` / `-48,413` lines across attributed history, excl. lockfiles)
+- **Source code:** `96,969` lines (`94,047` non-blank across `456` files)
+- **Production vs. test files:** `79,079` production lines (`359` files) · `17,890` test/verification lines (`97` files, plus inline Rust `#[cfg(test)]` modules)
+- **All tracked text (excl. lockfiles & binaries):** `111,850` lines (`594` files)
+- **Recorded token volume:** `1,236,660,006` tokens (~1.24B) across `16` sessions and `216` turns
 
 ## Lines of Code by Language
 
@@ -14,30 +14,30 @@ Lockfiles (`Cargo.lock`, `bun.lock`), generated files (`routeTree.gen.ts`, `buil
 
 | Category | Files | Total Lines | Non-Blank Lines |
 | --- | ---: | ---: | ---: |
-| TypeScript / TSX | 371 | 61,278 | 59,319 |
+| TypeScript / TSX | 372 | 61,215 | 59,253 |
 | Rust | 59 | 30,316 | 29,755 |
-| Python | 10 | 3,125 | 2,779 |
+| Python | 10 | 3,146 | 2,800 |
 | SQL | 1 | 995 | 995 |
-| Shell | 12 | 1,032 | 982 |
+| Shell | 12 | 1,033 | 983 |
 | CSS | 2 | 264 | 261 |
-| Config & Infra | 49 | 10,930 | 10,672 |
+| Config & Infra | 49 | 10,931 | 10,673 |
 | Markdown Docs | 32 | 3,585 | 2,849 |
 | SVG Brand Assets | 57 | 365 | 365 |
-| **Source Code Total** | **455** | **97,010** | **94,091** |
-| **All Tracked Text** | **593** | **111,890** | **107,977** |
+| **Source Code Total** | **456** | **96,969** | **94,047** |
+| **All Tracked Text** | **594** | **111,850** | **107,934** |
 
 ## Contributors
 
 | Contributor | Commits | Lines Added | Lines Removed |
 | --- | ---: | ---: | ---: |
-| [affeldt28](https://github.com/affeldt28) | 194 | +159,976 | -48,096 |
+| [affeldt28](https://github.com/affeldt28) | 196 | +160,252 | -48,413 |
 
 ## Models Used
 
 | Model | Agent | Commits | Lines Added | Lines Removed | Sessions | Turns | Recorded Tokens |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 81 | +20,351 | -9,123 | 6 | 106 | 612.7M (612,685,877) |
-| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 67 | +40,483 | -2,480 | 6 | 36 | 147.3M (147,253,076) |
+| **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 81 | +20,351 | -9,123 | 6 | 106 | 613.6M (613,598,070) |
+| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 69 | +40,759 | -2,797 | 6 | 37 | 152.4M (152,375,687) |
 | **GPT-6.1-Sol** (`gpt-6.1-sol`) | OpenAI Codex | 41 | +96,899 | -36,429 | 4 | 73 | 470.7M (470,686,249) |
 
 > **Terminology:** A **session** is one chat thread opened with a coding agent in this project; a **turn** is one prompt-and-response cycle within a session. Lines added/removed exclude lockfiles and generated files.
