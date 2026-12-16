@@ -21,7 +21,7 @@ import {
 	formatSignedLines,
 	formatTokens,
 } from '@/lib/build-stats';
-import { type CreditsData, creditsData, formatDateRange, formatShare } from '@/lib/credits';
+import { type CreditsData, creditsData, formatShare } from '@/lib/credits';
 import { useRuntime } from '@/lib/live-context';
 
 export function CreditsPage({
@@ -102,7 +102,6 @@ export function CreditsPage({
 							<TableHead scope="col" className="text-right">
 								Share
 							</TableHead>
-							<TableHead scope="col">Active</TableHead>
 							<TableHead scope="col" className="text-right">
 								Lines
 							</TableHead>
@@ -158,12 +157,6 @@ export function CreditsPage({
 								</TableCell>
 								<TableCell className="text-right font-mono">
 									{formatShare(person.percentage_share)}
-								</TableCell>
-								<TableCell className="font-mono text-xs text-muted-foreground">
-									{formatDateRange(
-										person.first_commit_date,
-										person.last_commit_date,
-									)}
 								</TableCell>
 								<TableCell className="text-right font-mono text-xs">
 									<span className="text-success">

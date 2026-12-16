@@ -9,7 +9,7 @@ import {
 	TableRow,
 } from '@/components/ui/table';
 import { formatCount, formatSignedLines, formatTokens } from '@/lib/build-stats';
-import { formatDateRange, formatShare, type ModelCredit } from '@/lib/credits';
+import { formatShare, type ModelCredit } from '@/lib/credits';
 
 const MODEL_SEGMENT_CLASSES = [
 	'bg-chart-1',
@@ -105,7 +105,6 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 									<TableHead scope="col" className="text-right">
 										Tokens
 									</TableHead>
-									<TableHead scope="col">Active</TableHead>
 									<TableHead scope="col" className="text-right">
 										Lines
 									</TableHead>
@@ -161,12 +160,6 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 											}
 										>
 											{formatTokens(model.tokens)}
-										</TableCell>
-										<TableCell className="font-mono text-xs text-muted-foreground">
-											{formatDateRange(
-												model.first_commit_date,
-												model.last_commit_date,
-											)}
 										</TableCell>
 										<TableCell className="text-right font-mono text-xs">
 											<span className="text-success">

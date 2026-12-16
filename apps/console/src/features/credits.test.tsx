@@ -143,6 +143,8 @@ describe('CreditsPage', () => {
 
 		renderCredits(sample);
 		expect(await screen.findByText('Alice Maintainer')).toBeTruthy();
+		expect(screen.queryAllByRole('columnheader', { name: 'Active' })).toHaveLength(0);
+		expect(screen.queryAllByText(/2026-01-/)).toHaveLength(0);
 		expect(screen.getByText('Maintainer')).toBeTruthy();
 		expect(screen.getAllByText('Verified')).toHaveLength(1);
 		expect(screen.getByText('Bob')).toBeTruthy();

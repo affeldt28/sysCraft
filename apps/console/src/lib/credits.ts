@@ -56,9 +56,3 @@ export const creditsData: CreditsData = buildStats.credits;
 export function formatShare(value: number): string {
 	return `${value.toFixed(1)}%`;
 }
-
-export function formatDateRange(first: string, last: string): string {
-	if (!first && !last) return '—';
-	if (!last || first === last) return first || last;
-	return `${first} – ${last}`;
-}
