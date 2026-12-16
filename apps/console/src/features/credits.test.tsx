@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildStats, components, formatCount } from '@/lib/build-stats';
 import type { CreditsData } from '@/lib/credits';
 import { CreditsPage } from './credits';
 
@@ -50,6 +51,21 @@ describe('CreditsPage', () => {
 		expect(screen.getByText('Tracked files')).toBeTruthy();
 		expect(screen.queryByText('Diff volume')).toBeNull();
 		expect(screen.getByRole('heading', { name: 'Lines of code by language' })).toBeTruthy();
+		for (const { id, name } of components) {
+			const counts = buildStats.components[id];
+			expect(counts.files).toBeGreaterThan(0);
+			const row = screen.getByRole('row', { name: new RegExp(`^${name} `) });
+			expect(
+				within(row)
+					.getAllByRole('cell')
+					.map((cell) => cell.textContent),
+			).toEqual([
+				name,
+				formatCount(counts.files),
+				formatCount(counts.totalLines),
+				formatCount(counts.nonBlankLines),
+			]);
+		}
 		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
 		expect(screen.getByText('Rust')).toBeTruthy();
 		expect(screen.getByText('affeldt28')).toBeTruthy();

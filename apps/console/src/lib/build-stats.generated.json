@@ -1,37 +1,37 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 196,
-	"totalLinesAdded": 160252,
-	"totalLinesRemoved": 48413,
-	"totalTokens": 1236660006,
+	"totalCommits": 205,
+	"totalLinesAdded": 161585,
+	"totalLinesRemoved": 48879,
+	"totalTokens": 1247264124,
 	"totalSessions": 16,
-	"totalTurns": 216,
+	"totalTurns": 220,
 	"sourceCode": {
-		"files": 456,
-		"totalLines": 96969,
-		"nonBlankLines": 94047
+		"files": 457,
+		"totalLines": 97639,
+		"nonBlankLines": 94697
 	},
 	"productionCode": {
-		"files": 359,
-		"totalLines": 79079,
-		"nonBlankLines": 76795
+		"files": 360,
+		"totalLines": 79664,
+		"nonBlankLines": 77360
 	},
 	"testCode": {
 		"files": 97,
-		"totalLines": 17890,
-		"nonBlankLines": 17252
+		"totalLines": 17975,
+		"nonBlankLines": 17337
 	},
 	"allTrackedText": {
-		"files": 594,
-		"totalLines": 111850,
-		"nonBlankLines": 107934
+		"files": 595,
+		"totalLines": 112820,
+		"nonBlankLines": 108884
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 372,
-			"totalLines": 61215,
-			"nonBlankLines": 59253,
+			"files": 373,
+			"totalLines": 61826,
+			"nonBlankLines": 59845,
 			"isSource": true
 		},
 		{
@@ -44,15 +44,15 @@
 		{
 			"category": "Python",
 			"files": 10,
-			"totalLines": 3146,
-			"nonBlankLines": 2800,
+			"totalLines": 3160,
+			"nonBlankLines": 2813,
 			"isSource": true
 		},
 		{
 			"category": "SQL",
 			"files": 1,
-			"totalLines": 995,
-			"nonBlankLines": 995,
+			"totalLines": 1040,
+			"nonBlankLines": 1040,
 			"isSource": true
 		},
 		{
@@ -72,8 +72,8 @@
 		{
 			"category": "Config & Infra",
 			"files": 49,
-			"totalLines": 10931,
-			"nonBlankLines": 10673,
+			"totalLines": 11231,
+			"nonBlankLines": 10973,
 			"isSource": false
 		},
 		{
@@ -91,12 +91,34 @@
 			"isSource": false
 		}
 	],
+	"components": {
+		"agent": {
+			"files": 48,
+			"totalLines": 27598,
+			"nonBlankLines": 27069
+		},
+		"console": {
+			"files": 340,
+			"totalLines": 57621,
+			"nonBlankLines": 55866
+		},
+		"core": {
+			"files": 1,
+			"totalLines": 18,
+			"nonBlankLines": 16
+		},
+		"database": {
+			"files": 10,
+			"totalLines": 2700,
+			"nonBlankLines": 2670
+		}
+	},
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 196,
-			"linesAdded": 160252,
-			"linesRemoved": 48413,
+			"commits": 205,
+			"linesAdded": 161585,
+			"linesRemoved": 48879,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -116,12 +138,12 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 69,
-			"linesAdded": 40759,
-			"linesRemoved": 2797,
+			"commits": 78,
+			"linesAdded": 42092,
+			"linesRemoved": 3263,
 			"sessions": 6,
-			"turns": 37,
-			"tokens": 152375687
+			"turns": 41,
+			"tokens": 162979805
 		},
 		{
 			"id": "gpt-6.1-sol",
@@ -138,11 +160,11 @@
 	"credits": {
 		"schema_version": 1,
 		"summary": {
-			"total_commits": 196,
-			"human_commits": 196,
-			"ai_assisted_commits": 191,
-			"lines_added": 160252,
-			"lines_deleted": 48413,
+			"total_commits": 205,
+			"human_commits": 205,
+			"ai_assisted_commits": 200,
+			"lines_added": 161585,
+			"lines_deleted": 48879,
 			"first_commit_date": "2026-10-17",
 			"last_commit_date": "2026-12-16",
 			"lines_included": true,
@@ -156,11 +178,11 @@
 				"url": "https://github.com/affeldt28",
 				"role": "Creator & Maintainer",
 				"verified": true,
-				"commit_count": 196,
+				"commit_count": 205,
 				"first_commit_date": "2026-10-17",
 				"last_commit_date": "2026-12-16",
-				"lines_added": 160252,
-				"lines_deleted": 48413,
+				"lines_added": 161585,
+				"lines_deleted": 48879,
 				"percentage_share": 100.0
 			}
 		],
@@ -175,8 +197,8 @@
 				"last_commit_date": "2026-12-16",
 				"lines_added": 20351,
 				"lines_deleted": 9123,
-				"percentage_share": 41.33,
-				"ai_share_percentage": 42.41,
+				"percentage_share": 39.51,
+				"ai_share_percentage": 40.5,
 				"sessions": 6,
 				"turns": 106,
 				"tokens": 613598070
@@ -186,16 +208,16 @@
 				"name": "Gemini 4 Neon",
 				"family": "Gemini",
 				"agent": "Antigravity",
-				"commit_count": 69,
+				"commit_count": 78,
 				"first_commit_date": "2026-12-09",
 				"last_commit_date": "2026-12-16",
-				"lines_added": 40759,
-				"lines_deleted": 2797,
-				"percentage_share": 35.2,
-				"ai_share_percentage": 36.13,
+				"lines_added": 42092,
+				"lines_deleted": 3263,
+				"percentage_share": 38.05,
+				"ai_share_percentage": 39.0,
 				"sessions": 6,
-				"turns": 37,
-				"tokens": 152375687
+				"turns": 41,
+				"tokens": 162979805
 			},
 			{
 				"id": "gpt-6.1-sol",
@@ -207,8 +229,8 @@
 				"last_commit_date": "2026-11-28",
 				"lines_added": 96899,
 				"lines_deleted": 36429,
-				"percentage_share": 20.92,
-				"ai_share_percentage": 21.47,
+				"percentage_share": 20.0,
+				"ai_share_percentage": 20.5,
 				"sessions": 4,
 				"turns": 73,
 				"tokens": 470686249

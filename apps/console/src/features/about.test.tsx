@@ -46,6 +46,9 @@ describe('AboutPage', () => {
 		renderAbout();
 		expect(await screen.findByRole('heading', { name: 'About SysCraft' })).toBeTruthy();
 		expect(screen.getByRole('img', { name: 'sysCraft' })).toBeTruthy();
+		for (const name of ['Agent', 'Console', 'Core', 'Database']) {
+			expect(screen.getByText(name).nextElementSibling?.textContent).toBeTruthy();
+		}
 		expect(screen.getByRole('link', { name: /Source repository/i })).toBeTruthy();
 		expect(screen.queryByRole('heading', { name: 'Lines of code by language' })).toBeNull();
 		expect(screen.queryByRole('heading', { name: 'AI model share breakdown' })).toBeNull();

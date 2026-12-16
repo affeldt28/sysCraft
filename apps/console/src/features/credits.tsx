@@ -15,6 +15,7 @@ import { settingsTabs } from '@/features/about';
 import {
 	type BuildStats,
 	buildStats,
+	components,
 	contributorInitials,
 	formatCount,
 	formatSignedLines,
@@ -188,6 +189,46 @@ export function CreditsPage({
 					detail={`${formatCount(stats.allTrackedText.totalLines)} lines across ${formatCount(stats.languages.length)} categories`}
 				/>
 			</div>
+			<Card
+				title="Lines of code by component"
+				description="Source and test files in each app. Shared packages and repository tooling are excluded."
+			>
+				<Table>
+					<TableHeader>
+						<TableRow>
+							<TableHead scope="col">Component</TableHead>
+							<TableHead scope="col" className="text-right">
+								Files
+							</TableHead>
+							<TableHead scope="col" className="text-right">
+								Total lines
+							</TableHead>
+							<TableHead scope="col" className="text-right">
+								Non-blank
+							</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{components.map(({ id, name }) => {
+							const counts = stats.components[id];
+							return (
+								<TableRow key={id}>
+									<TableCell className="font-medium">{name}</TableCell>
+									<TableCell className="text-right">
+										{formatCount(counts.files)}
+									</TableCell>
+									<TableCell className="text-right font-mono">
+										{formatCount(counts.totalLines)}
+									</TableCell>
+									<TableCell className="text-right font-mono text-muted-foreground">
+										{formatCount(counts.nonBlankLines)}
+									</TableCell>
+								</TableRow>
+							);
+						})}
+					</TableBody>
+				</Table>
+			</Card>
 			<Card
 				title="Lines of code by language"
 				description="Tracked repository files excluding lockfiles, generated files and binary assets."

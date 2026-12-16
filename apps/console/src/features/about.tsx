@@ -2,7 +2,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { Card, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ExternalLink, Globe } from '@/components/ui/icons';
-import { type BuildStats, buildStats } from '@/lib/build-stats';
+import { type BuildStats, buildStats, components } from '@/lib/build-stats';
 
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
@@ -38,6 +38,18 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 						</Button>
 					</div>
 				</div>
+			</Card>
+			<Card title="Components">
+				<dl className="grid gap-5 sm:grid-cols-2">
+					{components.map(({ id, name, description }) => (
+						<div key={id}>
+							<dt className="font-medium">{name}</dt>
+							<dd className="mt-1 text-sm leading-relaxed text-muted-foreground">
+								{description}
+							</dd>
+						</div>
+					))}
+				</dl>
 			</Card>
 		</>
 	);

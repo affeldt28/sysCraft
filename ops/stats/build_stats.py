@@ -141,6 +141,9 @@ class ModelRecord:
 
 @dataclass
 class RepoStats:
+    components: dict[str, CategoryStats] = field(
+        default_factory=lambda: {name: CategoryStats() for name in ("agent", "console", "core", "database")}
+    )
     repository_url: str = "https://github.com/affeldt28/syscraft"
     by_category: dict[str, CategoryStats] = field(default_factory=dict)
     prod_code: CategoryStats = field(default_factory=CategoryStats)
@@ -731,6 +734,13 @@ def collect_stats() -> RepoStats:
         stats.all_text_total.non_blank_lines += non_blank
 
         if category in SOURCE_CATEGORIES:
+            root, _, rest = rel.partition("/")
+            component = stats.components.get(rest.partition("/")[0])
+            if root == "apps" and component is not None:
+                component.files += 1
+                component.total_lines += total_lines
+                component.non_blank_lines += non_blank
+
             stats.source_total.files += 1
             stats.source_total.total_lines += total_lines
             stats.source_total.non_blank_lines += non_blank
@@ -834,6 +844,10 @@ def render_console_json(stats: RepoStats) -> str:
             "nonBlankLines": stats.all_text_total.non_blank_lines,
         },
         "languages": languages,
+        "components": {
+            name: {"files": data.files, "totalLines": data.total_lines, "nonBlankLines": data.non_blank_lines}
+            for name, data in stats.components.items()
+        },
         "contributors": contributors,
         "models": models,
         "credits": stats.credits,

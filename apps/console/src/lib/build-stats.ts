@@ -32,7 +32,35 @@ export interface ModelStats {
 	tokens: number | null;
 }
 
+export const components = [
+	{
+		id: 'agent',
+		name: 'Agent',
+		description:
+			'Runs operations on the host, manages Docker containers and reports server health.',
+	},
+	{
+		id: 'console',
+		name: 'Console',
+		description:
+			'Provides the web interface for managing sites, servers and users. Checks permissions before sending requests to the Agent.',
+	},
+	{
+		id: 'core',
+		name: 'Core',
+		description:
+			'Defines the fields in Agent status responses and how configuration errors are reported.',
+	},
+	{
+		id: 'database',
+		name: 'Database',
+		description:
+			'Creates and monitors MariaDB and PostgreSQL databases, manages permissions and handles backups.',
+	},
+] as const;
+
 export interface BuildStats {
+	components: Record<(typeof components)[number]['id'], CodeSliceStats>;
 	repositoryUrl: string;
 	totalCommits: number;
 	totalLinesAdded: number;
