@@ -144,6 +144,7 @@ export * from './maintenance';
 export * from './operations';
 export * from './projects';
 export * from './proxy';
+export * from './rbac';
 export * from './security';
 export * from './version';
 export * from './website-files';

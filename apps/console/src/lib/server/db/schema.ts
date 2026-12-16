@@ -26,6 +26,20 @@ export const user = pgTable('user', {
 	emailVerified: boolean('email_verified').notNull().default(false),
 	image: text('image'),
 	role: text('role').notNull().default('admin'),
+	disabled: boolean('disabled').notNull().default(false),
+	createdAt: time('created_at').notNull().defaultNow(),
+	updatedAt: time('updated_at').notNull().defaultNow(),
+});
+export const roles = pgTable('roles', {
+	id: text('id').primaryKey(),
+	slug: text('slug').notNull().unique(),
+	name: text('name').notNull(),
+	description: text('description').notNull().default(''),
+	isSystem: boolean('is_system').notNull().default(false),
+	permissions: jsonb('permissions')
+		.$type<import('@syscraft/api-contract').Permission[]>()
+		.notNull()
+		.default([]),
 	createdAt: time('created_at').notNull().defaultNow(),
 	updatedAt: time('updated_at').notNull().defaultNow(),
 });
@@ -283,6 +297,39 @@ export const websites = pgTable(
 		uniqueIndex('websites_id_server_unique').on(table.id, table.serverId),
 		index('websites_project').on(table.projectId),
 		index('websites_source_website').on(table.sourceWebsiteId),
+	],
+);
+export const userRoleAssignments = pgTable(
+	'user_role_assignments',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		roleId: text('role_id')
+			.notNull()
+			.references(() => roles.id, { onDelete: 'restrict' }),
+		scopeType: text('scope_type').notNull(),
+		projectId: text('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+		websiteId: text('website_id').references(() => websites.id, { onDelete: 'cascade' }),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: time('created_at').notNull().defaultNow(),
+		updatedAt: time('updated_at').notNull().defaultNow(),
+	},
+	(table) => [
+		check('ura_scope_type', sql`${table.scopeType} IN ('project','website')`),
+		check(
+			'ura_scope_target',
+			sql`(${table.scopeType} = 'project' AND ${table.projectId} IS NOT NULL AND ${table.websiteId} IS NULL) OR (${table.scopeType} = 'website' AND ${table.websiteId} IS NOT NULL AND ${table.projectId} IS NULL)`,
+		),
+		uniqueIndex('ura_user_project_unique')
+			.on(table.userId, table.projectId)
+			.where(sql`${table.scopeType} = 'project'`),
+		uniqueIndex('ura_user_website_unique')
+			.on(table.userId, table.websiteId)
+			.where(sql`${table.scopeType} = 'website'`),
+		index('ura_project_idx').on(table.projectId),
+		index('ura_website_idx').on(table.websiteId),
 	],
 );
 export const websiteDomains = pgTable('website_domains', {

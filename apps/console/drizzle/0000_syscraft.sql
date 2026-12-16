@@ -471,6 +471,18 @@ CREATE TABLE "rate_limit" (
 	CONSTRAINT "rate_limit_key_unique" UNIQUE("key")
 );
 --> statement-breakpoint
+CREATE TABLE "roles" (
+	"id" text PRIMARY KEY NOT NULL,
+	"slug" text NOT NULL,
+	"name" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"is_system" boolean DEFAULT false NOT NULL,
+	"permissions" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "roles_slug_unique" UNIQUE("slug")
+);
+--> statement-breakpoint
 CREATE TABLE "security_credentials" (
 	"id" text PRIMARY KEY NOT NULL,
 	"installation_id" text NOT NULL,
@@ -615,9 +627,24 @@ CREATE TABLE "user" (
 	"email_verified" boolean DEFAULT false NOT NULL,
 	"image" text,
 	"role" text DEFAULT 'admin' NOT NULL,
+	"disabled" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "user_email_unique" UNIQUE("email")
+);
+--> statement-breakpoint
+CREATE TABLE "user_role_assignments" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"role_id" text NOT NULL,
+	"scope_type" text NOT NULL,
+	"project_id" text,
+	"website_id" text,
+	"created_by" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "ura_scope_type" CHECK ("user_role_assignments"."scope_type" IN ('project','website')),
+	CONSTRAINT "ura_scope_target" CHECK (("user_role_assignments"."scope_type" = 'project' AND "user_role_assignments"."project_id" IS NOT NULL AND "user_role_assignments"."website_id" IS NULL) OR ("user_role_assignments"."scope_type" = 'website' AND "user_role_assignments"."website_id" IS NOT NULL AND "user_role_assignments"."project_id" IS NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "verification" (
@@ -796,6 +823,14 @@ CREATE UNIQUE INDEX "snapshots_server_time" ON "server_snapshots" USING btree ("
 --> statement-breakpoint
 CREATE INDEX "snapshots_timestamp" ON "server_snapshots" USING btree ("timestamp");
 --> statement-breakpoint
+CREATE UNIQUE INDEX "ura_user_project_unique" ON "user_role_assignments" USING btree ("user_id","project_id") WHERE "user_role_assignments"."scope_type" = 'project';
+--> statement-breakpoint
+CREATE UNIQUE INDEX "ura_user_website_unique" ON "user_role_assignments" USING btree ("user_id","website_id") WHERE "user_role_assignments"."scope_type" = 'website';
+--> statement-breakpoint
+CREATE INDEX "ura_project_idx" ON "user_role_assignments" USING btree ("project_id");
+--> statement-breakpoint
+CREATE INDEX "ura_website_idx" ON "user_role_assignments" USING btree ("website_id");
+--> statement-breakpoint
 CREATE INDEX "website_deployments_website_created" ON "website_deployments" USING btree ("website_id","created_at");
 --> statement-breakpoint
 CREATE INDEX "website_deployments_active" ON "website_deployments" USING btree ("website_id","is_active");
@@ -965,6 +1000,16 @@ ALTER TABLE "server_labels" ADD CONSTRAINT "server_labels_server_id_servers_id_f
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "server_snapshots" ADD CONSTRAINT "server_snapshots_server_id_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."servers"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "user_role_assignments" ADD CONSTRAINT "user_role_assignments_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "user_role_assignments" ADD CONSTRAINT "user_role_assignments_role_id_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."roles"("id") ON DELETE restrict ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "user_role_assignments" ADD CONSTRAINT "user_role_assignments_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "user_role_assignments" ADD CONSTRAINT "user_role_assignments_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "user_role_assignments" ADD CONSTRAINT "user_role_assignments_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "website_components" ADD CONSTRAINT "website_components_website_id_websites_id_fk" FOREIGN KEY ("website_id") REFERENCES "public"."websites"("id") ON DELETE no action ON UPDATE no action;
 --> statement-breakpoint
