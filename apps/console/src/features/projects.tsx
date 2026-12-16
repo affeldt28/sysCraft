@@ -63,12 +63,12 @@ export function ProjectsList() {
 				title="Projects"
 				description="Create hosting subscriptions with or without an upfront domain, then deploy websites and apps onto attached domains."
 			>
-				<NavLink href="/projects/new">
-					<Button type="button">
+				<Button asChild>
+					<NavLink href="/projects/new">
 						<Plus size={14} aria-hidden="true" />
 						New project
-					</Button>
-				</NavLink>
+					</NavLink>
+				</Button>
 			</PageHeader>
 
 			{query.error && (
@@ -209,12 +209,12 @@ export function CreateProjectPage() {
 				title="Create project"
 				description="Set up a hosting project subscription first — no upfront domain is required."
 			>
-				<NavLink href="/projects">
-					<Button type="button" variant="outline">
+				<Button asChild variant="outline">
+					<NavLink href="/projects">
 						<ArrowLeft size={14} aria-hidden="true" />
 						All projects
-					</Button>
-				</NavLink>
+					</NavLink>
+				</Button>
 			</PageHeader>
 
 			<form
@@ -410,12 +410,12 @@ export function ProjectDetailPage({ id }: { id: string }) {
 				description={`${project.slug} · Default server: ${project.serverName ?? project.serverId} · ${project.domainCount} ${project.domainCount === 1 ? 'domain' : 'domains'}`}
 			>
 				<div className="flex flex-wrap gap-2">
-					<NavLink href="/projects">
-						<Button type="button" variant="outline">
+					<Button asChild variant="outline">
+						<NavLink href="/projects">
 							<ArrowLeft size={14} aria-hidden="true" />
 							All projects
-						</Button>
-					</NavLink>
+						</NavLink>
+					</Button>
 					<Button
 						type="button"
 						variant="outline"

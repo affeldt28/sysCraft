@@ -95,7 +95,11 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 			<PageHeader
 				title={`Clone ${site.name}`}
 				description={`Duplicate ${site.primaryDomain} with isolated storage, database, and credentials`}
-				children={<NavLink href={`/websites/${websiteId}`}>Back to website</NavLink>}
+				children={
+					<Button asChild variant="outline">
+						<NavLink href={`/websites/${websiteId}`}>Back to website</NavLink>
+					</Button>
+				}
 			/>
 			<Tabs
 				active={`/websites/${websiteId}`}

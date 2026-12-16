@@ -108,12 +108,16 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 						protection, and promotion from its staging detail view.
 					</p>
 					<div className="flex flex-wrap gap-3">
-						<NavLink href={`/websites/${site.sourceWebsiteId}/staging/${site.id}`}>
-							Open staging controls
-						</NavLink>
-						<NavLink href={`/websites/${site.sourceWebsiteId}`}>
-							View production website
-						</NavLink>
+						<Button asChild>
+							<NavLink href={`/websites/${site.sourceWebsiteId}/staging/${site.id}`}>
+								Open staging controls
+							</NavLink>
+						</Button>
+						<Button asChild variant="outline">
+							<NavLink href={`/websites/${site.sourceWebsiteId}`}>
+								View production website
+							</NavLink>
+						</Button>
 					</div>
 				</Card>
 			</>
@@ -129,9 +133,11 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 				description={`${site.primaryDomain} · Staging environments`}
 				children={
 					site.type === 'wordpress' ? (
-						<NavLink href={`/websites/${websiteId}/staging/new`}>
-							<Button type="button">Create staging environment</Button>
-						</NavLink>
+						<Button asChild>
+							<NavLink href={`/websites/${websiteId}/staging/new`}>
+								Create staging environment
+							</NavLink>
+						</Button>
 					) : null
 				}
 			/>
@@ -315,7 +321,11 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 				title="Create staging environment"
 				description={`Isolated WordPress copy of ${site.primaryDomain}`}
 				children={
-					<NavLink href={`/websites/${websiteId}/staging`}>Back to staging list</NavLink>
+					<Button asChild variant="outline">
+						<NavLink href={`/websites/${websiteId}/staging`}>
+							Back to staging list
+						</NavLink>
+					</Button>
 				}
 			/>
 			<WebsiteTabs id={websiteId} />
@@ -626,9 +636,11 @@ export function StagingEnvironmentDetailPage({
 								{action[0]!.toUpperCase() + action.slice(1)}
 							</Button>
 						))}
-						<NavLink href={`/websites/${websiteId}/staging`}>
-							All staging environments
-						</NavLink>
+						<Button asChild variant="outline">
+							<NavLink href={`/websites/${websiteId}/staging`}>
+								All staging environments
+							</NavLink>
+						</Button>
 					</div>
 				}
 			/>

@@ -138,8 +138,12 @@ export function DatabaseHosting({
 				}
 				description="Managed MariaDB and PostgreSQL hosting."
 			>
-				<NavLink href="/databases/new">Create database</NavLink>
-				<NavLink href="/databases/instances/new">Deploy instance</NavLink>
+				<Button asChild>
+					<NavLink href="/databases/new">Create database</NavLink>
+				</Button>
+				<Button asChild variant="outline">
+					<NavLink href="/databases/instances/new">Deploy instance</NavLink>
+				</Button>
 			</PageHeader>
 			<Tabs
 				label="Database sections"
@@ -1012,10 +1016,14 @@ function CreateDatabase() {
 						value={instanceId}
 						onChange={setInstanceId}
 					/>
-					<NavLink href="/databases/instances/new">Deploy a new instance</NavLink>
-					<Button disabled={!instanceId} onClick={() => setStep(2)}>
-						Next
-					</Button>
+					<div className="mt-4 flex flex-wrap gap-2">
+						<Button asChild variant="outline">
+							<NavLink href="/databases/instances/new">Deploy a new instance</NavLink>
+						</Button>
+						<Button disabled={!instanceId} onClick={() => setStep(2)}>
+							Next
+						</Button>
+					</div>
 				</Card>
 			)}
 			{step === 2 && selected && (

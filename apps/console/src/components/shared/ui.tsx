@@ -1,6 +1,14 @@
 import { Link } from '@tanstack/react-router';
 import { AlertDialog, ContextMenu } from 'radix-ui';
-import { createContext, type FormEvent, type ReactNode, useContext, useId, useState } from 'react';
+import {
+	type ComponentProps,
+	createContext,
+	type FormEvent,
+	type ReactNode,
+	useContext,
+	useId,
+	useState,
+} from 'react';
 import { Badge as StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -45,16 +53,12 @@ import { type Confirmation, Feedback } from './feedback-context';
 export function NavLink({
 	href,
 	children,
-	className,
-	onClick,
-}: {
+	...props
+}: Omit<ComponentProps<typeof Link>, 'to'> & {
 	href: string;
-	children: ReactNode;
-	className?: string;
-	onClick?: () => void;
 }) {
 	return (
-		<Link to={href as '/'} onClick={onClick} className={className}>
+		<Link to={href as '/'} {...props}>
 			{children}
 		</Link>
 	);
@@ -536,9 +540,16 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 				>
 					<Check size={17} />
 					<span>{toast}</span>
-					<button onClick={() => setToast('')} aria-label="Dismiss notification">
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="size-7 text-muted-foreground hover:text-foreground"
+						onClick={() => setToast('')}
+						aria-label="Dismiss notification"
+					>
 						<X size={16} />
-					</button>
+					</Button>
 				</div>
 			)}
 		</Feedback.Provider>
@@ -620,9 +631,16 @@ export function DataTable<T extends { id: string }>({
 						}}
 					/>
 					{query && (
-						<button aria-label="Clear search" onClick={() => setQuery('')}>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="size-7 text-muted-foreground hover:text-foreground"
+							aria-label="Clear search"
+							onClick={() => setQuery('')}
+						>
 							<X size={14} />
-						</button>
+						</Button>
 					)}
 				</InputGroup>
 				<div className="flex items-center gap-2 flex-wrap">
@@ -678,7 +696,10 @@ export function DataTable<T extends { id: string }>({
 										: 'none'
 								}
 							>
-								<button
+								<Button
+									type="button"
+									variant="ghost"
+									className="h-auto gap-1 px-0 py-0 text-xs font-medium text-inherit hover:bg-transparent"
 									onClick={() => {
 										if (sort === col.key) setDescending(!descending);
 										else {
@@ -693,7 +714,7 @@ export function DataTable<T extends { id: string }>({
 										size={12}
 										className={sort === col.key ? 'opacity-100' : 'opacity-30'}
 									/>
-								</button>
+								</Button>
 							</TableHead>
 						))}
 						{actions && (

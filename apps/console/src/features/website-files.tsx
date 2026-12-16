@@ -372,13 +372,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							render: (row) => (
 								<div className="flex items-center gap-2">
 									{row.kind === 'directory' ? (
-										<button
+										<Button
 											type="button"
-											className="font-medium underline"
+											variant="ghost"
+											className="h-auto p-0 font-medium underline hover:bg-transparent"
 											onClick={() => setCurrentDir(row.path)}
 										>
 											{row.name}/
-										</button>
+										</Button>
 									) : (
 										<span className="font-mono text-xs">{row.name}</span>
 									)}

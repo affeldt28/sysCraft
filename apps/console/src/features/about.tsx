@@ -1,6 +1,7 @@
 import { AiModelShareBreakdown } from '@/components/ai-model-share';
 import { BrandLogo } from '@/components/brand-logo';
 import { Card, Metric, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { Button } from '@/components/ui/button';
 import { ArrowRight, ExternalLink, Globe, Terminal, User } from '@/components/ui/icons';
 import {
 	Table,
@@ -49,16 +50,13 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 						</p>
 					</div>
 					<div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
-						<a
-							href={stats.repositoryUrl}
-							target="_blank"
-							rel="noreferrer noopener"
-							className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
-						>
-							<Globe size={15} />
-							<span>Source repository</span>
-							<ExternalLink size={14} className="text-muted-foreground" />
-						</a>
+						<Button asChild variant="outline">
+							<a href={stats.repositoryUrl} target="_blank" rel="noreferrer noopener">
+								<Globe size={15} />
+								<span>Source repository</span>
+								<ExternalLink size={14} className="text-muted-foreground" />
+							</a>
+						</Button>
 					</div>
 				</div>
 			</Card>

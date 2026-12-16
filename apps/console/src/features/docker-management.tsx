@@ -1136,13 +1136,14 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 						label: 'Name / repository',
 						value: (r) => r.name,
 						render: (r) => (
-							<button
+							<Button
 								type="button"
-								className="text-accent-text"
+								variant="ghost"
+								className="h-auto p-0 font-normal text-accent-text hover:bg-transparent hover:underline"
 								onClick={() => setExpanded(expanded === r.id ? null : r.id)}
 							>
 								{r.name}
-							</button>
+							</Button>
 						),
 					},
 					{

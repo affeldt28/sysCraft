@@ -24,8 +24,17 @@ vi.mock('@/components/shared/ui', () => ({
 			{children}
 		</section>
 	),
-	NavLink: ({ href, children }: { href: string; children: React.ReactNode }) => (
-		<a href={href}>{children}</a>
+	NavLink: ({
+		href,
+		children,
+		...props
+	}: {
+		href: string;
+		children: React.ReactNode;
+	} & Record<string, unknown>) => (
+		<a href={href} {...props}>
+			{children}
+		</a>
 	),
 	PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 	DataTable: () => null,

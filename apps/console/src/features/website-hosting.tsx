@@ -264,12 +264,9 @@ export function HostedWebsites() {
 				title="Websites & Domains"
 				description="WordPress and GitHub deployments on your connected servers."
 				children={
-					<NavLink
-						href="/websites/new"
-						className="inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
-					>
-						Create website
-					</NavLink>
+					<Button asChild>
+						<NavLink href="/websites/new">Create website</NavLink>
+					</Button>
 				}
 			/>
 			{query.isPending && <p role="status">Loading websites…</p>}
@@ -907,12 +904,12 @@ export function CreateHostedWebsite({
 					}
 				>
 					{values.projectId && (
-						<NavLink href={`/projects/${values.projectId}`}>
-							<Button type="button" variant="outline">
+						<Button asChild variant="outline">
+							<NavLink href={`/projects/${values.projectId}`}>
 								<ArrowLeft size={14} aria-hidden="true" />
 								Back to project
-							</Button>
-						</NavLink>
+							</NavLink>
+						</Button>
 					)}
 				</PageHeader>
 				<div className="grid gap-5 md:grid-cols-2">
@@ -1015,8 +1012,9 @@ export function CreateHostedWebsite({
 											{defaultDomain ? (
 												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 													<span>Default domain: {defaultDomain}</span>
-													<button
+													<Button
 														type="button"
+														variant="outline"
 														onClick={() => {
 															hostnameTouched.current = false;
 															setValues((prev) => ({
@@ -1027,18 +1025,19 @@ export function CreateHostedWebsite({
 																	),
 															}));
 														}}
-														className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+														className="h-auto px-2 py-0.5 font-mono text-xs"
 													>
 														New subdomain
-													</button>
+													</Button>
 												</div>
 											) : (
 												!values.hostname &&
 												values.name && (
 													<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 														<span>Quick local domain:</span>
-														<button
+														<Button
 															type="button"
+															variant="outline"
 															onClick={() => {
 																hostnameTouched.current = true;
 																setValues((prev) => ({
@@ -1046,10 +1045,10 @@ export function CreateHostedWebsite({
 																	hostname: `${prev.name}.localhost`,
 																}));
 															}}
-															className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+															className="h-auto px-2 py-0.5 font-mono text-xs"
 														>
 															Use {values.name}.localhost
-														</button>
+														</Button>
 													</div>
 												)
 											)}
@@ -1228,8 +1227,9 @@ export function CreateHostedWebsite({
 										{defaultDomain ? (
 											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 												<span>Default domain: {defaultDomain}</span>
-												<button
+												<Button
 													type="button"
+													variant="outline"
 													onClick={() => {
 														hostnameTouched.current = false;
 														setValues((prev) => ({
@@ -1240,18 +1240,19 @@ export function CreateHostedWebsite({
 																),
 														}));
 													}}
-													className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+													className="h-auto px-2 py-0.5 font-mono text-xs"
 												>
 													New subdomain
-												</button>
+												</Button>
 											</div>
 										) : (
 											!values.hostname &&
 											values.name && (
 												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 													<span>Quick local domain:</span>
-													<button
+													<Button
 														type="button"
+														variant="outline"
 														onClick={() => {
 															hostnameTouched.current = true;
 															setValues((prev) => ({
@@ -1259,10 +1260,10 @@ export function CreateHostedWebsite({
 																hostname: `${prev.name}.localhost`,
 															}));
 														}}
-														className="cursor-pointer rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-foreground transition-colors hover:border-primary/50 hover:bg-muted"
+														className="h-auto px-2 py-0.5 font-mono text-xs"
 													>
 														Use {values.name}.localhost
-													</button>
+													</Button>
 												</div>
 											)
 										)}
@@ -1540,8 +1541,10 @@ export function CreateHostedWebsite({
 													}}
 												/>
 												<div className="absolute inset-y-1 right-1 flex items-center gap-0.5">
-													<button
+													<Button
 														type="button"
+														variant="ghost"
+														size="icon"
 														aria-label={
 															showPassword
 																? 'Hide password'
@@ -1555,14 +1558,16 @@ export function CreateHostedWebsite({
 														onClick={() =>
 															setShowPassword((prev) => !prev)
 														}
-														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+														className="size-7 text-muted-foreground hover:text-foreground"
 													>
 														<PasswordVisibilityIcon
 															visible={showPassword}
 														/>
-													</button>
-													<button
+													</Button>
+													<Button
 														type="button"
+														variant="ghost"
+														size="icon"
 														aria-label={
 															copiedPassword
 																? 'Password copied'
@@ -1583,7 +1588,7 @@ export function CreateHostedWebsite({
 																setCopiedPassword(false);
 															}
 														}}
-														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+														className="size-7 text-muted-foreground hover:text-foreground"
 													>
 														{copiedPassword ? (
 															<Check
@@ -1594,9 +1599,11 @@ export function CreateHostedWebsite({
 														) : (
 															<ClipboardCopyIcon />
 														)}
-													</button>
-													<button
+													</Button>
+													<Button
 														type="button"
+														variant="ghost"
+														size="icon"
 														aria-label="Regenerate password"
 														title="Regenerate password"
 														onClick={() => {
@@ -1607,10 +1614,10 @@ export function CreateHostedWebsite({
 																	generateWordPressPassword(),
 															}));
 														}}
-														className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+														className="size-7 text-muted-foreground hover:text-foreground"
 													>
 														<RefreshCw size={15} aria-hidden="true" />
-													</button>
+													</Button>
 												</div>
 											</div>
 										</div>
@@ -2107,21 +2114,19 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				children={
 					<div className="flex gap-2">
 						{gitConfig ? (
-							<NavLink href={`/websites/${id}/deployments`}>
-								<Button type="button" variant="outline">
-									Deployments
-								</Button>
-							</NavLink>
+							<Button asChild variant="outline">
+								<NavLink href={`/websites/${id}/deployments`}>Deployments</NavLink>
+							</Button>
 						) : !isDefaultNginx ? (
-							<NavLink href={`/websites/${id}/clone`}>
-								<Button
-									type="button"
-									variant="outline"
-									disabled={site.observedState === 'deleted'}
-								>
+							site.observedState === 'deleted' ? (
+								<Button type="button" variant="outline" disabled>
 									Clone
 								</Button>
-							</NavLink>
+							) : (
+								<Button asChild variant="outline">
+									<NavLink href={`/websites/${id}/clone`}>Clone</NavLink>
+								</Button>
+							)
 						) : null}
 						{(['start', 'stop', 'restart'] as const).map((action) => (
 							<Button

@@ -59,8 +59,17 @@ vi.mock('@/components/shared/ui', () => ({
 			{children}
 		</header>
 	),
-	NavLink: ({ children, href }: { children: ReactNode; href: string }) => (
-		<a href={href}>{children}</a>
+	NavLink: ({
+		children,
+		href,
+		...props
+	}: {
+		children: ReactNode;
+		href: string;
+	} & Record<string, unknown>) => (
+		<a href={href} {...props}>
+			{children}
+		</a>
 	),
 	Badge: ({ status }: { status: string }) => <span>{status}</span>,
 	DataTable: ({ rows }: { rows: unknown[] }) => (
