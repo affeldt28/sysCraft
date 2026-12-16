@@ -28,7 +28,15 @@
 			"agent": "Antigravity",
 			"sessions": 6,
 			"turns": 41,
-			"tokens": 162979805
+			"tokens": 164747215
+		},
+		{
+			"id": "gpt-6.3-astra",
+			"name": "gpt-6.3-astra",
+			"agent": "OpenAI Codex",
+			"sessions": 1,
+			"turns": 6,
+			"tokens": 1587949
 		}
 	]
 }
