@@ -40,23 +40,23 @@ function renderAbout() {
 }
 
 describe('AboutPage', () => {
-	it('renders shared AI model share breakdown, language metrics, and stays in sync with creditsData', async () => {
+	it('renders codebase footprint without AI attribution metrics or breakdowns', async () => {
 		expect(buildStats.totalCommits).toBe(creditsData.summary.total_commits);
-		expect(buildStats.models.length).toBe(creditsData.models.length);
 
 		renderAbout();
 		expect(await screen.findByRole('heading', { name: 'About SysCraft' })).toBeTruthy();
 		expect(screen.getByRole('img', { name: 'sysCraft' })).toBeTruthy();
-		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
-		expect(screen.getByText('GPT-6.1-Sol')).toBeTruthy();
-		expect(screen.getByText('GPT-6.2-Sol')).toBeTruthy();
-		expect(screen.getByText('Gemini 4 Neon')).toBeTruthy();
+		expect(screen.getByText('Source code')).toBeTruthy();
+		expect(screen.getByText('Tracked files')).toBeTruthy();
+		expect(screen.getByText('Git commits')).toBeTruthy();
+		expect(screen.getByText('Diff volume')).toBeTruthy();
 		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
 		expect(screen.getByText('Rust')).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'AI model share breakdown' })).toBeNull();
 		expect(screen.queryByRole('heading', { name: 'Human contributors' })).toBeNull();
-		expect(
-			screen.getByRole('link', { name: /View contributor & AI attribution/i }),
-		).toBeTruthy();
+		expect(screen.queryByText('Recorded AI tokens')).toBeNull();
+		expect(screen.queryByText('Contributors & AI')).toBeNull();
+		expect(screen.queryByText('GPT-6.2-Sol')).toBeNull();
 		expect(screen.getByRole('link', { name: 'About' }).getAttribute('aria-current')).toBe(
 			'page',
 		);

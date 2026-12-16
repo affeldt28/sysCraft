@@ -43,6 +43,7 @@ describe('CreditsPage', () => {
 		renderCredits();
 		expect(await screen.findByRole('heading', { name: 'Credits & AI Models' })).toBeTruthy();
 		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
+		expect(screen.getByText('Recorded AI tokens')).toBeTruthy();
 		expect(screen.getByText('affeldt28')).toBeTruthy();
 		expect(screen.getAllByText('GPT-6.2-Sol').length).toBeGreaterThan(0);
 		expect(screen.getAllByText('GPT-6.1-Sol').length).toBeGreaterThan(0);
@@ -122,5 +123,6 @@ describe('CreditsPage', () => {
 		expect(screen.getAllByText('Verified')).toHaveLength(1);
 		expect(screen.getByText('Bob')).toBeTruthy();
 		expect(screen.getByText('GPT / Codex')).toBeTruthy();
+		expect(screen.getByText('No session logs recorded')).toBeTruthy();
 	});
 });

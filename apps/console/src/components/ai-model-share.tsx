@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { Card } from '@/components/shared/ui';
 import { formatCount, formatTokens } from '@/lib/build-stats';
 import { formatShare, type ModelCredit } from '@/lib/credits';
@@ -11,13 +10,7 @@ const MODEL_SEGMENT_CLASSES = [
 	'bg-chart-5',
 ] as const;
 
-export function AiModelShareBreakdown({
-	models,
-	footer,
-}: {
-	models: ModelCredit[];
-	footer?: ReactNode;
-}) {
+export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 	return (
 		<Card
 			title="AI model share breakdown"
@@ -81,7 +74,6 @@ export function AiModelShareBreakdown({
 							</div>
 						))}
 					</div>
-					{footer}
 				</div>
 			)}
 		</Card>

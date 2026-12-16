@@ -1,8 +1,7 @@
-import { AiModelShareBreakdown } from '@/components/ai-model-share';
 import { BrandLogo } from '@/components/brand-logo';
-import { Card, Metric, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { Card, Metric, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, ExternalLink, Globe, Terminal, User } from '@/components/ui/icons';
+import { ExternalLink, Globe, Terminal } from '@/components/ui/icons';
 import {
 	Table,
 	TableBody,
@@ -11,14 +10,8 @@ import {
 	TableHeader,
 	TableRow,
 } from '@/components/ui/table';
-import {
-	type BuildStats,
-	buildStats,
-	formatCount,
-	formatSignedLines,
-	formatTokens,
-} from '@/lib/build-stats';
-import { formatDateRange, formatShare } from '@/lib/credits';
+import { type BuildStats, buildStats, formatCount, formatSignedLines } from '@/lib/build-stats';
+import { formatDateRange } from '@/lib/credits';
 
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
@@ -28,15 +21,13 @@ export const settingsTabs = [
 
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
-	const { summary, humans, models } = stats.credits;
-	const aiAssistedPercent =
-		summary.total_commits > 0 ? (summary.ai_assisted_commits / summary.total_commits) * 100 : 0;
+	const { summary } = stats.credits;
 
 	return (
 		<>
 			<PageHeader
 				title="About SysCraft"
-				description="Architecture overview, codebase footprint, and AI model attribution."
+				description="Architecture overview and codebase footprint."
 			/>
 			<Tabs items={settingsTabs} active="/settings/about" />
 			<Card>
@@ -68,36 +59,21 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 					icon={<Terminal size={15} />}
 				/>
 				<Metric
+					label="Tracked files"
+					value={formatCount(stats.allTrackedText.files)}
+					detail={`${formatCount(stats.allTrackedText.totalLines)} lines across ${formatCount(stats.languages.length)} categories`}
+				/>
+				<Metric
 					label="Git commits"
 					value={formatCount(summary.total_commits)}
-					detail={`${formatSignedLines(summary.lines_added, '+')} / ${formatSignedLines(summary.lines_deleted, '-')} · ${formatDateRange(summary.first_commit_date, summary.last_commit_date)}`}
+					detail={formatDateRange(summary.first_commit_date, summary.last_commit_date)}
 				/>
 				<Metric
-					label="Contributors & AI"
-					value={`${formatCount(humans.length)} / ${formatCount(models.length)}`}
-					detail={`${formatCount(humans.length)} human · ${formatCount(models.length)} models (${formatShare(aiAssistedPercent)} AI-assisted)`}
-					icon={<User size={15} />}
-				/>
-				<Metric
-					label="Recorded AI tokens"
-					value={formatTokens(stats.totalTokens)}
-					detail={`${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
+					label="Diff volume"
+					value={formatSignedLines(summary.lines_added, '+')}
+					detail={`${formatSignedLines(summary.lines_deleted, '-')} deleted (excl. lockfiles)`}
 				/>
 			</div>
-			<AiModelShareBreakdown
-				models={models}
-				footer={
-					<div className="flex justify-end border-t pt-3">
-						<NavLink
-							href="/settings/credits"
-							className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline"
-						>
-							<span>View contributor &amp; AI attribution tables</span>
-							<ArrowRight size={13} aria-hidden="true" />
-						</NavLink>
-					</div>
-				}
-			/>
 			<Card
 				title="Lines of code by language"
 				description="Tracked repository files excluding lockfiles, generated files and binary assets."

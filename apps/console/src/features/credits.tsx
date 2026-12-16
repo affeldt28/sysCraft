@@ -24,6 +24,12 @@ export function CreditsPage({ credits = creditsData }: { credits?: CreditsData }
 	const { summary, humans, models } = credits;
 	const aiAssistedPercent =
 		summary.total_commits > 0 ? (summary.ai_assisted_commits / summary.total_commits) * 100 : 0;
+	const hasRecordedUsage = models.some(
+		(model) => model.tokens !== null || model.sessions !== null || model.turns !== null,
+	);
+	const totalTokens = models.reduce((sum, model) => sum + (model.tokens ?? 0), 0);
+	const totalSessions = models.reduce((sum, model) => sum + (model.sessions ?? 0), 0);
+	const totalTurns = models.reduce((sum, model) => sum + (model.turns ?? 0), 0);
 
 	return (
 		<>
@@ -52,9 +58,13 @@ export function CreditsPage({ credits = creditsData }: { credits?: CreditsData }
 					icon={<Terminal size={15} />}
 				/>
 				<Metric
-					label="Attributed diff volume"
-					value={formatSignedLines(summary.lines_added, '+')}
-					detail={`${formatSignedLines(summary.lines_deleted, '-')} deleted (excl. lockfiles)`}
+					label="Recorded AI tokens"
+					value={hasRecordedUsage ? formatTokens(totalTokens) : '—'}
+					detail={
+						hasRecordedUsage
+							? `${formatCount(totalSessions)} sessions · ${formatCount(totalTurns)} turns`
+							: 'No session logs recorded'
+					}
 				/>
 			</div>
 			<AiModelShareBreakdown models={models} />
