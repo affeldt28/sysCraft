@@ -20,6 +20,7 @@ import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
 import { useSecurityNotifications } from '@/features/security-notifications';
 import { authClient } from '@/lib/auth-client';
 import { getPreferences } from '@/lib/infrastructure.functions';
+import type { RuntimeUser } from '@/lib/live-context';
 import { useRuntime } from '@/lib/live-context';
 import { getNotifications } from '@/lib/notifications.functions';
 import { unwrap } from '@/lib/providers';
@@ -44,6 +45,44 @@ import {
 	SidebarSheet,
 	SidebarTrigger,
 } from './ui/sidebar';
+
+function hasPerm(user: RuntimeUser | null | undefined, perm: string) {
+	if (!user) return false;
+	if (user.isAdmin) return true;
+	return user.permissions?.includes(perm as never) ?? false;
+}
+
+function canSeeNavigationItem(href: string, user: RuntimeUser | null | undefined) {
+	if (!user || user.isAdmin) return true;
+	switch (href) {
+		case '/':
+		case '/settings':
+			return true;
+		case '/projects':
+			return hasPerm(user, 'projects.read') || Boolean(user.hasAnyProjectAccess);
+		case '/websites':
+			return hasPerm(user, 'websites.read') || Boolean(user.hasAnyWebsiteAccess);
+		case '/maintenance':
+			return hasPerm(user, 'websites.maintenance') || Boolean(user.hasAnyWebsiteAccess);
+		case '/php':
+			return hasPerm(user, 'infrastructure.manage') || hasPerm(user, 'settings.manage');
+		case '/databases':
+			return hasPerm(user, 'databases.read') || hasPerm(user, 'databases.manage');
+		case '/backups':
+			return hasPerm(user, 'backups.read') || hasPerm(user, 'backups.manage');
+		case '/containers':
+		case '/servers':
+		case '/proxy':
+		case '/security':
+		case '/activity':
+		case '/notifications':
+			return hasPerm(user, 'infrastructure.read');
+		case '/settings/users':
+			return hasPerm(user, 'users.manage');
+		default:
+			return true;
+	}
+}
 
 const navigationGroups = [
 	{
@@ -72,14 +111,22 @@ const navigationGroups = [
 		items: [
 			{ label: 'Activity', href: '/activity', icon: Activity },
 			{ label: 'Notifications', href: '/notifications', icon: Bell },
+			{ label: 'Users & Roles', href: '/settings/users', icon: SlidersHorizontal },
 			{ label: 'Settings', href: '/settings', icon: Settings },
 		],
 	},
 ];
-const navigation = navigationGroups.flatMap((group) => group.items);
 
 export function AppShell({ children }: { children: ReactNode }) {
 	const { user } = useRuntime();
+	const canPollInfrastructure = Boolean(user?.isAdmin || hasPerm(user, 'infrastructure.read'));
+	const visibleGroups = navigationGroups
+		.map((group) => ({
+			...group,
+			items: group.items.filter((item) => canSeeNavigationItem(item.href, user)),
+		}))
+		.filter((group) => group.items.length > 0);
+	const navigation = visibleGroups.flatMap((group) => group.items);
 	const preferences = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
@@ -92,9 +139,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [search, setSearch] = useState(false);
 	const [query, setQuery] = useState('');
 	const [collapsed, setCollapsed] = useState(false);
-	const securityNotifications = useSecurityNotifications();
+	const securityNotifications = useSecurityNotifications(canPollInfrastructure);
 	const systemNotifications = useQuery({
 		queryKey: ['system-notifications'],
+		enabled: canPollInfrastructure,
 		queryFn: async () => unwrap(await getNotifications()),
 		staleTime: 30000,
 	});
@@ -154,7 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					aria-label="Main navigation"
 					className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3"
 				>
-					{navigationGroups.map((group) => (
+					{visibleGroups.map((group) => (
 						<div key={group.label} data-slot="sidebar-group">
 							<p
 								className={

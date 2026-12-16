@@ -1,3 +1,3 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { LiveSettings } from '@/features/live';
-export const Route = createFileRoute('/settings/users')({ component: LiveSettings });
+import { UsersAndRolesPage } from '@/features/users-roles';
+export const Route = createFileRoute('/settings/users')({ component: UsersAndRolesPage });

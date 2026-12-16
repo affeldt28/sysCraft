@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { ScopedAccessCard } from '@/components/scoped-access-card';
 import { Badge, Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Box, Check, Globe, Plus, Server as ServerIcon } from '@/components/ui/icons';
@@ -509,6 +510,8 @@ export function ProjectDetailPage({ id }: { id: string }) {
 				</Card>
 
 				<PhpDefault project={project} />
+
+				<ScopedAccessCard scopeType="project" targetId={project.id} />
 
 				<Card
 					title="Project settings"

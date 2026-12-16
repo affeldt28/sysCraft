@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
+import { ScopedAccessCard } from '@/components/scoped-access-card';
 import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
@@ -2014,6 +2015,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				{observation?.container_id && (
 					<DockerLogs serverId={site.serverId} id={observation.container_id} />
 				)}
+				<ScopedAccessCard scopeType="website" targetId={id} />
 				<Card title="Delete website">
 					<div className="space-y-4">
 						<label className="flex items-center gap-2">
@@ -2632,70 +2634,73 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				</div>
 			)}
 			{tab === 'settings' && (
-				<Card title="Remove website">
-					<p>
-						The shared database server and router are preserved. Files and the website
-						database are retained by default.
-					</p>
-					<label className="block mt-4">
-						<Input
-							type="checkbox"
-							checked={purgeData}
-							onChange={(e) => setPurgeData(e.target.checked)}
-						/>{' '}
-						Permanently delete website files
-					</label>
-					<label className="block">
-						<Input
-							type="checkbox"
-							checked={purgeDatabase}
-							disabled={Boolean(site.database)}
-							onChange={(e) => setPurgeDatabase(e.target.checked)}
-						/>{' '}
-						Permanently delete website database and user
-					</label>
-					{site.database && (
-						<p className="text-sm">
-							The managed database is retained. After removal, detach this website and
-							delete its database explicitly from{' '}
-							<NavLink href={`/databases/${site.database.id}`}>
-								database management
-							</NavLink>
-							.
+				<div className="space-y-5">
+					<ScopedAccessCard scopeType="website" targetId={id} />
+					<Card title="Remove website">
+						<p>
+							The shared database server and router are preserved. Files and the
+							website database are retained by default.
 						</p>
-					)}
-					{(purgeData || purgeDatabase) && (
+						<label className="block mt-4">
+							<Input
+								type="checkbox"
+								checked={purgeData}
+								onChange={(e) => setPurgeData(e.target.checked)}
+							/>{' '}
+							Permanently delete website files
+						</label>
 						<label className="block">
 							<Input
 								type="checkbox"
-								checked={ack}
-								onChange={(e) => setAck(e.target.checked)}
+								checked={purgeDatabase}
+								disabled={Boolean(site.database)}
+								onChange={(e) => setPurgeDatabase(e.target.checked)}
 							/>{' '}
-							I understand this cannot be recovered automatically.
+							Permanently delete website database and user
 						</label>
-					)}
-					<Field label={`Type ${site.name} to remove this website`}>
-						<Input
-							className={inputClass}
-							value={confirmation}
-							onChange={(e) => setConfirmation(e.target.value)}
-						/>
-					</Field>
-					<Button
-						className="mt-4"
-						disabled={
-							busy ||
-							confirmation !== site.name ||
-							((purgeData || purgeDatabase) && !ack) ||
-							site.observedState === 'deleted'
-						}
-						onClick={() =>
-							command.mutate({ command: 'delete', purgeData, purgeDatabase })
-						}
-					>
-						Remove website
-					</Button>
-				</Card>
+						{site.database && (
+							<p className="text-sm">
+								The managed database is retained. After removal, detach this website
+								and delete its database explicitly from{' '}
+								<NavLink href={`/databases/${site.database.id}`}>
+									database management
+								</NavLink>
+								.
+							</p>
+						)}
+						{(purgeData || purgeDatabase) && (
+							<label className="block">
+								<Input
+									type="checkbox"
+									checked={ack}
+									onChange={(e) => setAck(e.target.checked)}
+								/>{' '}
+								I understand this cannot be recovered automatically.
+							</label>
+						)}
+						<Field label={`Type ${site.name} to remove this website`}>
+							<Input
+								className={inputClass}
+								value={confirmation}
+								onChange={(e) => setConfirmation(e.target.value)}
+							/>
+						</Field>
+						<Button
+							className="mt-4"
+							disabled={
+								busy ||
+								confirmation !== site.name ||
+								((purgeData || purgeDatabase) && !ack) ||
+								site.observedState === 'deleted'
+							}
+							onClick={() =>
+								command.mutate({ command: 'delete', purgeData, purgeDatabase })
+							}
+						>
+							Remove website
+						</Button>
+					</Card>
+				</div>
 			)}
 			{['overview', 'activity'].includes(tab) && (
 				<div className="mt-5">

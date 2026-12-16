@@ -11,7 +11,7 @@ import {
 	TableHeader,
 	TableRow,
 } from '@/components/ui/table';
-import { settingsTabs } from '@/features/about';
+import { visibleSettingsTabs } from '@/features/about';
 import {
 	type BuildStats,
 	buildStats,
@@ -22,6 +22,7 @@ import {
 	formatTokens,
 } from '@/lib/build-stats';
 import { type CreditsData, creditsData, formatDateRange, formatShare } from '@/lib/credits';
+import { useRuntime } from '@/lib/live-context';
 
 export function CreditsPage({
 	credits = creditsData,
@@ -30,6 +31,7 @@ export function CreditsPage({
 	credits?: CreditsData;
 	stats?: BuildStats;
 }) {
+	const { user } = useRuntime();
 	const { summary, humans, models } = credits;
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
 	const humanOnlyCommits = Math.max(0, summary.total_commits - summary.ai_assisted_commits);
@@ -50,7 +52,7 @@ export function CreditsPage({
 				title="Credits & AI Models"
 				description="Human contributors, AI coding models, and codebase footprint from repository Git history."
 			/>
-			<Tabs items={settingsTabs} active="/settings/credits" />
+			<Tabs items={visibleSettingsTabs(user)} active="/settings/credits" />
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 				<Metric
 					label="Total commits"

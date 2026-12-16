@@ -3,21 +3,29 @@ import { Card, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ExternalLink, Globe } from '@/components/ui/icons';
 import { type BuildStats, buildStats, components } from '@/lib/build-stats';
+import { type RuntimeUser, useRuntime } from '@/lib/live-context';
 
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
+	{ label: 'Users & Roles', href: '/settings/users' },
 	{ label: 'About', href: '/settings/about' },
 	{ label: 'Credits & AI', href: '/settings/credits' },
 ];
 
+export function visibleSettingsTabs(user: RuntimeUser | null | undefined) {
+	const canManageUsers = Boolean(user?.isAdmin || user?.permissions?.includes('users.manage'));
+	return settingsTabs.filter((tab) => tab.href !== '/settings/users' || canManageUsers);
+}
+
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
+	const { user } = useRuntime();
 	return (
 		<>
 			<PageHeader
 				title="About SysCraft"
 				description="Product overview, architecture, and source repository."
 			/>
-			<Tabs items={settingsTabs} active="/settings/about" />
+			<Tabs items={visibleSettingsTabs(user)} active="/settings/about" />
 			<Card>
 				<div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
 					<div className="flex min-w-0 flex-col gap-3">

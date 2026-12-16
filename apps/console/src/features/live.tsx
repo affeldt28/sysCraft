@@ -33,7 +33,7 @@ import {
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
 import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
-import { settingsTabs } from './about';
+import { visibleSettingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
 import {
@@ -723,8 +723,12 @@ export function LiveAudit() {
 export function LiveSettings() {
 	const { user } = useRuntime();
 	const client = useQueryClient();
+	const canManageSettings = Boolean(
+		user?.isAdmin || user?.permissions?.includes('settings.manage'),
+	);
 	const query = useQuery({
 		queryKey: ['preferences'],
+		enabled: canManageSettings,
 		queryFn: async () => unwrap(await getPreferences()),
 	});
 	return (
@@ -733,8 +737,8 @@ export function LiveSettings() {
 				title="Application settings"
 				description="Persistent control-plane configuration."
 			/>
-			<Tabs items={settingsTabs} active="/settings" />
-			{query.data && (
+			<Tabs items={visibleSettingsTabs(user)} active="/settings" />
+			{canManageSettings && query.data && (
 				<Card>
 					<FieldsForm
 						successMessage="Settings saved."
@@ -776,10 +780,13 @@ export function LiveSettings() {
 					<ThemeSelect />
 				</div>
 			</Card>
-			<Card title="Administrator">
-				<p>
-					{user?.name} · {user?.email}
-				</p>
+			<Card title="Account">
+				<div className="flex flex-wrap items-center gap-2.5">
+					<p>
+						{user?.name} · {user?.email}
+					</p>
+					<Badge status={user?.roleName ?? 'Administrator'} />
+				</div>
 				<Button
 					className="mt-4"
 					variant="outline"
@@ -791,8 +798,8 @@ export function LiveSettings() {
 					Sign out
 				</Button>
 			</Card>
-			<GithubSettings />
-			{query.error && <p role="alert">Settings are unavailable.</p>}
+			{canManageSettings && <GithubSettings />}
+			{canManageSettings && query.error && <p role="alert">Settings are unavailable.</p>}
 		</>
 	);
 }
