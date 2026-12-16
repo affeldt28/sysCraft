@@ -8,7 +8,7 @@ import {
 	receiptSchema,
 	websiteObservationSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { agentQuery, requestAgent } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
 import { database, initializeDatabase } from './db';
@@ -70,8 +70,16 @@ export const publicOperation = (row: typeof operations.$inferSelect) => ({
 	startedAt: row.startedAt?.toISOString() ?? null,
 	completedAt: row.completedAt?.toISOString() ?? null,
 });
-export async function history(serverId?: string) {
+export async function history(serverId?: string, actorId?: string) {
 	ensureWorker();
+	let allowedWebsiteIds: 'all' | string[] = 'all';
+	if (actorId) {
+		const { hasPermission, accessibleWebsiteIds } = await import('./rbac');
+		if (!(await hasPermission(actorId, 'infrastructure.read'))) {
+			allowedWebsiteIds = await accessibleWebsiteIds(actorId, 'websites.read');
+			if (allowedWebsiteIds !== 'all' && allowedWebsiteIds.length === 0) return [];
+		}
+	}
 	const rows = await database()
 		.db.select({
 			operation: operations,
@@ -83,7 +91,17 @@ export async function history(serverId?: string) {
 		.innerJoin(user, eq(user.id, operations.requestedBy))
 		.innerJoin(servers, eq(servers.id, operations.serverId))
 		.innerJoin(dockerResources, eq(dockerResources.id, operations.resourceId))
-		.where(serverId ? eq(operations.serverId, serverId) : undefined)
+		.where(
+			and(
+				serverId ? eq(operations.serverId, serverId) : undefined,
+				allowedWebsiteIds === 'all'
+					? undefined
+					: and(
+							eq(operations.resourceType, 'website'),
+							inArray(operations.resourceId, allowedWebsiteIds),
+						),
+			),
+		)
 		.orderBy(desc(operations.createdAt))
 		.limit(100);
 	return rows.map((row) => ({
@@ -321,11 +339,13 @@ export async function tick() {
 			return;
 		}
 		try {
-			const [actor] = await database()
-				.db.select()
-				.from(user)
-				.where(eq(user.id, row.requestedBy));
-			if (actor?.role !== 'admin') throw new ControlError('forbidden');
+			const { assertActorAuthorizedForOperation } = await import('./rbac');
+			await assertActorAuthorizedForOperation(
+				row.requestedBy,
+				row.resourceType,
+				row.resourceId,
+				row.type,
+			);
 			const host = await server(row.serverId);
 			await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, row.id);
 			if (!row.payload) throw new ControlError('internal_error');
@@ -772,11 +792,8 @@ export async function tick() {
 }
 
 export async function reconcileOperation(id: string, actor: string) {
-	const [administrator] = await database()
-		.db.select({ role: user.role })
-		.from(user)
-		.where(eq(user.id, actor));
-	if (administrator?.role !== 'admin') throw new ControlError('forbidden');
+	const { requirePermission } = await import('./rbac');
+	await requirePermission(actor, 'infrastructure.manage');
 	await database().db.transaction(async (tx) => {
 		const [row] = await tx.select().from(operations).where(eq(operations.id, id)).for('update');
 		if (!row || !row.payload || !row.manualIntervention)

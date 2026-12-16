@@ -93,11 +93,16 @@ export function publicWebsite(row: typeof websites.$inferSelect) {
 		observation: websiteObservationSchema.safeParse(row.observation).data ?? null,
 	};
 }
-export async function listWebsites() {
+export async function listWebsites(actorId?: string) {
+	const allowedIds = actorId
+		? await (await import('./rbac')).accessibleWebsiteIds(actorId, 'websites.read')
+		: 'all';
+	if (allowedIds !== 'all' && allowedIds.length === 0) return [];
 	const rows = await database()
 		.db.select({ site: websites, serverName: servers.name, endpointRef: servers.endpointRef })
 		.from(websites)
 		.innerJoin(servers, eq(servers.id, websites.serverId))
+		.where(allowedIds === 'all' ? undefined : inArray(websites.id, allowedIds))
 		.orderBy(desc(websites.createdAt));
 	const states = new Map<string, z.infer<typeof websiteObservationSchema>>(),
 		unavailable = new Set<string>();

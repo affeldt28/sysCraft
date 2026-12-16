@@ -221,6 +221,28 @@ export async function overview(requestId: string) {
 		events: events.map((event) => ({ ...event, timestamp: event.timestamp.toISOString() })),
 	};
 }
+export async function scopedOverview() {
+	const rows = await database().db.select().from(servers).orderBy(servers.createdAt).limit(20);
+	return {
+		servers: rows.map((row) => ({
+			server: publicServer(row),
+			info: null,
+			infoUpdatedAt: null,
+			metrics: null,
+			docker: { state: 'unavailable' as const, containers: [] },
+			error: null,
+		})),
+		events: [] as Array<{
+			id: string;
+			actor: string;
+			action: string;
+			resourceType: string;
+			resourceId: string | null;
+			timestamp: string;
+			result: string;
+		}>,
+	};
+}
 export async function register(value: unknown, actor: string) {
 	let input: ReturnType<typeof validateRegistration>;
 	try {

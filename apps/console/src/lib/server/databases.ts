@@ -38,11 +38,7 @@ import { fingerprint, seal } from './operation-security';
 import { componentId, ensureWorker, publicOperation } from './operations';
 
 async function administrator(actor: string) {
-	const [row] = await database()
-		.db.select({ role: user.role })
-		.from(user)
-		.where(eq(user.id, actor));
-	if (row?.role !== 'admin') throw new ControlError('forbidden');
+	await (await import('./rbac')).requirePermission(actor, 'databases.manage');
 }
 async function instance(id: string) {
 	const [row] = await database()

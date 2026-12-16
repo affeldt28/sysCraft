@@ -7,54 +7,90 @@ import {
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
-async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
-	return (await import('./server/action')).run(operation, fn);
+async function runAuthenticated<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
+	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
+		fn(actor, requestId),
+	);
 }
 
 export const getStagingEnvironments = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('staging.list', async () =>
-			(await import('./server/staging')).listStagingEnvironments(data),
-		),
+		runAuthenticated('staging.list', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
+			return (await import('./server/staging')).listStagingEnvironments(data);
+		}),
 	);
 
 export const getStagingEnvironmentDetails = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('staging.read', async () =>
-			(await import('./server/staging')).getStagingEnvironment(data),
-		),
+		runAuthenticated('staging.read', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
+			return (await import('./server/staging')).getStagingEnvironment(data);
+		}),
 	);
 
 export const createStaging = createServerFn({ method: 'POST' })
 	.validator(stagingCreateSchema)
 	.handler(({ data }) =>
-		run('staging.create', async (actor) =>
-			(await import('./server/staging')).createStagingEnvironment(data, actor),
-		),
+		runAuthenticated('staging.create', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.staging', {
+				type: 'website',
+				websiteId: data.sourceWebsiteId,
+			});
+			return (await import('./server/staging')).createStagingEnvironment(data, actor);
+		}),
 	);
 
 export const refreshStaging = createServerFn({ method: 'POST' })
 	.validator(stagingSyncSchema)
 	.handler(({ data }) =>
-		run('staging.refresh', async (actor) =>
-			(await import('./server/staging')).refreshStagingFromProduction(data, actor),
-		),
+		runAuthenticated('staging.refresh', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.staging', {
+				type: 'website',
+				websiteId: data.stagingWebsiteId,
+			});
+			return (await import('./server/staging')).refreshStagingFromProduction(data, actor);
+		}),
 	);
 
 export const updateStagingAccess = createServerFn({ method: 'POST' })
 	.validator(stagingUpdateProtectionSchema)
 	.handler(({ data }) =>
-		run('staging.protect', async (actor) =>
-			(await import('./server/staging')).updateStagingProtection(data, actor),
-		),
+		runAuthenticated('staging.protect', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.staging', {
+				type: 'website',
+				websiteId: data.stagingWebsiteId,
+			});
+			return (await import('./server/staging')).updateStagingProtection(data, actor);
+		}),
 	);
 
 export const promoteStaging = createServerFn({ method: 'POST' })
 	.validator(stagingPromoteSchema)
 	.handler(({ data }) =>
-		run('staging.promote', async (actor) =>
-			(await import('./server/staging')).promoteStagingToProduction(data, actor),
-		),
+		runAuthenticated('staging.promote', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.staging', {
+				type: 'website',
+				websiteId: data.stagingWebsiteId,
+			});
+			const site = await (await import('./server/websites')).website(data.stagingWebsiteId);
+			if (site.sourceWebsiteId) {
+				await requirePermission(actor, 'websites.staging', {
+					type: 'website',
+					websiteId: site.sourceWebsiteId,
+				});
+			}
+			return (await import('./server/staging')).promoteStagingToProduction(data, actor);
+		}),
 	);

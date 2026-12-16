@@ -11,10 +11,26 @@ async function run<T>(operation: string, fn: (actor: string, requestId: string) 
 	return (await import('./server/action')).run(operation, fn);
 }
 
+async function runAuthenticated<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
+	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
+		fn(actor, requestId),
+	);
+}
+
 export const getGitCredentials = createServerFn({ method: 'GET' }).handler(() =>
-	run('git.credentials.list', async () =>
-		(await import('./server/git-deployments')).listGitCredentials(),
-	),
+	runAuthenticated('git.credentials.list', async (actor) => {
+		const { requireAnyPermission } = await import('./server/rbac');
+		await requireAnyPermission(actor, [
+			'websites.create',
+			'websites.deployments',
+			'infrastructure.manage',
+			'settings.manage',
+		]);
+		return (await import('./server/git-deployments')).listGitCredentials();
+	}),
 );
 
 export const createGitCredential = createServerFn({ method: 'POST' })
@@ -36,37 +52,55 @@ export const deleteGitCredential = createServerFn({ method: 'POST' })
 export const getWebsiteDeployments = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('git.deployments.list', async () =>
-			(await import('./server/git-deployments')).listWebsiteDeployments(data),
-		),
+		runAuthenticated('git.deployments.list', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
+			return (await import('./server/git-deployments')).listWebsiteDeployments(data);
+		}),
 	);
 
 export const getAllDeployments = createServerFn({ method: 'GET' }).handler(() =>
-	run('git.deployments.all', async () =>
-		(await import('./server/git-deployments')).listAllDeployments(),
+	runAuthenticated('git.deployments.all', async (actor) =>
+		(await import('./server/git-deployments')).listAllDeployments(actor),
 	),
 );
 
 export const createGitWebsite = createServerFn({ method: 'POST' })
 	.validator(gitWebsiteCreateSchema)
 	.handler(({ data }) =>
-		run('git.website.create', async (actor) =>
-			(await import('./server/git-deployments')).createGitWebsite(data, actor),
-		),
+		runAuthenticated('git.website.create', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(
+				actor,
+				'websites.create',
+				data.projectId ? { type: 'project', projectId: data.projectId } : undefined,
+			);
+			return (await import('./server/git-deployments')).createGitWebsite(data, actor);
+		}),
 	);
 
 export const triggerGitDeployment = createServerFn({ method: 'POST' })
 	.validator(gitDeployTriggerSchema)
 	.handler(({ data }) =>
-		run('git.deploy.trigger', async (actor) =>
-			(await import('./server/git-deployments')).triggerGitDeployment(data, actor),
-		),
+		runAuthenticated('git.deploy.trigger', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.deployments', {
+				type: 'website',
+				websiteId: data.websiteId,
+			});
+			return (await import('./server/git-deployments')).triggerGitDeployment(data, actor);
+		}),
 	);
 
 export const rollbackGitDeployment = createServerFn({ method: 'POST' })
 	.validator(gitDeploymentRollbackSchema)
 	.handler(({ data }) =>
-		run('git.deploy.rollback', async (actor) =>
-			(await import('./server/git-deployments')).rollbackGitDeployment(data, actor),
-		),
+		runAuthenticated('git.deploy.rollback', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.deployments', {
+				type: 'website',
+				websiteId: data.websiteId,
+			});
+			return (await import('./server/git-deployments')).rollbackGitDeployment(data, actor);
+		}),
 	);

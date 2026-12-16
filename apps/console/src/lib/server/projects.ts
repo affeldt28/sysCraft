@@ -15,17 +15,10 @@ import { auditEvents, projects, servers, user, websiteDomains, websites } from '
 import { ControlError } from './errors';
 import { server } from './infrastructure';
 import { assertPhpVersionRegistered } from './php-versions';
+import { accessibleProjectIds, accessibleWebsiteIds, requirePermission } from './rbac';
 import { publicWebsite } from './websites';
 
 type DbTx = Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0];
-
-async function administrator(actor: string) {
-	const [row] = await database()
-		.db.select({ role: user.role })
-		.from(user)
-		.where(eq(user.id, actor));
-	if (row?.role !== 'admin') throw new ControlError('forbidden');
-}
 
 function slugifyProjectName(name: string): string {
 	const slug = name
@@ -90,15 +83,28 @@ function toPublicProject(
 	};
 }
 
-export async function listProjects() {
+export async function listProjects(actorId?: string) {
 	const db = database().db;
+	const [allowedProjectIds, allowedWebsiteIds] = actorId
+		? await Promise.all([
+				accessibleProjectIds(actorId, 'projects.read'),
+				accessibleWebsiteIds(actorId, 'websites.read'),
+			])
+		: (['all', 'all'] as const);
+	if (allowedProjectIds !== 'all' && allowedProjectIds.length === 0) return [];
 	const rows = await db
 		.select({ project: projects, serverName: servers.name })
 		.from(projects)
 		.innerJoin(servers, eq(servers.id, projects.serverId))
-		.where(isNull(projects.deletedAt))
+		.where(
+			and(
+				isNull(projects.deletedAt),
+				allowedProjectIds === 'all' ? undefined : inArray(projects.id, allowedProjectIds),
+			),
+		)
 		.orderBy(desc(projects.createdAt));
 
+	const allowedWebsiteSet = allowedWebsiteIds === 'all' ? null : new Set(allowedWebsiteIds);
 	const siteRows = await db
 		.select({
 			id: websites.id,
@@ -126,6 +132,7 @@ export async function listProjects() {
 	const sitesByProject = new Map<string, typeof siteRows>();
 	for (const site of siteRows) {
 		if (!site.projectId) continue;
+		if (allowedWebsiteSet && !allowedWebsiteSet.has(site.id)) continue;
 		const list = sitesByProject.get(site.projectId) ?? [];
 		list.push(site);
 		sitesByProject.set(site.projectId, list);
@@ -140,8 +147,11 @@ export async function listProjects() {
 	});
 }
 
-export async function getProject(id: string) {
+export async function getProject(id: string, actorId?: string) {
 	z.uuid().parse(id);
+	if (actorId) {
+		await requirePermission(actorId, 'projects.read', { type: 'project', projectId: id });
+	}
 	const db = database().db;
 	const [row] = await db
 		.select({ project: projects, serverName: servers.name })
@@ -151,18 +161,25 @@ export async function getProject(id: string) {
 		.limit(1);
 	if (!row) throw new ControlError('not_found');
 
-	const siteRows = await db
-		.select({ site: websites, serverName: servers.name })
-		.from(websites)
-		.innerJoin(servers, eq(servers.id, websites.serverId))
-		.where(
-			and(
-				eq(websites.projectId, id),
-				isNull(websites.deletedAt),
-				ne(websites.desiredState, 'deleted'),
-			),
-		)
-		.orderBy(desc(websites.createdAt));
+	const allowedWebsiteIds = actorId
+		? await accessibleWebsiteIds(actorId, 'websites.read')
+		: 'all';
+	const allowedWebsiteSet = allowedWebsiteIds === 'all' ? null : new Set(allowedWebsiteIds);
+
+	const siteRows = (
+		await db
+			.select({ site: websites, serverName: servers.name })
+			.from(websites)
+			.innerJoin(servers, eq(servers.id, websites.serverId))
+			.where(
+				and(
+					eq(websites.projectId, id),
+					isNull(websites.deletedAt),
+					ne(websites.desiredState, 'deleted'),
+				),
+			)
+			.orderBy(desc(websites.createdAt))
+	).filter(({ site }) => !allowedWebsiteSet || allowedWebsiteSet.has(site.id));
 
 	const siteIds = siteRows.map((entry) => entry.site.id);
 	const domainRows = siteIds.length
@@ -192,7 +209,7 @@ export async function getProject(id: string) {
 }
 
 export async function createProject(value: ProjectCreate, actor: string) {
-	await administrator(actor);
+	await requirePermission(actor, 'projects.manage');
 	const input = projectCreateSchema.parse(value);
 	const host = await server(input.serverId);
 	const id = crypto.randomUUID();
@@ -228,8 +245,8 @@ export async function createProject(value: ProjectCreate, actor: string) {
 }
 
 export async function updateProject(value: ProjectUpdate, actor: string) {
-	await administrator(actor);
 	const input = projectUpdateSchema.parse(value);
+	await requirePermission(actor, 'projects.manage', { type: 'project', projectId: input.id });
 	if (input.serverId) {
 		await server(input.serverId);
 	}
@@ -263,12 +280,12 @@ export async function updateProject(value: ProjectUpdate, actor: string) {
 			result: 'Success',
 		});
 	});
-	return await getProject(input.id);
+	return await getProject(input.id, actor);
 }
 
 export async function deleteProject(id: string, actor: string) {
-	await administrator(actor);
 	z.uuid().parse(id);
+	await requirePermission(actor, 'projects.manage', { type: 'project', projectId: id });
 	await database().db.transaction(async (tx) => {
 		const [existing] = await tx
 			.select()

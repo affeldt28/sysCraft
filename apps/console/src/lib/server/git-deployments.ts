@@ -293,7 +293,7 @@ export async function listWebsiteDeployments(websiteId: string): Promise<PublicD
 	return rows.map(publicDeployment);
 }
 
-export async function listAllDeployments(): Promise<{
+export async function listAllDeployments(actorId?: string): Promise<{
 	deployments: PublicDeploymentRecord[];
 	websites: Array<{
 		id: string;
@@ -306,8 +306,23 @@ export async function listAllDeployments(): Promise<{
 	}>;
 }> {
 	const db = database().db;
+	const allowedIds = actorId
+		? await (await import('./rbac')).accessibleWebsiteIds(actorId, 'websites.read')
+		: 'all';
+	if (allowedIds !== 'all' && allowedIds.length === 0) {
+		return { deployments: [], websites: [] };
+	}
 	const [depRows, siteRows] = await Promise.all([
-		db.select().from(websiteDeployments).orderBy(desc(websiteDeployments.createdAt)).limit(100),
+		db
+			.select()
+			.from(websiteDeployments)
+			.where(
+				allowedIds === 'all'
+					? undefined
+					: inArray(websiteDeployments.websiteId, allowedIds),
+			)
+			.orderBy(desc(websiteDeployments.createdAt))
+			.limit(100),
 		db
 			.select({
 				id: websites.id,
@@ -324,6 +339,7 @@ export async function listAllDeployments(): Promise<{
 				and(
 					isNull(websites.deletedAt),
 					inArray(websites.type, ['git-static', 'git-docker']),
+					allowedIds === 'all' ? undefined : inArray(websites.id, allowedIds),
 				),
 			)
 			.orderBy(desc(websites.createdAt)),

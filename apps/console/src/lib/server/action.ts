@@ -1,9 +1,15 @@
 import '@tanstack/react-start/server-only';
-export async function run<T>(
+
+async function executeWithAuth<T>(
+	mode: 'admin' | 'session',
 	operation: string,
-	fn: (actor: string, requestId: string) => Promise<T>,
+	fn: (
+		actor: string,
+		requestId: string,
+		user: { id: string; name: string; email: string; role: string; isAdmin: boolean },
+	) => Promise<T>,
 ) {
-	const { requireAdmin } = await import('./authorization');
+	const { requireAdmin, requireSession } = await import('./authorization');
 	const { managedDevelopment } = await import('./db');
 	const { failure, statuses } = await import('./errors');
 	const { logEvent } = await import('./logger');
@@ -27,8 +33,8 @@ export async function run<T>(
 			const { ControlError } = await import('./errors');
 			throw new ControlError('forbidden');
 		}
-		const user = await requireAdmin();
-		const data = await fn(user.id, requestId);
+		const user = mode === 'admin' ? await requireAdmin() : await requireSession();
+		const data = await fn(user.id, requestId, user);
 		const durationMs = Date.now() - started;
 		recordRequestMetric(operation, durationMs, true);
 		logEvent('info', 'syscraft-web', 'action', {
@@ -51,4 +57,22 @@ export async function run<T>(
 		});
 		return { data: null, ...result };
 	}
+}
+
+export async function run<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
+	return executeWithAuth('admin', operation, (actor, requestId) => fn(actor, requestId));
+}
+
+export async function runAuthenticated<T>(
+	operation: string,
+	fn: (
+		actor: string,
+		requestId: string,
+		user: { id: string; name: string; email: string; role: string; isAdmin: boolean },
+	) => Promise<T>,
+) {
+	return executeWithAuth('session', operation, fn);
 }

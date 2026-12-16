@@ -254,8 +254,14 @@ export async function getWebsiteMaintenance(websiteId: string) {
 	};
 }
 
-export async function listMaintenanceOverview() {
+export async function listMaintenanceOverview(actorId?: string) {
 	const db = database().db;
+	const allowedIds = actorId
+		? await (await import('./rbac')).accessibleWebsiteIds(actorId, 'websites.read')
+		: 'all';
+	if (allowedIds !== 'all' && allowedIds.length === 0) {
+		return { schedules: [], pendingSites: [], runs: [], failedRuns: [] };
+	}
 	const [wpSites, policyRows, runRows] = await Promise.all([
 		db
 			.select({
@@ -269,7 +275,13 @@ export async function listMaintenanceOverview() {
 			})
 			.from(websites)
 			.innerJoin(servers, eq(servers.id, websites.serverId))
-			.where(and(eq(websites.type, 'wordpress'), isNull(websites.deletedAt)))
+			.where(
+				and(
+					eq(websites.type, 'wordpress'),
+					isNull(websites.deletedAt),
+					allowedIds === 'all' ? undefined : inArray(websites.id, allowedIds),
+				),
+			)
 			.orderBy(desc(websites.createdAt)),
 		db.select().from(maintenancePolicies).orderBy(desc(maintenancePolicies.updatedAt)),
 		db.select().from(maintenanceRuns).orderBy(desc(maintenanceRuns.createdAt)).limit(100),
@@ -299,7 +311,9 @@ export async function listMaintenanceOverview() {
 		}))
 		.filter((s) => s.coreUpdates.length > 0 || s.plugins.length > 0 || s.themes.length > 0);
 
-	const runs = runRows.map((r) => publicRun(r, siteById.get(r.websiteId)));
+	const runs = runRows
+		.filter((r) => siteById.has(r.websiteId))
+		.map((r) => publicRun(r, siteById.get(r.websiteId)));
 	const failedRuns = runs.filter((r) => r.status === 'Failed');
 
 	return {

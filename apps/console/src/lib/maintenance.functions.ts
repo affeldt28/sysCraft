@@ -2,36 +2,53 @@ import { maintenancePolicyUpsertSchema, maintenanceRunTriggerSchema } from '@sys
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 
-async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
-	return (await import('./server/action')).run(operation, fn);
+async function runAuthenticated<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
+	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
+		fn(actor, requestId),
+	);
 }
 
 export const getMaintenanceOverview = createServerFn({ method: 'GET' }).handler(() =>
-	run('maintenance.overview', async () =>
-		(await import('./server/maintenance')).listMaintenanceOverview(),
+	runAuthenticated('maintenance.overview', async (actor) =>
+		(await import('./server/maintenance')).listMaintenanceOverview(actor),
 	),
 );
 
 export const getWebsiteMaintenance = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('maintenance.read', async () =>
-			(await import('./server/maintenance')).getWebsiteMaintenance(data),
-		),
+		runAuthenticated('maintenance.read', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
+			return (await import('./server/maintenance')).getWebsiteMaintenance(data);
+		}),
 	);
 
 export const upsertMaintenancePolicy = createServerFn({ method: 'POST' })
 	.validator(maintenancePolicyUpsertSchema)
 	.handler(({ data }) =>
-		run('maintenance.policy.upsert', async (actor) =>
-			(await import('./server/maintenance')).upsertMaintenancePolicy(data, actor),
-		),
+		runAuthenticated('maintenance.policy.upsert', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.maintenance', {
+				type: 'website',
+				websiteId: data.websiteId,
+			});
+			return (await import('./server/maintenance')).upsertMaintenancePolicy(data, actor);
+		}),
 	);
 
 export const triggerMaintenanceRun = createServerFn({ method: 'POST' })
 	.validator(maintenanceRunTriggerSchema)
 	.handler(({ data }) =>
-		run('maintenance.run', async (actor) =>
-			(await import('./server/maintenance')).runWebsiteMaintenance(data, actor),
-		),
+		runAuthenticated('maintenance.run', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'websites.maintenance', {
+				type: 'website',
+				websiteId: data.websiteId,
+			});
+			return (await import('./server/maintenance')).runWebsiteMaintenance(data, actor);
+		}),
 	);

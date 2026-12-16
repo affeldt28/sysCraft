@@ -14,10 +14,42 @@ async function run<T>(operation: string, fn: (actor: string, requestId: string) 
 	return (await import('./server/action')).run(operation, fn);
 }
 
+async function runAuthenticated<T>(
+	operation: string,
+	fn: (actor: string, requestId: string) => Promise<T>,
+) {
+	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
+		fn(actor, requestId),
+	);
+}
+
 export const getInfrastructure = createServerFn({ method: 'GET' }).handler(() =>
-	run('infrastructure.overview', async (_, requestId) =>
-		(await import('./server/infrastructure')).overview(requestId),
-	),
+	runAuthenticated('infrastructure.overview', async (actor, requestId) => {
+		const { hasPermission, accessibleProjectIds, accessibleWebsiteIds } = await import(
+			'./server/rbac'
+		);
+		if (await hasPermission(actor, 'infrastructure.read')) {
+			return (await import('./server/infrastructure')).overview(requestId);
+		}
+		const [pids, wids] = await Promise.all([
+			accessibleProjectIds(actor, 'projects.read'),
+			accessibleWebsiteIds(actor, 'websites.read'),
+		]);
+		const allowed =
+			(await hasPermission(actor, 'websites.create')) ||
+			(await hasPermission(actor, 'projects.manage')) ||
+			(await hasPermission(actor, 'websites.clone')) ||
+			(await hasPermission(actor, 'databases.read')) ||
+			pids === 'all' ||
+			pids.length > 0 ||
+			wids === 'all' ||
+			wids.length > 0;
+		if (!allowed) {
+			const { ControlError } = await import('./server/errors');
+			throw new ControlError('forbidden');
+		}
+		return (await import('./server/infrastructure')).scopedOverview();
+	}),
 );
 export const getLiveServer = createServerFn({ method: 'GET' })
 	.validator(id)
@@ -58,7 +90,9 @@ export const getLiveLogs = createServerFn({ method: 'POST' })
 		),
 	);
 export const getPreferences = createServerFn({ method: 'GET' }).handler(() =>
-	run('settings.read', async () => (await import('./server/infrastructure')).preferences()),
+	runAuthenticated('settings.read', async () =>
+		(await import('./server/infrastructure')).preferences(),
+	),
 );
 const defaultDomainSchema = z.union([z.literal(''), websiteHostnameSchema]);
 
@@ -73,9 +107,11 @@ export const updatePreferences = createServerFn({ method: 'POST' })
 			.strict(),
 	)
 	.handler(({ data }) =>
-		run('settings.update', async (actor) =>
-			(await import('./server/infrastructure')).saveSettings(data, actor),
-		),
+		runAuthenticated('settings.update', async (actor) => {
+			const { requirePermission } = await import('./server/rbac');
+			await requirePermission(actor, 'settings.manage');
+			return (await import('./server/infrastructure')).saveSettings(data, actor);
+		}),
 	);
 
 export const submitDockerOperation = createServerFn({ method: 'POST' })
@@ -88,8 +124,8 @@ export const submitDockerOperation = createServerFn({ method: 'POST' })
 export const getDockerOperations = createServerFn({ method: 'GET' })
 	.validator(z.object({ serverId: z.uuid().optional() }).strict())
 	.handler(({ data }) =>
-		run('docker.operations.read', async () =>
-			(await import('./server/operations')).history(data.serverId),
+		runAuthenticated('docker.operations.read', async (actor) =>
+			(await import('./server/operations')).history(data.serverId, actor),
 		),
 	);
 export const getDockerOwnership = createServerFn({ method: 'GET' })

@@ -1,7 +1,21 @@
+import type { Permission } from '@syscraft/api-contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useState } from 'react';
+
+export interface RuntimeUser {
+	id: string;
+	name: string;
+	email: string;
+	role?: string;
+	roleName?: string;
+	isAdmin?: boolean;
+	permissions?: Permission[];
+	hasAnyProjectAccess?: boolean;
+	hasAnyWebsiteAccess?: boolean;
+}
+
 export const RuntimeContext = createContext<{
-	user: { id: string; name: string; email: string } | null;
+	user: RuntimeUser | null;
 }>({ user: null });
 export function useRuntime() {
 	return useContext(RuntimeContext);
@@ -10,7 +24,7 @@ export function RuntimeProvider({
 	value,
 	children,
 }: {
-	value: { user: { id: string; name: string; email: string } | null };
+	value: { user: RuntimeUser | null };
 	children: ReactNode;
 }) {
 	const [client] = useState(

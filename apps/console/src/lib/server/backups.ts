@@ -53,11 +53,7 @@ export type Transaction = Parameters<
 	Parameters<ReturnType<typeof database>['db']['transaction']>[0]
 >[0];
 export async function administrator(actor: string) {
-	const [row] = await database()
-		.db.select({ role: user.role })
-		.from(user)
-		.where(eq(user.id, actor));
-	if (row?.role !== 'admin') throw new ControlError('forbidden');
+	await (await import('./rbac')).requirePermission(actor, 'backups.manage');
 }
 export async function repository(id: string, tx?: Transaction) {
 	const [row] = await (tx ?? database().db)
@@ -1612,7 +1608,10 @@ export async function scheduleBackups(now = new Date()) {
 						sql`(${operations.status} IN ('Pending','Running') OR ${operations.manualIntervention})`,
 					),
 				);
-			if (actor?.role !== 'admin' || busy) {
+			const allowed = actor
+				? await (await import('./rbac')).hasPermission(actor.id, 'backups.manage')
+				: false;
+			if (!allowed || busy) {
 				await tx.insert(backupRuns).values({
 					id: crypto.randomUUID(),
 					policyId: policy.id,
@@ -1620,7 +1619,7 @@ export async function scheduleBackups(now = new Date()) {
 					resourceId: policy.resourceId,
 					window: policy.nextRunAt,
 					status: 'Skipped',
-					errorCode: actor?.role !== 'admin' ? 'forbidden' : 'backup_busy',
+					errorCode: !allowed ? 'forbidden' : 'backup_busy',
 					completedAt: now,
 				});
 				await tx.insert(auditEvents).values({
