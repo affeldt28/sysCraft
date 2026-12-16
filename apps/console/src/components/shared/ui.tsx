@@ -163,7 +163,7 @@ export function Metric({
 }: {
 	label: string;
 	value: string | number;
-	detail: string;
+	detail?: string;
 	icon?: ReactNode;
 }) {
 	return (
@@ -173,7 +173,7 @@ export function Metric({
 				{icon}
 			</div>
 			<p className="text-3xl font-semibold tracking-tight mt-4 tabular-nums">{value}</p>
-			<p className="mt-2 text-xs text-muted-foreground">{detail}</p>
+			{detail && <p className="mt-2 text-xs text-muted-foreground">{detail}</p>}
 		</div>
 	);
 }

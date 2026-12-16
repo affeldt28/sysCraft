@@ -31,6 +31,7 @@ export function CreditsPage({
 }) {
 	const { summary, humans, models } = credits;
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
+	const verifiedHumans = humans.filter((person) => person.verified).length;
 	const aiAssistedPercent =
 		summary.total_commits > 0 ? (summary.ai_assisted_commits / summary.total_commits) * 100 : 0;
 	const hasRecordedUsage = models.some(
@@ -51,13 +52,16 @@ export function CreditsPage({
 				<Metric
 					label="Total commits"
 					value={formatCount(summary.total_commits)}
-					detail={formatDateRange(summary.first_commit_date, summary.last_commit_date)}
 					icon={<Activity size={15} />}
 				/>
 				<Metric
 					label="Human contributors"
 					value={formatCount(humans.length)}
-					detail={`${formatCount(summary.human_commits)} human-authored commits`}
+					detail={
+						verifiedHumans > 0
+							? `${formatCount(verifiedHumans)} verified in Git history`
+							: 'From Git commit history'
+					}
 					icon={<User size={15} />}
 				/>
 				<Metric

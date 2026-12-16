@@ -44,6 +44,7 @@ describe('CreditsPage', () => {
 		expect(await screen.findByRole('heading', { name: 'Credits & AI Models' })).toBeTruthy();
 		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
 		expect(screen.getByText('Recorded AI tokens')).toBeTruthy();
+		expect(screen.queryByText(/human-authored commits/i)).toBeNull();
 		expect(screen.getByText('Lines of code')).toBeTruthy();
 		expect(screen.getByText('Tracked files')).toBeTruthy();
 		expect(screen.queryByText('Diff volume')).toBeNull();
@@ -129,6 +130,8 @@ describe('CreditsPage', () => {
 		expect(screen.getAllByText('Verified')).toHaveLength(1);
 		expect(screen.getByText('Bob')).toBeTruthy();
 		expect(screen.getByText('GPT / Codex')).toBeTruthy();
+		expect(screen.getByText('1 verified in Git history')).toBeTruthy();
+		expect(screen.queryByText(/human-authored commits/i)).toBeNull();
 		expect(screen.getByText('No session logs recorded')).toBeTruthy();
 	});
 });
