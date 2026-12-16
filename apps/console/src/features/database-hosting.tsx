@@ -29,6 +29,7 @@ import {
 } from '@/lib/databases.functions';
 import { getDockerOwnership, getInfrastructure } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
+import { selectDefaultServerId } from '@/lib/server-selection';
 import { OperationPanel } from './docker-management';
 
 const key = ['database-instances'];
@@ -856,8 +857,14 @@ export function DatabaseHosting({
 }
 function CreateInstance() {
 	const client = useQueryClient();
-	const [ready, setReady] = useState(false);
-	useEffect(() => setReady(true), []);
+	const [suggestedName, setSuggestedName] = useState('');
+	useEffect(() => {
+		const adjectives = ['Baffled', 'Bouncy', 'Dapper', 'Grumpy', 'Jolly', 'Sleepy', 'Wobbly'];
+		const nouns = ['Biscuit', 'Goose', 'Noodle', 'Pancake', 'Pickle', 'Teapot', 'Wombat'];
+		const adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+		const noun = nouns[Math.floor(Math.random() * nouns.length)];
+		setSuggestedName(`${adjective} ${noun}`);
+	}, []);
 	const overview = useQuery({
 			queryKey: ['database-servers'],
 			queryFn: async () => unwrap(await getInfrastructure()),
@@ -871,7 +878,7 @@ function CreateInstance() {
 				description="Persistent storage and private networking. No public database ports."
 			/>
 			{overview.error && <p role="alert">{overview.error.message}</p>}
-			{!ready || overview.isPending ? (
+			{!suggestedName || overview.isPending ? (
 				<p role="status">Loading enrolled servers…</p>
 			) : (
 				<FieldsForm
@@ -916,9 +923,9 @@ function CreateInstance() {
 						},
 					]}
 					initial={{
-						name: '',
+						name: suggestedName,
 						engine: 'mariadb',
-						serverId: '',
+						serverId: selectDefaultServerId(servers),
 						cpu: '1',
 						memory: '512',
 						connections: '50',

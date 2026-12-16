@@ -45,18 +45,35 @@ vi.mock('@/lib/databases.functions', () => ({
 	revealDatabasePassword: mocks.reveal,
 }));
 vi.mock('@/lib/infrastructure.functions', () => ({
-	getInfrastructure: async () => ({ data: { servers: [] }, error: null }),
+	getInfrastructure: async () => ({
+		data: {
+			servers: [
+				{
+					server: {
+						id: 'remote',
+						name: 'Remote server',
+						hostname: 'remote.example.test',
+					},
+				},
+				{ server: { id: 'local', name: 'Docker host', hostname: 'docker', isLocal: true } },
+			],
+		},
+		error: null,
+	}),
 	getDockerOwnership: async () => ({ data: [], error: null }),
 }));
 
 import { CustomDatabasePermissions, DatabaseHosting } from './database-hosting';
 
-function wrap() {
+function wrap(create?: 'instance') {
 	return render(
 		<QueryClientProvider
 			client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
 		>
-			<DatabaseHosting instanceId="11111111-1111-4111-8111-111111111111" />
+			<DatabaseHosting
+				create={create}
+				instanceId={create ? undefined : '11111111-1111-4111-8111-111111111111'}
+			/>
 		</QueryClientProvider>,
 	);
 }
@@ -65,6 +82,19 @@ beforeEach(() => {
 	mocks.command.mockReset();
 	mocks.command.mockResolvedValue({ data: { id: 'operation' }, error: null });
 });
+it('prefills the local server and an editable two-word instance name', async () => {
+	wrap('instance');
+	const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Display name' });
+	expect(name.value).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	const server = screen.getByRole('combobox', { name: 'Target server' });
+	expect(server.textContent).toContain('Docker host');
+	fireEvent.change(name, { target: { value: 'Application PostgreSQL' } });
+	fireEvent.click(server);
+	fireEvent.click(await screen.findByRole('option', { name: 'Remote server' }));
+	expect(server.textContent).toContain('Remote server');
+	expect(name.value).toBe('Application PostgreSQL');
+});
+
 it('requires a matching name before stopping shared infrastructure and acknowledges dependencies', async () => {
 	wrap();
 	await screen.findByRole('heading', { name: 'Shared PostgreSQL' });
