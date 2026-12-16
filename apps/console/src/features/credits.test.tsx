@@ -7,7 +7,7 @@ import {
 	Outlet,
 	RouterProvider,
 } from '@tanstack/react-router';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CreditsData } from '@/lib/credits';
 import { CreditsPage } from './credits';
@@ -43,6 +43,7 @@ describe('CreditsPage', () => {
 		renderCredits();
 		expect(await screen.findByRole('heading', { name: 'Credits & AI Models' })).toBeTruthy();
 		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'AI models' })).toBeNull();
 		expect(screen.getByText('Recorded AI tokens')).toBeTruthy();
 		expect(screen.queryByText(/human-authored commits/i)).toBeNull();
 		expect(screen.getByText('Lines of code')).toBeTruthy();
@@ -129,7 +130,14 @@ describe('CreditsPage', () => {
 		expect(screen.getByText('Maintainer')).toBeTruthy();
 		expect(screen.getAllByText('Verified')).toHaveLength(1);
 		expect(screen.getByText('Bob')).toBeTruthy();
-		expect(screen.getByText('GPT / Codex')).toBeTruthy();
+		const aiCard = screen
+			.getByRole('heading', { name: 'AI model share breakdown' })
+			.closest('[data-slot="card"]');
+		expect(aiCard).toBeTruthy();
+		const aiScope = within(aiCard as HTMLElement);
+		expect(aiScope.getByText('GPT / Codex')).toBeTruthy();
+		expect(aiScope.getAllByText('100.0%')).toHaveLength(2);
+		expect(aiScope.queryByText('80.0%')).toBeNull();
 		expect(screen.getByText('1 verified in Git history')).toBeTruthy();
 		expect(screen.queryByText(/human-authored commits/i)).toBeNull();
 		expect(screen.getByText('No session logs recorded')).toBeTruthy();

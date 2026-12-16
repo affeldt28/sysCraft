@@ -1,6 +1,15 @@
 import { Card } from '@/components/shared/ui';
-import { formatCount, formatTokens } from '@/lib/build-stats';
-import { formatShare, type ModelCredit } from '@/lib/credits';
+import { Badge } from '@/components/ui/badge';
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from '@/components/ui/table';
+import { formatCount, formatSignedLines, formatTokens } from '@/lib/build-stats';
+import { formatDateRange, formatShare, type ModelCredit } from '@/lib/credits';
 
 const MODEL_SEGMENT_CLASSES = [
 	'bg-chart-1',
@@ -14,14 +23,14 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 	return (
 		<Card
 			title="AI model share breakdown"
-			description="Distribution of AI-attributed commits across detected model versions."
+			description="Distribution of AI-attributed commits across detected model versions, with per-model attribution and session usage."
 		>
 			{models.length === 0 ? (
 				<p className="text-sm text-muted-foreground">
 					No AI model attribution traces have been recorded in Git history yet.
 				</p>
 			) : (
-				<div className="flex flex-col gap-4">
+				<div className="flex flex-col gap-5">
 					<div
 						role="img"
 						aria-label={`AI model commit distribution across ${models.length} models`}
@@ -73,6 +82,115 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 								</div>
 							</div>
 						))}
+					</div>
+					<div className="border-t pt-4">
+						<Table>
+							<TableHeader>
+								<TableRow>
+									<TableHead scope="col">Model</TableHead>
+									<TableHead scope="col">Family</TableHead>
+									<TableHead scope="col">Agent</TableHead>
+									<TableHead scope="col" className="text-right">
+										Commits
+									</TableHead>
+									<TableHead scope="col" className="text-right">
+										Share
+									</TableHead>
+									<TableHead scope="col" className="text-right">
+										Sessions
+									</TableHead>
+									<TableHead scope="col" className="text-right">
+										Turns
+									</TableHead>
+									<TableHead scope="col" className="text-right">
+										Tokens
+									</TableHead>
+									<TableHead scope="col">Active</TableHead>
+									<TableHead scope="col" className="text-right">
+										Lines
+									</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{models.map((model, index) => (
+									<TableRow key={model.id}>
+										<TableCell>
+											<div className="flex items-center gap-2.5">
+												<span
+													aria-hidden="true"
+													className={`size-2.5 shrink-0 rounded-full ${MODEL_SEGMENT_CLASSES[index % MODEL_SEGMENT_CLASSES.length]}`}
+												/>
+												<div className="flex flex-col">
+													<span className="font-medium text-foreground">
+														{model.name}
+													</span>
+													<span className="font-mono text-xs text-muted-foreground">
+														{model.id}
+													</span>
+												</div>
+											</div>
+										</TableCell>
+										<TableCell>
+											<Badge className="bg-muted text-foreground">
+												{model.family}
+											</Badge>
+										</TableCell>
+										<TableCell className="text-muted-foreground">
+											{model.agent}
+										</TableCell>
+										<TableCell className="text-right font-mono">
+											{formatCount(model.commit_count)}
+										</TableCell>
+										<TableCell className="text-right font-mono">
+											{formatShare(model.ai_share_percentage)}
+										</TableCell>
+										<TableCell className="text-right font-mono">
+											{model.sessions === null
+												? '—'
+												: formatCount(model.sessions)}
+										</TableCell>
+										<TableCell className="text-right font-mono">
+											{model.turns === null ? '—' : formatCount(model.turns)}
+										</TableCell>
+										<TableCell
+											className="text-right font-mono"
+											title={
+												model.tokens === null
+													? undefined
+													: `${formatCount(model.tokens)} tokens`
+											}
+										>
+											{formatTokens(model.tokens)}
+										</TableCell>
+										<TableCell className="font-mono text-xs text-muted-foreground">
+											{formatDateRange(
+												model.first_commit_date,
+												model.last_commit_date,
+											)}
+										</TableCell>
+										<TableCell className="text-right font-mono text-xs">
+											<span className="text-success">
+												{formatSignedLines(model.lines_added, '+')}
+											</span>{' '}
+											<span className="text-destructive">
+												{formatSignedLines(model.lines_deleted, '-')}
+											</span>
+										</TableCell>
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+						<p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+							Synchronized with build statistics via{' '}
+							<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+								sh syscraft stats --write
+							</code>{' '}
+							(also available at{' '}
+							<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+								/api/credits
+							</code>
+							).
+						</p>
 					</div>
 				</div>
 			)}
