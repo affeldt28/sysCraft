@@ -11,9 +11,18 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from generate_credits import generate_credits  # noqa: E402
+
 BASELINE_PATH = ROOT / "docs" / "build-stats-baseline.json"
+CREDITS_JSON_PATH = ROOT / "contributors" / "credits.json"
+PEOPLE_TOML_PATH = ROOT / "contributors" / "people.toml"
 REPORT_PATH = ROOT / "docs" / "build-stats.md"
 README_PATH = ROOT / "README.md"
 CONSOLE_JSON_PATH = ROOT / "apps" / "console" / "src" / "lib" / "build-stats.generated.json"
@@ -146,6 +155,7 @@ class RepoStats:
     unattributed_removed: int = 0
     contributors: list[ContributorRecord] = field(default_factory=list)
     models: list[ModelRecord] = field(default_factory=list)
+    credits: dict[str, Any] = field(default_factory=dict)
     git_available: bool = False
 
 
@@ -628,73 +638,74 @@ def load_models_and_git(stats: RepoStats) -> None:
     metadata = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     if metadata.get("repositoryUrl"):
         stats.repository_url = str(metadata["repositoryUrl"])
-    profiles = {str(k): str(v) for k, v in (metadata.get("contributorProfiles") or {}).items()}
 
-    usage_by_key: dict[str, dict[str, object]] = {}
-    for entry in metadata.get("models", []):
-        key = str(entry["id"]).strip().lower()
-        usage_by_key[key] = entry
-
-    models_by_key: dict[str, ModelRecord] = {}
-
-    head_count = run_git(["rev-list", "--count", "HEAD"])
-    if head_count is not None:
+    if (ROOT / ".git").exists():
+        credits = generate_credits(
+            ROOT,
+            PEOPLE_TOML_PATH,
+            include_lines=True,
+            use_github=False,
+        )
         stats.git_available = True
-        stats.total_commits = int(head_count.strip())
-        dates_out = run_git(["log", "--format=%cs"])
-        if dates_out:
-            commit_dates = [line.strip() for line in dates_out.splitlines() if line.strip()]
-            if commit_dates:
-                stats.last_commit_date = commit_dates[0]
-                stats.first_commit_date = commit_dates[-1]
+    elif CREDITS_JSON_PATH.is_file():
+        credits = json.loads(CREDITS_JSON_PATH.read_text(encoding="utf-8"))
+    else:
+        credits = {
+            "schema_version": 1,
+            "summary": {
+                "total_commits": 0,
+                "human_commits": 0,
+                "ai_assisted_commits": 0,
+                "lines_added": 0,
+                "lines_deleted": 0,
+                "first_commit_date": "",
+                "last_commit_date": "",
+                "lines_included": True,
+                "github_enrichment": False,
+            },
+            "humans": [],
+            "models": [],
+        }
 
-        contrib_out = run_git(["log", "--numstat", "--format=%x1e%an%x1f"])
-        if contrib_out:
-            stats.contributors = parse_contributors(contrib_out, profiles)
+    stats.credits = credits
+    summary = credits.get("summary", {})
+    stats.total_commits = int(summary.get("total_commits", 0))
+    stats.first_commit_date = str(summary.get("first_commit_date", ""))
+    stats.last_commit_date = str(summary.get("last_commit_date", ""))
 
-        log_out = run_git(["log", "HEAD", "--numstat", "--format=%x1e%H%x1f%B%x1f"])
-        if log_out:
-            for commit_models, commit_agent, added, removed in parse_commit_attribution(log_out):
-                if not commit_models:
-                    stats.unattributed_commits += 1
-                    stats.unattributed_added += added
-                    stats.unattributed_removed += removed
-                    continue
+    stats.contributors = [
+        ContributorRecord(
+            name=str(h["display_name"]),
+            commits=int(h["commit_count"]),
+            lines_added=int(h["lines_added"]),
+            lines_removed=int(h["lines_deleted"]),
+            profile_url=str(h["url"]) if h.get("url") else None,
+        )
+        for h in credits.get("humans", [])
+    ]
 
-                seen_in_commit: set[str] = set()
-                for idx, model_val in enumerate(commit_models):
-                    norm = model_val.strip().lower()
-                    if norm in seen_in_commit:
-                        continue
-                    seen_in_commit.add(norm)
-                    if norm not in models_by_key:
-                        meta = usage_by_key.get(norm, {})
-                        display_name = str(meta.get("name") or MODEL_DISPLAY_NAMES.get(norm, model_val.strip()))
-                        agent_name = str(meta.get("agent") or commit_agent or "Coding Agent")
-                        sessions = meta.get("sessions")
-                        turns = meta.get("turns")
-                        tokens = meta.get("tokens")
-                        models_by_key[norm] = ModelRecord(
-                            model_id=str(meta.get("id") or model_val.strip()),
-                            name=display_name,
-                            agent=agent_name,
-                            commits=0,
-                            lines_added=0,
-                            lines_removed=0,
-                            sessions=int(sessions) if isinstance(sessions, int) else None,
-                            turns=int(turns) if isinstance(turns, int) else None,
-                            tokens=int(tokens) if isinstance(tokens, int) else None,
-                        )
-                    rec = models_by_key[norm]
-                    rec.commits += 1
-                    if idx == 0:
-                        rec.lines_added += added
-                        rec.lines_removed += removed
+    stats.models = [
+        ModelRecord(
+            model_id=str(m["id"]),
+            name=str(m["name"]),
+            agent=str(m["agent"]),
+            commits=int(m["commit_count"]),
+            lines_added=int(m["lines_added"]),
+            lines_removed=int(m["lines_deleted"]),
+            sessions=int(m["sessions"]) if isinstance(m.get("sessions"), int) else None,
+            turns=int(m["turns"]) if isinstance(m.get("turns"), int) else None,
+            tokens=int(m["tokens"]) if isinstance(m.get("tokens"), int) else None,
+        )
+        for m in credits.get("models", [])
+        if int(m.get("commit_count", 0)) > 0
+    ]
 
-    stats.models = sorted(
-        (m for m in models_by_key.values() if m.commits > 0),
-        key=lambda m: (-m.commits, -m.lines_added, m.model_id.lower()),
-    )
+    ai_commits = int(summary.get("ai_assisted_commits", 0))
+    total_added = int(summary.get("lines_added", 0))
+    total_deleted = int(summary.get("lines_deleted", 0))
+    stats.unattributed_commits = max(0, stats.total_commits - ai_commits)
+    stats.unattributed_added = max(0, total_added - sum(m.lines_added for m in stats.models))
+    stats.unattributed_removed = max(0, total_deleted - sum(m.lines_removed for m in stats.models))
 
 
 def collect_stats() -> RepoStats:
@@ -825,6 +836,7 @@ def render_console_json(stats: RepoStats) -> str:
         "languages": languages,
         "contributors": contributors,
         "models": models,
+        "credits": stats.credits,
     }
     return json.dumps(payload, indent="\t", ensure_ascii=False) + "\n"
 
@@ -994,11 +1006,16 @@ def main(argv: list[str]) -> int:
         report = render_report(current_stats)
         snippet = render_readme_snippet(current_stats)
         console_json = render_console_json(current_stats)
+        credits_json = json.dumps(current_stats.credits, indent="\t", ensure_ascii=False) + "\n"
         updated_readme = splice_readme(README_PATH.read_text(encoding="utf-8"), snippet)
 
         modified = False
         if not REPORT_PATH.is_file() or REPORT_PATH.read_text(encoding="utf-8") != report:
             REPORT_PATH.write_text(report, encoding="utf-8")
+            modified = True
+        if not CREDITS_JSON_PATH.is_file() or CREDITS_JSON_PATH.read_text(encoding="utf-8") != credits_json:
+            CREDITS_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
+            CREDITS_JSON_PATH.write_text(credits_json, encoding="utf-8")
             modified = True
         if not CONSOLE_JSON_PATH.is_file() or CONSOLE_JSON_PATH.read_text(encoding="utf-8") != console_json:
             CONSOLE_JSON_PATH.write_text(console_json, encoding="utf-8")
@@ -1013,8 +1030,9 @@ def main(argv: list[str]) -> int:
         if changed:
             stats, _ = write_outputs()
         print(
-            f"Updated {REPORT_PATH.relative_to(ROOT)}, {CONSOLE_JSON_PATH.relative_to(ROOT)}, "
-            f"and {README_PATH.relative_to(ROOT)} ({stats.source_total.total_lines:,} source lines, {stats.total_commits:,} commits)."
+            f"Updated {REPORT_PATH.relative_to(ROOT)}, {CREDITS_JSON_PATH.relative_to(ROOT)}, "
+            f"{CONSOLE_JSON_PATH.relative_to(ROOT)}, and {README_PATH.relative_to(ROOT)} "
+            f"({stats.source_total.total_lines:,} source lines, {stats.total_commits:,} commits)."
         )
         return 0
 
@@ -1022,11 +1040,14 @@ def main(argv: list[str]) -> int:
     report = render_report(stats)
     snippet = render_readme_snippet(stats)
     console_json = render_console_json(stats)
+    credits_json = json.dumps(stats.credits, indent="\t", ensure_ascii=False) + "\n"
 
     if args.check:
         stale: list[str] = []
         if not REPORT_PATH.is_file() or REPORT_PATH.read_text(encoding="utf-8") != report:
             stale.append(str(REPORT_PATH.relative_to(ROOT)))
+        if not CREDITS_JSON_PATH.is_file() or CREDITS_JSON_PATH.read_text(encoding="utf-8") != credits_json:
+            stale.append(str(CREDITS_JSON_PATH.relative_to(ROOT)))
         if not CONSOLE_JSON_PATH.is_file() or CONSOLE_JSON_PATH.read_text(encoding="utf-8") != console_json:
             stale.append(str(CONSOLE_JSON_PATH.relative_to(ROOT)))
         current_readme = README_PATH.read_text(encoding="utf-8")

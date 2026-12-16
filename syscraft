@@ -50,6 +50,7 @@ run_stats() {
   fi
   development run --rm --no-deps \
     -v "${repo_root}/.git:/workspace/.git:ro" \
+    -v "${repo_root}/contributors:/workspace/contributors" \
     -v "${repo_root}/docs:/workspace/docs" \
     -v "${repo_root}/README.md:/workspace/README.md" \
     -v "${repo_root}/apps/console/src/lib:/workspace/apps/console/src/lib" \
