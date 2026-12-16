@@ -170,9 +170,6 @@ export function PhpManagement() {
 	const branchLabel = (branch: string) => (
 		<span className="inline-flex flex-wrap items-center gap-2">
 			<code>{branch}</code>
-			{deprecation(branch) && (
-				<Badge className="bg-warning-surface text-warning">Deprecated</Badge>
-			)}
 		</span>
 	);
 
@@ -287,26 +284,6 @@ export function PhpManagement() {
 						<FieldError className="mt-3">{register.error.message}</FieldError>
 					)}
 				</Card>
-				<Card title="Registered PHP versions">
-					<ul className="divide-y divide-border">
-						{preferences.data?.phpVersions.map((branch) => (
-							<li
-								className="flex items-center justify-between gap-2 py-2"
-								key={branch}
-							>
-								{branchLabel(branch)}
-								<Button
-									type="button"
-									variant="outline"
-									aria-label={`Unregister PHP ${branch}`}
-									onClick={() => requestUnregister(branch)}
-								>
-									Unregister
-								</Button>
-							</li>
-						))}
-					</ul>
-				</Card>
 				<Card title="PHP releases">
 					<div className="mb-4 flex flex-wrap items-center justify-between gap-2">
 						<a
@@ -344,8 +321,16 @@ export function PhpManagement() {
 										>
 											{release.latest}
 										</code>
+										{deprecation(release.branch) && (
+											<Badge className="bg-warning-surface text-warning">
+												Deprecated
+											</Badge>
+										)}
 										{registered.includes(release.branch) && (
-											<Badge className="bg-muted text-muted-foreground">
+											<Badge
+												className="bg-green-900 text-green-100"
+												aria-label="Registered PHP version"
+											>
 												Registered
 											</Badge>
 										)}
