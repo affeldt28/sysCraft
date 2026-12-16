@@ -497,8 +497,11 @@ describe('CreateHostedWebsite defaults', () => {
 		expect(screen.getByLabelText('PHP memory (MiB)')).toBeTruthy();
 		const php = screen.getByRole('combobox', { name: 'PHP version' });
 		await waitFor(() => expect(php.textContent).toContain('PHP 8.3'));
+		const override = { name: 'Overrides the project PHP default' };
+		expect(screen.queryByRole('img', override)).toBeNull();
 		fireEvent.click(php);
 		fireEvent.click(await screen.findByRole('option', { name: 'PHP 8.4' }));
+		expect(screen.getByRole('img', override)).toBeTruthy();
 
 		// Provision directly from single-page form.
 		fireEvent.submit(

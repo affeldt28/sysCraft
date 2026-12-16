@@ -52,6 +52,7 @@ import { DeploymentProjectPicker } from './deployment-project-picker';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 import { CreateGithubWebsite } from './github';
+import { PhpOverrideMark } from './php-management';
 import { WebsiteSecurity } from './website-security';
 
 const defaults: WebsiteRuntime = {
@@ -69,7 +70,7 @@ const defaults: WebsiteRuntime = {
 	restart_policy: 'unless-stopped',
 };
 const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
 	return (
 		<label className="block space-y-2 text-sm">
 			<span>{label}</span>
@@ -81,16 +82,25 @@ function RuntimeFields({
 	value,
 	onChange,
 	onPhpVersionChange,
+	phpOverrideLabel,
 	versions,
 }: {
 	versions?: readonly string[];
+	phpOverrideLabel?: string;
 	value: WebsiteRuntime;
 	onPhpVersionChange?: (version: WebsiteRuntime['php']['version']) => void;
 	onChange: (value: WebsiteRuntime) => void;
 }) {
 	return (
 		<div className="grid sm:grid-cols-2 gap-4">
-			<Field label="PHP version">
+			<Field
+				label={
+					<span className="inline-flex items-center gap-2">
+						PHP version
+						{phpOverrideLabel && <PhpOverrideMark label={phpOverrideLabel} />}
+					</span>
+				}
+			>
 				<SearchableSelect
 					aria-label="PHP version"
 					value={value.php.version}
@@ -733,15 +743,15 @@ export function CreateHostedWebsite({
 		serverMariaDbInstances.find((inst) => inst.id === effectiveDatabaseInstanceId) ?? null;
 	const selectedProject =
 		(projectsQuery.data ?? []).find((proj) => proj.id === values.projectId) ?? null;
+	const inheritedPhpVersion =
+		selectedProject?.defaultPhpVersion ??
+		preferencesQuery.data?.defaultPhpVersion ??
+		defaultPhpVersion;
 	const runtime = {
 		...runtimeDraft,
 		php: {
 			...runtimeDraft.php,
-			version:
-				phpOverride ??
-				selectedProject?.defaultPhpVersion ??
-				preferencesQuery.data?.defaultPhpVersion ??
-				defaultPhpVersion,
+			version: phpOverride ?? inheritedPhpVersion,
 		},
 	};
 	const waitingForPhpDefaults =
@@ -1648,7 +1658,19 @@ export function CreateHostedWebsite({
 										<RuntimeFields
 											value={runtime}
 											onChange={setRuntime}
-											onPhpVersionChange={setPhpOverride}
+											onPhpVersionChange={(version) =>
+												setPhpOverride(
+													version === inheritedPhpVersion
+														? undefined
+														: version,
+												)
+											}
+											phpOverrideLabel={
+												phpOverride &&
+												(selectedProject?.defaultPhpVersion
+													? 'Overrides the project PHP default'
+													: 'Overrides the global PHP default')
+											}
 											versions={preferencesQuery.data?.phpVersions}
 										/>
 									</div>
@@ -1815,6 +1837,15 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 		queryFn: async () => unwrap(await getPreferences()),
 		enabled: tab === 'settings',
 	});
+	const phpProjects = useQuery({
+		queryKey: ['projects'],
+		queryFn: async () => unwrap(await getProjects()),
+		enabled: tab === 'settings' && Boolean(query.data?.projectId),
+	});
+	const projectPhp = phpProjects.data?.find(
+		({ id }) => id === query.data?.projectId,
+	)?.defaultPhpVersion;
+	const websitePhpDefault = projectPhp ?? phpPreferences.data?.defaultPhpVersion;
 	const [alias, setAlias] = useState('');
 	const [runtimeDraft, setRuntimeDraft] = useState<WebsiteRuntime | null>(null);
 	const [ack, setAck] = useState(false),
@@ -2556,6 +2587,15 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 						<RuntimeFields
 							value={runtimeDraft ?? site.runtime}
 							versions={phpPreferences.data?.phpVersions}
+							phpOverrideLabel={
+								websitePhpDefault &&
+								(!site.projectId || phpProjects.data) &&
+								(runtimeDraft ?? site.runtime).php.version !== websitePhpDefault
+									? projectPhp
+										? 'Overrides the project PHP default'
+										: 'Overrides the global PHP default'
+									: undefined
+							}
 							onChange={setRuntimeDraft}
 						/>
 						<label className="block mt-4 text-sm">

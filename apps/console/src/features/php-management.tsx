@@ -10,7 +10,7 @@ import { Card, DataTable, NavLink, PageHeader, useFeedback } from '@/components/
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
-import { Plus, X } from '@/components/ui/icons';
+import { Plus, SlidersHorizontal, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -20,9 +20,22 @@ import {
 	removePhpVersion,
 	updatePreferences,
 } from '@/lib/infrastructure.functions';
-import { updateProject } from '@/lib/projects.functions';
+import { getProjects, updateProject } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsites, updateWebsitePhpVersions } from '@/lib/websites.functions';
+
+export function PhpOverrideMark({ label }: { label: string }) {
+	return (
+		<span
+			className="inline-flex text-muted-foreground"
+			role="img"
+			aria-label={label}
+			title={label}
+		>
+			<SlidersHorizontal size={14} aria-hidden="true" />
+		</span>
+	);
+}
 
 export function PhpDefault({
 	project,
@@ -72,7 +85,12 @@ export function PhpDefault({
 		>
 			<div className="flex flex-wrap items-end gap-3">
 				<label className="block min-w-48 space-y-2 text-sm">
-					<span>PHP version</span>
+					<span className="flex items-center gap-2">
+						PHP version
+						{project && version && (
+							<PhpOverrideMark label="Overrides the global PHP default" />
+						)}
+					</span>
 					<SearchableSelect
 						aria-label="PHP version"
 						value={version}
@@ -177,6 +195,10 @@ export function PhpManagement() {
 	const sites = useQuery({
 		queryKey: ['websites'],
 		queryFn: async () => unwrap(await getWebsites()),
+	});
+	const projects = useQuery({
+		queryKey: ['projects'],
+		queryFn: async () => unwrap(await getProjects()),
 	});
 	const wordpress = (sites.data ?? []).filter(
 		(site) =>
@@ -449,7 +471,30 @@ export function PhpManagement() {
 								key: 'desired',
 								label: 'Configured PHP',
 								value: (site) => site.runtime.php.version,
-								render: (site) => branchLabel(site.runtime.php.version),
+								render: (site) => {
+									const project = projects.data?.find(
+										({ id }) => id === site.projectId,
+									);
+									const inherited =
+										project?.defaultPhpVersion ??
+										preferences.data?.defaultPhpVersion;
+									return (
+										<span className="inline-flex items-center gap-2">
+											{branchLabel(site.runtime.php.version)}
+											{inherited &&
+												(!site.projectId || projects.data) &&
+												site.runtime.php.version !== inherited && (
+													<PhpOverrideMark
+														label={
+															project?.defaultPhpVersion
+																? 'Overrides the project PHP default'
+																: 'Overrides the global PHP default'
+														}
+													/>
+												)}
+										</span>
+									);
+								},
 							},
 							{
 								key: 'status',
