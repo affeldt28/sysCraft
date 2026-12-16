@@ -40,23 +40,20 @@ function renderAbout() {
 }
 
 describe('AboutPage', () => {
-	it('renders codebase footprint without AI attribution metrics or breakdowns', async () => {
+	it('renders product overview and source repository without moved metrics or AI breakdowns', async () => {
 		expect(buildStats.totalCommits).toBe(creditsData.summary.total_commits);
 
 		renderAbout();
 		expect(await screen.findByRole('heading', { name: 'About SysCraft' })).toBeTruthy();
 		expect(screen.getByRole('img', { name: 'sysCraft' })).toBeTruthy();
-		expect(screen.getByText('Source code')).toBeTruthy();
-		expect(screen.getByText('Tracked files')).toBeTruthy();
-		expect(screen.getByText('Git commits')).toBeTruthy();
-		expect(screen.getByText('Diff volume')).toBeTruthy();
-		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
-		expect(screen.getByText('Rust')).toBeTruthy();
+		expect(screen.getByRole('link', { name: /Source repository/i })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'Lines of code by language' })).toBeNull();
 		expect(screen.queryByRole('heading', { name: 'AI model share breakdown' })).toBeNull();
 		expect(screen.queryByRole('heading', { name: 'Human contributors' })).toBeNull();
+		expect(screen.queryByText('Lines of code')).toBeNull();
+		expect(screen.queryByText('Source code')).toBeNull();
+		expect(screen.queryByText('Tracked files')).toBeNull();
 		expect(screen.queryByText('Recorded AI tokens')).toBeNull();
-		expect(screen.queryByText('Contributors & AI')).toBeNull();
-		expect(screen.queryByText('GPT-6.2-Sol')).toBeNull();
 		expect(screen.getByRole('link', { name: 'About' }).getAttribute('aria-current')).toBe(
 			'page',
 		);

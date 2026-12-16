@@ -44,6 +44,12 @@ describe('CreditsPage', () => {
 		expect(await screen.findByRole('heading', { name: 'Credits & AI Models' })).toBeTruthy();
 		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
 		expect(screen.getByText('Recorded AI tokens')).toBeTruthy();
+		expect(screen.getByText('Lines of code')).toBeTruthy();
+		expect(screen.getByText('Tracked files')).toBeTruthy();
+		expect(screen.getByText('Diff volume')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Lines of code by language' })).toBeTruthy();
+		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
+		expect(screen.getByText('Rust')).toBeTruthy();
 		expect(screen.getByText('affeldt28')).toBeTruthy();
 		expect(screen.getAllByText('GPT-6.2-Sol').length).toBeGreaterThan(0);
 		expect(screen.getAllByText('GPT-6.1-Sol').length).toBeGreaterThan(0);
