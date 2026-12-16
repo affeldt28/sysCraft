@@ -1,4 +1,5 @@
 import generatedStats from './build-stats.generated.json';
+import type { CreditsData } from './credits';
 
 export interface CodeSliceStats {
 	files: number;
@@ -46,6 +47,7 @@ export interface BuildStats {
 	languages: LanguageStats[];
 	contributors: ContributorStats[];
 	models: ModelStats[];
+	credits: CreditsData;
 }
 
 export const buildStats: BuildStats = generatedStats;

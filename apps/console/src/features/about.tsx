@@ -1,7 +1,7 @@
+import { AiModelShareBreakdown } from '@/components/ai-model-share';
 import { BrandLogo } from '@/components/brand-logo';
-import { Card, Metric, PageHeader, Tabs } from '@/components/shared/ui';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { ExternalLink, Globe, Terminal, User } from '@/components/ui/icons';
+import { Card, Metric, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { ArrowRight, ExternalLink, Globe, Terminal, User } from '@/components/ui/icons';
 import {
 	Table,
 	TableBody,
@@ -13,11 +13,11 @@ import {
 import {
 	type BuildStats,
 	buildStats,
-	contributorInitials,
 	formatCount,
 	formatSignedLines,
 	formatTokens,
 } from '@/lib/build-stats';
+import { formatDateRange, formatShare } from '@/lib/credits';
 
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
@@ -27,11 +27,15 @@ export const settingsTabs = [
 
 export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 	const totalTextLines = Math.max(1, stats.allTrackedText.totalLines);
+	const { summary, humans, models } = stats.credits;
+	const aiAssistedPercent =
+		summary.total_commits > 0 ? (summary.ai_assisted_commits / summary.total_commits) * 100 : 0;
+
 	return (
 		<>
 			<PageHeader
 				title="About SysCraft"
-				description="Codebase metrics, contributors and AI models used to build SysCraft."
+				description="Architecture overview, codebase footprint, and AI model attribution."
 			/>
 			<Tabs items={settingsTabs} active="/settings/about" />
 			<Card>
@@ -44,16 +48,18 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 							private Rust agent.
 						</p>
 					</div>
-					<a
-						href={stats.repositoryUrl}
-						target="_blank"
-						rel="noreferrer noopener"
-						className="inline-flex shrink-0 items-center gap-2 self-start rounded-md border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted sm:self-center"
-					>
-						<Globe size={15} />
-						<span>Source repository</span>
-						<ExternalLink size={14} className="text-muted-foreground" />
-					</a>
+					<div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
+						<a
+							href={stats.repositoryUrl}
+							target="_blank"
+							rel="noreferrer noopener"
+							className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+						>
+							<Globe size={15} />
+							<span>Source repository</span>
+							<ExternalLink size={14} className="text-muted-foreground" />
+						</a>
+					</div>
 				</div>
 			</Card>
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,163 +71,35 @@ export function AboutPage({ stats = buildStats }: { stats?: BuildStats }) {
 				/>
 				<Metric
 					label="Git commits"
-					value={formatCount(stats.totalCommits)}
-					detail={`${formatSignedLines(stats.totalLinesAdded, '+')} / ${formatSignedLines(stats.totalLinesRemoved, '-')} lines (excl. lockfiles)`}
+					value={formatCount(summary.total_commits)}
+					detail={`${formatSignedLines(summary.lines_added, '+')} / ${formatSignedLines(summary.lines_deleted, '-')} · ${formatDateRange(summary.first_commit_date, summary.last_commit_date)}`}
 				/>
 				<Metric
-					label="Contributors"
-					value={formatCount(stats.contributors.length)}
-					detail="Real git commit authors"
+					label="Contributors & AI"
+					value={`${formatCount(humans.length)} / ${formatCount(models.length)}`}
+					detail={`${formatCount(humans.length)} human · ${formatCount(models.length)} models (${formatShare(aiAssistedPercent)} AI-assisted)`}
 					icon={<User size={15} />}
 				/>
 				<Metric
 					label="Recorded AI tokens"
 					value={formatTokens(stats.totalTokens)}
-					detail={`${formatCount(stats.models.length)} models · ${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
+					detail={`${formatCount(stats.totalSessions)} sessions · ${formatCount(stats.totalTurns)} turns`}
 				/>
 			</div>
-			<Card
-				title="Contributors"
-				description="Real contributors recorded in git commit history (line counts exclude lockfiles and generated files)."
-			>
-				<Table>
-					<TableHeader>
-						<TableRow>
-							<TableHead scope="col">Contributor</TableHead>
-							<TableHead scope="col" className="text-right">
-								Commits
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Lines added
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Lines removed
-							</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{stats.contributors.map((contributor) => (
-							<TableRow key={contributor.name}>
-								<TableCell>
-									<div className="flex items-center gap-3">
-										<Avatar className="size-8">
-											<AvatarFallback>
-												{contributorInitials(contributor.name)}
-											</AvatarFallback>
-										</Avatar>
-										{contributor.profileUrl ? (
-											<a
-												href={contributor.profileUrl}
-												target="_blank"
-												rel="noreferrer noopener"
-												className="inline-flex items-center gap-1.5"
-											>
-												<span>{contributor.name}</span>
-												<ExternalLink size={13} />
-											</a>
-										) : (
-											<span className="font-medium">{contributor.name}</span>
-										)}
-									</div>
-								</TableCell>
-								<TableCell className="text-right">
-									{formatCount(contributor.commits)}
-								</TableCell>
-								<TableCell className="text-right font-mono text-success">
-									{formatSignedLines(contributor.linesAdded, '+')}
-								</TableCell>
-								<TableCell className="text-right font-mono text-destructive">
-									{formatSignedLines(contributor.linesRemoved, '-')}
-								</TableCell>
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
-			</Card>
-			<Card
-				title="AI models used"
-				description="Commit and line attribution derived from git trailers, paired with optional recorded session and token usage."
-			>
-				<Table>
-					<TableHeader>
-						<TableRow>
-							<TableHead scope="col">Model</TableHead>
-							<TableHead scope="col">Agent</TableHead>
-							<TableHead scope="col" className="text-right">
-								Commits
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Lines added
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Lines removed
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Sessions
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Turns
-							</TableHead>
-							<TableHead scope="col" className="text-right">
-								Tokens
-							</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{stats.models.map((model) => (
-							<TableRow key={model.id}>
-								<TableCell>
-									<div className="flex flex-col">
-										<span className="font-medium text-foreground">
-											{model.name}
-										</span>
-										<span className="font-mono text-xs text-muted-foreground">
-											{model.id}
-										</span>
-									</div>
-								</TableCell>
-								<TableCell className="text-muted-foreground">
-									{model.agent}
-								</TableCell>
-								<TableCell className="text-right">
-									{formatCount(model.commits)}
-								</TableCell>
-								<TableCell className="text-right font-mono text-success">
-									{formatSignedLines(model.linesAdded, '+')}
-								</TableCell>
-								<TableCell className="text-right font-mono text-destructive">
-									{formatSignedLines(model.linesRemoved, '-')}
-								</TableCell>
-								<TableCell className="text-right">
-									{model.sessions === null ? '—' : formatCount(model.sessions)}
-								</TableCell>
-								<TableCell className="text-right">
-									{model.turns === null ? '—' : formatCount(model.turns)}
-								</TableCell>
-								<TableCell
-									className="text-right font-mono"
-									title={
-										model.tokens === null
-											? undefined
-											: `${formatCount(model.tokens)} tokens`
-									}
-								>
-									{formatTokens(model.tokens)}
-								</TableCell>
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
-				<p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-					A session is one chat thread opened with a coding agent in this repository; a
-					turn is one prompt-and-response cycle (or automated review pass). Refresh
-					metrics with{' '}
-					<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
-						sh syscraft stats --write
-					</code>
-					.
-				</p>
-			</Card>
+			<AiModelShareBreakdown
+				models={models}
+				footer={
+					<div className="flex justify-end border-t pt-3">
+						<NavLink
+							href="/settings/credits"
+							className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline"
+						>
+							<span>View contributor &amp; AI attribution tables</span>
+							<ArrowRight size={13} aria-hidden="true" />
+						</NavLink>
+					</div>
+				}
+			/>
 			<Card
 				title="Lines of code by language"
 				description="Tracked repository files excluding lockfiles, generated files and binary assets."

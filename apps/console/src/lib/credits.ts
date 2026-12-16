@@ -1,4 +1,4 @@
-import rawCredits from '../../../../contributors/credits.json';
+import { buildStats } from './build-stats';
 
 export interface CreditsSummary {
 	total_commits: number;
@@ -51,7 +51,7 @@ export interface CreditsData {
 	models: ModelCredit[];
 }
 
-export const creditsData: CreditsData = rawCredits;
+export const creditsData: CreditsData = buildStats.credits;
 
 export function formatShare(value: number): string {
 	return `${value.toFixed(1)}%`;

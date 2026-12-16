@@ -39,9 +39,10 @@ function renderCredits(credits?: CreditsData) {
 }
 
 describe('CreditsPage', () => {
-	it('renders bundled human contributors and AI model attribution from credits.json', async () => {
+	it('renders bundled human contributors and AI model attribution in sync with buildStats', async () => {
 		renderCredits();
 		expect(await screen.findByRole('heading', { name: 'Credits & AI Models' })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'AI model share breakdown' })).toBeTruthy();
 		expect(screen.getByText('affeldt28')).toBeTruthy();
 		expect(screen.getAllByText('GPT-6.2-Sol').length).toBeGreaterThan(0);
 		expect(screen.getAllByText('GPT-6.1-Sol').length).toBeGreaterThan(0);
