@@ -46,7 +46,7 @@ describe('CreditsPage', () => {
 		expect(screen.getByText('Recorded AI tokens')).toBeTruthy();
 		expect(screen.getByText('Lines of code')).toBeTruthy();
 		expect(screen.getByText('Tracked files')).toBeTruthy();
-		expect(screen.getByText('Diff volume')).toBeTruthy();
+		expect(screen.queryByText('Diff volume')).toBeNull();
 		expect(screen.getByRole('heading', { name: 'Lines of code by language' })).toBeTruthy();
 		expect(screen.getByText('TypeScript / TSX')).toBeTruthy();
 		expect(screen.getByText('Rust')).toBeTruthy();

@@ -272,7 +272,7 @@ export function CreditsPage({
 					).
 				</p>
 			</Card>
-			<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<Metric
 					label="Lines of code"
 					value={formatCount(stats.sourceCode.totalLines)}
@@ -283,11 +283,6 @@ export function CreditsPage({
 					label="Tracked files"
 					value={formatCount(stats.allTrackedText.files)}
 					detail={`${formatCount(stats.allTrackedText.totalLines)} lines across ${formatCount(stats.languages.length)} categories`}
-				/>
-				<Metric
-					label="Diff volume"
-					value={formatSignedLines(summary.lines_added, '+')}
-					detail={`${formatSignedLines(summary.lines_deleted, '-')} deleted (excl. lockfiles)`}
 				/>
 			</div>
 			<Card
