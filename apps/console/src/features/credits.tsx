@@ -23,6 +23,7 @@ import {
 } from '@/lib/build-stats';
 import { type CreditsData, creditsData, formatShare } from '@/lib/credits';
 import { useRuntime } from '@/lib/live-context';
+import { m } from '@/paraglide/messages';
 
 export function CreditsPage({
 	credits = creditsData,
@@ -48,62 +49,89 @@ export function CreditsPage({
 
 	return (
 		<>
-			<PageHeader
-				title="Credits & AI Models"
-				description="Human contributors, AI coding models, and codebase footprint from repository Git history."
+			<PageHeader title={m.nav_credits_ai_models()} description={m.credits_description()} />
+			<Tabs
+				items={visibleSettingsTabs(user)}
+				active="/settings/credits"
+				label={m.settings_tabs_aria()}
 			/>
-			<Tabs items={visibleSettingsTabs(user)} active="/settings/credits" />
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 				<Metric
-					label="Total commits"
+					label={m.credits_metric_total_commits()}
 					value={formatCount(summary.total_commits)}
 					detail={
 						summary.lines_included
-							? `${formatSignedLines(summary.lines_added, '+')} / ${formatSignedLines(summary.lines_deleted, '-')} lines`
-							: `${formatCount(summary.ai_assisted_commits)} AI-assisted · ${formatCount(humanOnlyCommits)} human-only`
+							? m.credits_lines_detail({
+									added: formatSignedLines(summary.lines_added, '+'),
+									deleted: formatSignedLines(summary.lines_deleted, '-'),
+								})
+							: m.credits_commits_split_detail({
+									ai: formatCount(summary.ai_assisted_commits),
+									human: formatCount(humanOnlyCommits),
+								})
 					}
 					icon={<Activity size={15} />}
 				/>
 				<Metric
-					label="Human contributors"
+					label={m.credits_metric_humans()}
 					value={formatCount(humans.length)}
-					detail={`${formatCount(humanOnlyCommits)} human-only ${humanOnlyCommits === 1 ? 'commit' : 'commits'} (${formatShare(humanOnlyPercent)})`}
+					detail={
+						humanOnlyCommits === 1
+							? m.credits_human_commits_one({
+									count: formatCount(humanOnlyCommits),
+									share: formatShare(humanOnlyPercent),
+								})
+							: m.credits_human_commits_other({
+									count: formatCount(humanOnlyCommits),
+									share: formatShare(humanOnlyPercent),
+								})
+					}
 					icon={<User size={15} />}
 				/>
 				<Metric
-					label="AI models"
+					label={m.credits_metric_ai_models()}
 					value={formatCount(models.length)}
-					detail={`${formatCount(summary.ai_assisted_commits)} AI-assisted ${summary.ai_assisted_commits === 1 ? 'commit' : 'commits'} (${formatShare(aiAssistedPercent)})`}
+					detail={
+						summary.ai_assisted_commits === 1
+							? m.credits_ai_commits_one({
+									count: formatCount(summary.ai_assisted_commits),
+									share: formatShare(aiAssistedPercent),
+								})
+							: m.credits_ai_commits_other({
+									count: formatCount(summary.ai_assisted_commits),
+									share: formatShare(aiAssistedPercent),
+								})
+					}
 					icon={<Terminal size={15} />}
 				/>
 				<Metric
-					label="Recorded AI tokens"
+					label={m.credits_metric_tokens()}
 					value={hasRecordedUsage ? formatTokens(totalTokens) : '—'}
 					detail={
 						hasRecordedUsage
-							? `${formatCount(totalSessions)} sessions · ${formatCount(totalTurns)} turns`
-							: 'No session logs recorded'
+							? m.credits_tokens_detail({
+									sessions: formatCount(totalSessions),
+									turns: formatCount(totalTurns),
+								})
+							: m.credits_no_sessions()
 					}
 				/>
 			</div>
 			<AiModelShareBreakdown models={models} />
-			<Card
-				title="Human contributors"
-				description="Optional custom profiles in contributors/people.toml are verified against Git commit authorship before display."
-			>
+			<Card title={m.credits_metric_humans()} description={m.credits_humans_desc()}>
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead scope="col">Contributor</TableHead>
-							<TableHead scope="col">Role</TableHead>
+							<TableHead scope="col">{m.credits_col_contributor()}</TableHead>
+							<TableHead scope="col">{m.credits_col_role()}</TableHead>
 							<TableHead scope="col" className="text-right">
-								Commits
+								{m.ai_col_commits()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Share
+								{m.ai_col_share()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Lines
+								{m.ai_col_lines()}
 							</TableHead>
 						</TableRow>
 					</TableHeader>
@@ -137,7 +165,7 @@ export function CreditsPage({
 												{person.verified && (
 													<Badge className="bg-success/15 text-success">
 														<ShieldCheck size={12} />
-														<span>Verified</span>
+														<span>{m.status_verified()}</span>
 													</Badge>
 												)}
 											</div>
@@ -150,7 +178,7 @@ export function CreditsPage({
 									</div>
 								</TableCell>
 								<TableCell className="text-muted-foreground">
-									{person.role ?? 'Contributor'}
+									{person.role ?? m.credits_role_default()}
 								</TableCell>
 								<TableCell className="text-right font-mono">
 									{formatCount(person.commit_count)}
@@ -173,33 +201,40 @@ export function CreditsPage({
 			</Card>
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<Metric
-					label="Lines of code"
+					label={m.credits_metric_loc()}
 					value={formatCount(stats.sourceCode.totalLines)}
-					detail={`${formatCount(stats.productionCode.totalLines)} production · ${formatCount(stats.testCode.totalLines)} test files (${formatCount(stats.sourceCode.files)} files)`}
+					detail={m.credits_loc_detail({
+						production: formatCount(stats.productionCode.totalLines),
+						test: formatCount(stats.testCode.totalLines),
+						files: formatCount(stats.sourceCode.files),
+					})}
 					icon={<Terminal size={15} />}
 				/>
 				<Metric
-					label="Tracked files"
+					label={m.credits_metric_tracked_files()}
 					value={formatCount(stats.allTrackedText.files)}
-					detail={`${formatCount(stats.allTrackedText.totalLines)} lines across ${formatCount(stats.languages.length)} categories`}
+					detail={m.credits_tracked_files_detail({
+						lines: formatCount(stats.allTrackedText.totalLines),
+						categories: formatCount(stats.languages.length),
+					})}
 				/>
 			</div>
 			<Card
-				title="Lines of code by component"
-				description="Source and test files in each app. Shared packages and repository tooling are excluded."
+				title={m.credits_by_component_title()}
+				description={m.credits_by_component_desc()}
 			>
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead scope="col">Component</TableHead>
+							<TableHead scope="col">{m.credits_col_component()}</TableHead>
 							<TableHead scope="col" className="text-right">
-								Files
+								{m.credits_col_files()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Total lines
+								{m.credits_col_total_lines()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Non-blank
+								{m.credits_col_non_blank()}
 							</TableHead>
 						</TableRow>
 					</TableHeader>
@@ -224,24 +259,21 @@ export function CreditsPage({
 					</TableBody>
 				</Table>
 			</Card>
-			<Card
-				title="Lines of code by language"
-				description="Tracked repository files excluding lockfiles, generated files and binary assets."
-			>
+			<Card title={m.credits_by_language_title()} description={m.credits_by_language_desc()}>
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead scope="col">Category</TableHead>
+							<TableHead scope="col">{m.credits_col_category()}</TableHead>
 							<TableHead scope="col" className="text-right">
-								Files
+								{m.credits_col_files()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Total lines
+								{m.credits_col_total_lines()}
 							</TableHead>
 							<TableHead scope="col" className="text-right">
-								Non-blank
+								{m.credits_col_non_blank()}
 							</TableHead>
-							<TableHead scope="col">Share</TableHead>
+							<TableHead scope="col">{m.ai_col_share()}</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -281,7 +313,7 @@ export function CreditsPage({
 							);
 						})}
 						<TableRow className="bg-muted/35 font-semibold">
-							<TableCell>Source code total</TableCell>
+							<TableCell>{m.credits_total_source()}</TableCell>
 							<TableCell className="text-right">
 								{formatCount(stats.sourceCode.files)}
 							</TableCell>
@@ -296,7 +328,7 @@ export function CreditsPage({
 							</TableCell>
 						</TableRow>
 						<TableRow className="bg-muted/35 font-semibold">
-							<TableCell>All tracked text</TableCell>
+							<TableCell>{m.credits_total_tracked()}</TableCell>
 							<TableCell className="text-right">
 								{formatCount(stats.allTrackedText.files)}
 							</TableCell>

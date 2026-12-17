@@ -1,3 +1,4 @@
+import { getLocale } from '@/paraglide/runtime';
 import generatedStats from './build-stats.generated.json';
 import type { CreditsData } from './credits';
 
@@ -80,10 +81,8 @@ export interface BuildStats {
 
 export const buildStats: BuildStats = generatedStats;
 
-const integerFormatter = new Intl.NumberFormat('en-US');
-
 export function formatCount(value: number): string {
-	return integerFormatter.format(value);
+	return new Intl.NumberFormat(getLocale()).format(value);
 }
 
 export function formatSignedLines(value: number, sign: '+' | '-'): string {

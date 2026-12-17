@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Card, DataTable, useFeedback } from '@/components/shared/ui';
+import { Card, DataTable, translateStatus, useFeedback } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -12,28 +12,30 @@ import {
 	queuePackageJobs,
 } from '@/lib/host-packages.functions';
 import { unwrap } from '@/lib/providers';
+import { m } from '@/paraglide/messages';
+import { getLocale } from '@/paraglide/runtime';
 
 const jobsKey = ['host-package-jobs'];
 const actionLabels = {
-	upgrade: 'Update all packages',
-	security: 'Apply security patches',
-	upgrade_package: 'Update a package',
-	install: 'Install package',
-	remove: 'Remove package',
+	upgrade: () => m.packages_action_upgrade(),
+	security: () => m.packages_action_security(),
+	upgrade_package: () => m.packages_action_upgrade_package(),
+	install: () => m.packages_action_install(),
+	remove: () => m.packages_action_remove(),
 } as const;
 type Action = keyof typeof actionLabels;
 
 export function HostPackages() {
 	const [open, setOpen] = useState(false);
 	return (
-		<Card title="Server updates and packages">
+		<Card title={m.packages_card_title()}>
 			<Button
 				variant="outline"
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
-				{open ? 'Hide package management' : 'Manage packages'}
+				{open ? m.packages_hide() : m.packages_manage()}
 			</Button>
 			{open && <PackageManagement />}
 		</Card>
@@ -65,6 +67,7 @@ function PackageManagement() {
 		action === 'install' || action === 'remove' || action === 'upgrade_package';
 	const targetName = query.data?.hosts.find(({ id }) => id === target)?.name;
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const locale = getLocale();
 	const startTime = new Date(start);
 	const endTime = new Date(end);
 	const validWindow =
@@ -74,10 +77,20 @@ function PackageManagement() {
 	function submit(event: FormEvent) {
 		event.preventDefault();
 		if (scheduled && !validWindow) return;
+		const timing = scheduled
+			? m.packages_confirm_scheduled({
+					start: startTime.toLocaleString(locale),
+					end: endTime.toLocaleString(locale),
+					zone,
+				})
+			: m.packages_confirm_immediate();
 		confirm({
-			title: `${actionLabels[action]} on ${targetName ?? 'all servers'}?`,
-			message: `${scheduled ? `Start between ${startTime.toLocaleString()} and ${endTime.toLocaleString()} (${zone}).` : 'Queue for the next available slot.'} Package changes can restart services and interrupt sites. Removal can also remove dependent packages.`,
-			label: 'Queue package operation',
+			title: m.packages_confirm_title({
+				action: actionLabels[action](),
+				target: targetName ?? m.packages_all_servers_target(),
+			}),
+			message: m.packages_confirm_body({ timing }),
+			label: m.packages_confirm_button(),
 			action: async () => {
 				unwrap(
 					await queuePackageJobs({
@@ -101,13 +114,13 @@ function PackageManagement() {
 			<form className="space-y-4" onSubmit={submit}>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<label className="grid gap-1.5 text-sm">
-						<span>Target server</span>
+						<span>{m.packages_target_server()}</span>
 						<SearchableSelect
-							aria-label="Target server"
+							aria-label={m.packages_target_server()}
 							value={target}
 							onChange={(event) => setTarget(event.target.value)}
 						>
-							<option value="">All servers</option>
+							<option value="">{m.packages_all_servers()}</option>
 							{query.data?.hosts.map((host) => (
 								<option key={host.id} value={host.id}>
 									{host.name}
@@ -116,23 +129,25 @@ function PackageManagement() {
 						</SearchableSelect>
 					</label>
 					<label className="grid gap-1.5 text-sm">
-						<span>Package operation</span>
+						<span>{m.packages_operation()}</span>
 						<SearchableSelect
-							aria-label="Package operation"
+							aria-label={m.packages_operation()}
 							value={action}
 							onChange={(event) => setAction(event.target.value as Action)}
 						>
-							{Object.entries(actionLabels).map(([value, label]) => (
-								<option key={value} value={value}>
-									{label}
-								</option>
-							))}
+							{(Object.entries(actionLabels) as [Action, () => string][]).map(
+								([value, getLabel]) => (
+									<option key={value} value={value}>
+										{getLabel()}
+									</option>
+								),
+							)}
 						</SearchableSelect>
 					</label>
 				</div>
 				{packageChange && (
 					<label className="grid gap-1.5 text-sm">
-						<span>Exact package name</span>
+						<span>{m.packages_exact_name()}</span>
 						<Input
 							required
 							value={packageName}
@@ -147,13 +162,13 @@ function PackageManagement() {
 						checked={scheduled}
 						onChange={(event) => setScheduled(event.target.checked)}
 					/>
-					Schedule a maintenance window
+					{m.packages_schedule_window()}
 				</label>
 				{scheduled && (
 					<div className="space-y-2">
 						<div className="grid gap-3 sm:grid-cols-2">
 							<label className="grid gap-1.5 text-sm">
-								<span>Earliest start</span>
+								<span>{m.packages_earliest_start()}</span>
 								<Input
 									type="datetime-local"
 									value={start}
@@ -162,7 +177,7 @@ function PackageManagement() {
 								/>
 							</label>
 							<label className="grid gap-1.5 text-sm">
-								<span>Latest start</span>
+								<span>{m.packages_latest_start()}</span>
 								<Input
 									type="datetime-local"
 									value={end}
@@ -172,8 +187,7 @@ function PackageManagement() {
 							</label>
 						</div>
 						<p className="text-sm text-muted-foreground">
-							Times use {zone}. Choose a window of up to 24 hours. Updates run one
-							server at a time and may finish after the window.
+							{m.packages_timezone_note({ zone })}
 						</p>
 					</div>
 				)}
@@ -187,7 +201,7 @@ function PackageManagement() {
 						(action === 'security' && inventory.data?.security === false)
 					}
 				>
-					{scheduled ? 'Schedule operation' : 'Review operation'}
+					{scheduled ? m.packages_schedule_operation() : m.packages_review_operation()}
 				</Button>
 				{query.error && <FieldError>{query.error.message}</FieldError>}
 			</form>
@@ -196,7 +210,9 @@ function PackageManagement() {
 				<section className="space-y-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<h3 className="font-semibold">
-							{showUpdates ? 'Available updates' : 'Installed packages'}
+							{showUpdates
+								? m.packages_available_updates()
+								: m.packages_installed_packages()}
 						</h3>
 						<Button
 							variant="outline"
@@ -204,7 +220,7 @@ function PackageManagement() {
 							aria-pressed={showUpdates}
 							onClick={() => setShowUpdates(!showUpdates)}
 						>
-							{showUpdates ? 'Show installed packages' : 'Show available updates'}
+							{showUpdates ? m.packages_show_installed() : m.packages_show_updates()}
 						</Button>
 						<Button
 							variant="outline"
@@ -212,23 +228,21 @@ function PackageManagement() {
 							disabled={inventory.isFetching}
 							onClick={() => void inventory.refetch()}
 						>
-							Refresh inventory
+							{m.packages_refresh_inventory()}
 						</Button>
 					</div>
-					{inventory.isFetching && <p role="status">Reading package inventory…</p>}
+					{inventory.isFetching && <p role="status">{m.packages_reading_inventory()}</p>}
 					{inventory.error && <FieldError>{inventory.error.message}</FieldError>}
 					{inventory.data && (
 						<>
 							<p className="text-sm text-muted-foreground">
-								{showUpdates ? 'From the server’s cached package metadata · ' : ''}
-								Package manager {inventory.data.manager.toUpperCase()}
-								{inventory.data.rebootRequired ? ' · Reboot required' : ''}
-								{inventory.data.security
-									? ''
-									: ' · Security-only updates require unattended-upgrades'}
-								{inventory.data.truncated
-									? ' · Showing the first 2,000 packages'
-									: ''}
+								{showUpdates ? m.packages_from_cache_prefix() : ''}
+								{m.packages_manager_label({
+									manager: inventory.data.manager.toUpperCase(),
+								})}
+								{inventory.data.rebootRequired ? m.packages_reboot_required() : ''}
+								{inventory.data.security ? '' : m.packages_security_note()}
+								{inventory.data.truncated ? m.packages_truncated_note() : ''}
 							</p>
 							<DataTable
 								rows={(showUpdates
@@ -240,23 +254,27 @@ function PackageManagement() {
 								}))}
 								searchLabel={
 									showUpdates
-										? 'Search available updates'
-										: 'Search installed packages'
+										? m.packages_search_updates()
+										: m.packages_search_installed()
 								}
 								empty={
 									showUpdates
 										? inventory.data.updates
-											? 'No updates in the package cache.'
-											: 'Update information is unavailable in the package cache.'
-										: 'No installed packages.'
+											? m.packages_empty_updates()
+											: m.packages_empty_updates_unavailable()
+										: m.packages_empty_installed()
 								}
 								columns={[
-									{ key: 'name', label: 'Package', value: (row) => row.name },
+									{
+										key: 'name',
+										label: m.packages_col_package(),
+										value: (row) => row.name,
+									},
 									{
 										key: 'version',
 										label: showUpdates
-											? 'Available version'
-											: 'Installed version',
+											? m.packages_col_available_version()
+											: m.packages_col_installed_version(),
 										value: (row) => row.version,
 									},
 								]}
@@ -267,43 +285,49 @@ function PackageManagement() {
 			)}
 
 			<section className="space-y-3">
-				<h3 className="font-semibold">Package jobs</h3>
+				<h3 className="font-semibold">{m.packages_jobs_title()}</h3>
 				<DataTable
 					rows={query.data?.jobs ?? []}
-					empty="No package jobs."
+					empty={m.packages_jobs_empty()}
 					columns={[
-						{ key: 'server', label: 'Server', value: (row) => row.serverName },
+						{
+							key: 'server',
+							label: m.github_server_label(),
+							value: (row) => row.serverName,
+						},
 						{
 							key: 'operation',
-							label: 'Operation',
+							label: m.packages_col_operation(),
 							value: (row) =>
-								[actionLabels[row.action], row.package].filter(Boolean).join(' · '),
+								[actionLabels[row.action](), row.package]
+									.filter(Boolean)
+									.join(' · '),
 						},
 						{
 							key: 'window',
-							label: 'Earliest start',
-							value: (row) => new Date(row.start).toLocaleString(),
+							label: m.packages_earliest_start(),
+							value: (row) => new Date(row.start).toLocaleString(locale),
 						},
 						{
 							key: 'status',
 							label: 'Status',
-							value: (row) => row.status,
+							value: (row) => translateStatus(row.status),
 							render: (row) => (
-								<span className="capitalize">
-									{row.status}
+								<span>
+									{translateStatus(row.status)}
 									{row.detail && ` · ${row.detail.replaceAll('_', ' ')}`}
 								</span>
 							),
 						},
 						{
 							key: 'id',
-							label: 'Job ID',
+							label: m.packages_col_job_id(),
 							value: (row) => row.id,
 							render: (row) => <code className="text-xs">{row.id}</code>,
 						},
 						{
 							key: 'cancel',
-							label: 'Manage',
+							label: m.packages_col_manage(),
 							value: () => '',
 							render: (row) =>
 								row.status === 'queued' && (
@@ -312,9 +336,11 @@ function PackageManagement() {
 										type="button"
 										onClick={() =>
 											confirm({
-												title: 'Cancel package job?',
-												message: `Cancel the queued operation for ${row.serverName}.`,
-												label: 'Cancel job',
+												title: m.packages_cancel_title(),
+												message: m.packages_cancel_message({
+													server: row.serverName,
+												}),
+												label: m.packages_cancel_button(),
 												action: async () => {
 													unwrap(
 														await cancelPackageJob({ data: row.id }),
@@ -326,7 +352,7 @@ function PackageManagement() {
 											})
 										}
 									>
-										Cancel
+										{m.common_cancel()}
 									</Button>
 								),
 						},

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Badge, Card, DataTable, Metric, NavLink } from '@/components/shared/ui';
+import { Badge, Card, DataTable, Metric, NavLink, translateStatus } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -23,8 +23,10 @@ import {
 	runFleetOperation,
 	updateServerLabels,
 } from '@/lib/fleet.functions';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
+import { m } from '@/paraglide/messages';
+import { getLocale } from '@/paraglide/runtime';
 
 function formatGiB(bytes: number | null | undefined) {
 	return formatBytes(bytes, { unit: 'GiB' });
@@ -37,7 +39,7 @@ function parseLabelLines(raw: string): Record<string, string> {
 		if (!trimmed) continue;
 		const idx = trimmed.indexOf('=');
 		if (idx <= 0 || idx === trimmed.length - 1) {
-			throw new Error(`Invalid label "${trimmed}". Use key=value format.`);
+			throw new Error(m.fleet_invalid_label({ line: trimmed }));
 		}
 		result[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
 	}
@@ -59,63 +61,99 @@ export function FleetSummaryMetrics() {
 		<section className="space-y-4">
 			<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">
 				<Metric
-					label="Fleet status"
-					value={`${totals.online} online / ${totals.servers} total`}
-					detail={`Offline ${totals.offline} · Degraded ${totals.degraded} · Stale ${totals.stale} · Unknown ${totals.unknown}`}
+					label={m.fleet_metric_status()}
+					value={m.fleet_metric_status_value({
+						online: totals.online,
+						total: totals.servers,
+					})}
+					detail={m.fleet_metric_status_detail({
+						offline: totals.offline,
+						degraded: totals.degraded,
+						stale: totals.stale,
+						unknown: totals.unknown,
+					})}
 				/>
 				<Metric
-					label="Fleet CPU capacity"
-					value={totals.cpuCores == null ? 'Unavailable' : `${totals.cpuCores} cores`}
-					detail={`Measured on ${totals.cpuReportedServers} of ${totals.servers} servers`}
+					label={m.fleet_metric_cpu()}
+					value={
+						totals.cpuCores == null
+							? m.common_unavailable()
+							: m.fleet_metric_cpu_value({ cores: totals.cpuCores })
+					}
+					detail={m.fleet_metric_cpu_detail({
+						reported: totals.cpuReportedServers,
+						total: totals.servers,
+					})}
 				/>
 				<Metric
-					label="Fleet memory available"
+					label={m.fleet_metric_memory()}
 					value={formatGiB(totals.memoryAvailableBytes)}
 					detail={
 						totals.memoryTotalBytes == null
-							? 'No memory telemetry reported'
-							: `of ${formatGiB(totals.memoryTotalBytes)} (${totals.memoryReportedServers}/${totals.servers} servers)`
+							? m.fleet_metric_no_memory()
+							: m.fleet_metric_of_total({
+									total: formatGiB(totals.memoryTotalBytes),
+									reported: totals.memoryReportedServers,
+									servers: totals.servers,
+								})
 					}
 				/>
 				<Metric
-					label="Fleet storage available"
+					label={m.fleet_metric_storage()}
 					value={formatGiB(totals.diskAvailableBytes)}
 					detail={
 						totals.diskTotalBytes == null
-							? 'No storage telemetry reported'
-							: `of ${formatGiB(totals.diskTotalBytes)} (${totals.diskReportedServers}/${totals.servers} servers)`
+							? m.fleet_metric_no_storage()
+							: m.fleet_metric_of_total({
+									total: formatGiB(totals.diskTotalBytes),
+									reported: totals.diskReportedServers,
+									servers: totals.servers,
+								})
 					}
 				/>
 				<Metric
-					label="Running containers"
+					label={m.fleet_metric_containers()}
 					value={
-						totals.runningContainers == null ? 'Unavailable' : totals.runningContainers
+						totals.runningContainers == null
+							? m.common_unavailable()
+							: totals.runningContainers
 					}
-					detail={`Reported by ${totals.containersReportedServers}/${totals.servers} servers`}
+					detail={m.fleet_metric_containers_detail({
+						reported: totals.containersReportedServers,
+						servers: totals.servers,
+					})}
 				/>
 				<Metric
-					label="Hosted workloads"
-					value={`${totals.websites} sites · ${totals.databaseInstances} DB instances`}
-					detail="Persisted across managed servers"
+					label={m.fleet_metric_workloads()}
+					value={m.fleet_metric_workloads_value({
+						websites: totals.websites,
+						databases: totals.databaseInstances,
+					})}
+					detail={m.fleet_metric_workloads_detail()}
 				/>
 				<Metric
-					label="Backup health"
-					value={`${totals.healthyBackupServers} healthy`}
+					label={m.fleet_metric_backup_health()}
+					value={m.fleet_metric_backup_healthy({ count: totals.healthyBackupServers })}
 					detail={
 						totals.degradedBackupServers > 0
-							? `${totals.degradedBackupServers} servers degraded`
-							: 'No degraded backup repositories'
+							? m.fleet_metric_backup_degraded({
+									count: totals.degradedBackupServers,
+								})
+							: m.fleet_metric_backup_ok()
 					}
 				/>
 				<Metric
-					label="Security & agent versions"
-					value={`${totals.managedSecurityServers} managed CrowdSec`}
-					detail={versionSummary || 'No agent versions reported'}
+					label={m.fleet_metric_security_versions()}
+					value={m.fleet_metric_managed_crowdsec({
+						count: totals.managedSecurityServers,
+					})}
+					detail={versionSummary || m.fleet_metric_no_agent_versions()}
 				/>
 			</div>
 			<p className="text-xs text-muted-foreground">
-				Fleet snapshot measured {new Date(measuredAt).toLocaleTimeString()} · Missing
-				telemetry is never reported as zero utilization.
+				{m.fleet_snapshot_note({
+					time: new Date(measuredAt).toLocaleTimeString(getLocale()),
+				})}
 			</p>
 		</section>
 	);
@@ -189,7 +227,7 @@ export function FleetManagementPanels({
 		onSuccess: async () => {
 			setNewGroupName('');
 			setNewGroupDescription('');
-			setFeedback('Server group created.');
+			setFeedback(m.fleet_feedback_group_created());
 			await invalidateFleet();
 		},
 		onError: (err: Error) => setFeedback(err.message),
@@ -203,7 +241,7 @@ export function FleetManagementPanels({
 		onSuccess: async () => {
 			setRenameTargetId('');
 			setRenameValue('');
-			setFeedback('Server group renamed.');
+			setFeedback(m.fleet_feedback_group_renamed());
 			await invalidateFleet();
 		},
 		onError: (err: Error) => setFeedback(err.message),
@@ -212,7 +250,7 @@ export function FleetManagementPanels({
 	const deleteGroupMutation = useMutation({
 		mutationFn: async (groupId: string) => unwrap(await deleteServerGroup({ data: groupId })),
 		onSuccess: async () => {
-			setFeedback('Empty server group deleted.');
+			setFeedback(m.fleet_feedback_group_deleted());
 			await invalidateFleet();
 		},
 		onError: (err: Error) => setFeedback(err.message),
@@ -232,7 +270,12 @@ export function FleetManagementPanels({
 				}),
 			),
 		onSuccess: async (op) => {
-			setFeedback(`Fleet operation ${op.type} finished with status ${op.status}.`);
+			setFeedback(
+				m.fleet_feedback_op_finished({
+					type: op.type,
+					status: translateStatus(op.status),
+				}),
+			);
 			await invalidateFleet();
 		},
 		onError: (err: Error) => setFeedback(err.message),
@@ -241,7 +284,7 @@ export function FleetManagementPanels({
 	const cancelFleetOpMutation = useMutation({
 		mutationFn: async (id: string) => unwrap(await cancelFleetOperationAction({ data: id })),
 		onSuccess: async () => {
-			setFeedback('Fleet operation cancelled.');
+			setFeedback(m.fleet_feedback_op_cancelled());
 			await invalidateFleet();
 		},
 		onError: (err: Error) => setFeedback(err.message),
@@ -286,19 +329,18 @@ export function FleetManagementPanels({
 				</p>
 			)}
 
-			<Card
-				title="Fleet filter & server groups"
-				description="Organize managed servers into groups and filter fleet views by group or label."
-			>
+			<Card title={m.fleet_groups_title()} description={m.fleet_groups_desc()}>
 				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4 *:min-w-0">
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Filter by group</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_filter_group()}
+						</span>
 						<NativeSelect
-							aria-label="Filter by group"
+							aria-label={m.fleet_filter_group()}
 							value={groupFilter}
 							onChange={(e) => setGroupFilter(e.target.value)}
 						>
-							<option value="">All server groups</option>
+							<option value="">{m.fleet_filter_all_groups()}</option>
 							{groups.map((g) => (
 								<option key={g.id} value={g.id}>
 									{g.name} ({g.serverIds.length})
@@ -307,20 +349,24 @@ export function FleetManagementPanels({
 						</NativeSelect>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Filter by label key</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_filter_label_key()}
+						</span>
 						<Input
 							className="w-full"
-							aria-label="Filter by label key"
+							aria-label={m.fleet_filter_label_key()}
 							placeholder="environment"
 							value={labelKeyFilter}
 							onChange={(e) => setLabelKeyFilter(e.target.value)}
 						/>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Filter by label value</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_filter_label_value()}
+						</span>
 						<Input
 							className="w-full"
-							aria-label="Filter by label value"
+							aria-label={m.fleet_filter_label_value()}
 							placeholder="production"
 							value={labelValueFilter}
 							onChange={(e) => setLabelValueFilter(e.target.value)}
@@ -330,19 +376,23 @@ export function FleetManagementPanels({
 
 				<div className="flex flex-wrap gap-2 items-end border-t pt-4 *:min-w-0">
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">New group name</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_new_group_name()}
+						</span>
 						<Input
-							aria-label="New group name"
+							aria-label={m.fleet_new_group_name()}
 							placeholder="eu-production"
 							value={newGroupName}
 							onChange={(e) => setNewGroupName(e.target.value)}
 						/>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Description</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_new_group_desc()}
+						</span>
 						<Input
-							aria-label="New group description"
-							placeholder="Primary WordPress fleet"
+							aria-label={m.fleet_new_group_desc_aria()}
+							placeholder={m.fleet_new_group_desc_placeholder()}
 							value={newGroupDescription}
 							onChange={(e) => setNewGroupDescription(e.target.value)}
 						/>
@@ -351,7 +401,7 @@ export function FleetManagementPanels({
 						disabled={!newGroupName.trim() || createGroupMutation.isPending}
 						onClick={() => createGroupMutation.mutate()}
 					>
-						Create group
+						{m.fleet_create_group()}
 					</Button>
 				</div>
 
@@ -365,8 +415,13 @@ export function FleetManagementPanels({
 								<div>
 									<span className="font-medium">{group.name}</span>
 									<span className="text-muted-foreground ml-2">
-										{group.serverIds.length} server
-										{group.serverIds.length === 1 ? '' : 's'}
+										{group.serverIds.length === 1
+											? m.fleet_group_servers_one({
+													count: group.serverIds.length,
+												})
+											: m.fleet_group_servers_other({
+													count: group.serverIds.length,
+												})}
 										{group.description ? ` · ${group.description}` : ''}
 									</span>
 								</div>
@@ -374,7 +429,9 @@ export function FleetManagementPanels({
 									{renameTargetId === group.id ? (
 										<>
 											<Input
-												aria-label={`Rename ${group.name}`}
+												aria-label={m.fleet_rename_group_aria({
+													name: group.name,
+												})}
 												value={renameValue}
 												onChange={(e) => setRenameValue(e.target.value)}
 												className="w-40"
@@ -386,13 +443,13 @@ export function FleetManagementPanels({
 												}
 												onClick={() => renameGroupMutation.mutate()}
 											>
-												Save
+												{m.fleet_save()}
 											</Button>
 											<Button
 												variant="outline"
 												onClick={() => setRenameTargetId('')}
 											>
-												Cancel
+												{m.common_cancel()}
 											</Button>
 										</>
 									) : (
@@ -403,7 +460,7 @@ export function FleetManagementPanels({
 												setRenameValue(group.name);
 											}}
 										>
-											Rename
+											{m.fleet_rename()}
 										</Button>
 									)}
 									<Button
@@ -414,7 +471,7 @@ export function FleetManagementPanels({
 										}
 										onClick={() => deleteGroupMutation.mutate(group.id)}
 									>
-										Delete empty
+										{m.fleet_delete_empty()}
 									</Button>
 								</div>
 							</div>
@@ -424,22 +481,21 @@ export function FleetManagementPanels({
 			</Card>
 
 			{showInventoryTable && (
-				<Card
-					title="Fleet inventory & telemetry"
-					description="Connection state, transport, labels, capacity, and security/backup health across servers."
-				>
+				<Card title={m.fleet_inventory_title()} description={m.fleet_inventory_desc()}>
 					<DataTable
 						rows={servers}
 						columns={[
 							{
 								key: 'select',
-								label: 'Select',
+								label: m.fleet_col_select(),
 								value: (row) =>
-									activeSelectedServers.includes(row.id) ? 'Selected' : '',
+									activeSelectedServers.includes(row.id)
+										? m.fleet_selected()
+										: '',
 								render: (row) => (
 									<input
 										type="checkbox"
-										aria-label={`Select ${row.name}`}
+										aria-label={m.fleet_select_server_aria({ name: row.name })}
 										checked={activeSelectedServers.includes(row.id)}
 										onChange={() => toggleServer(row.id)}
 									/>
@@ -447,7 +503,7 @@ export function FleetManagementPanels({
 							},
 							{
 								key: 'name',
-								label: 'Server',
+								label: m.github_server_label(),
 								value: (row) => row.name,
 								render: (row) => (
 									<NavLink href={`/servers/${row.id}`} className="font-medium">
@@ -457,92 +513,98 @@ export function FleetManagementPanels({
 							},
 							{
 								key: 'state',
-								label: 'Connection',
-								value: (row) => row.connectionState,
+								label: m.fleet_col_connection(),
+								value: (row) => translateStatus(row.connectionState),
 								render: (row) => <Badge status={row.connectionState} />,
 							},
 							{
 								key: 'transport',
-								label: 'Transport',
+								label: m.fleet_col_transport(),
 								value: (row) =>
-									`${row.transportMode} · ${row.agentVersion ?? 'unknown'}`,
+									`${row.transportMode} · ${row.agentVersion ?? m.status_unknown()}`,
 							},
 							{
 								key: 'capacity',
-								label: 'Capacity',
+								label: m.fleet_col_capacity(),
 								value: (row) =>
 									row.telemetry.cpuCores == null
-										? 'Unavailable'
-										: `${row.telemetry.cpuCores} CPU · ${formatGiB(row.telemetry.memoryAvailableBytes)} free`,
+										? m.common_unavailable()
+										: m.fleet_capacity_summary({
+												cores: row.telemetry.cpuCores,
+												memory: formatGiB(
+													row.telemetry.memoryAvailableBytes,
+												),
+											}),
 							},
 							{
 								key: 'labels',
-								label: 'Labels',
+								label: m.fleet_col_labels(),
 								value: (row) =>
 									Object.entries(row.labels)
 										.map(([k, v]) => `${k}=${v}`)
-										.join(', ') || 'None',
+										.join(', ') || m.status_none(),
 							},
 							{
 								key: 'health',
-								label: 'Backups / Security',
-								value: (row) => `${row.backupHealth} / ${row.securityHealth}`,
+								label: m.fleet_col_health(),
+								value: (row) =>
+									`${translateStatus(row.backupHealth)} / ${translateStatus(row.securityHealth)}`,
 							},
 						]}
 					/>
 				</Card>
 			)}
 
-			<Card
-				title="Fleet operations"
-				description="Run controlled, audited operations across selected servers with parent/child progress and partial-failure visibility."
-			>
+			<Card title={m.fleet_ops_title()} description={m.fleet_ops_desc()}>
 				{!showInventoryTable && activeSelectedServers.length === 0 && (
 					<p className="mb-3 text-xs text-muted-foreground">
-						Select one or more servers from the Servers table above to run a fleet
-						operation.
+						{m.fleet_ops_select_hint()}
 					</p>
 				)}
 				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4 *:min-w-0">
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Operation</span>
+						<span className="text-muted-foreground block">
+							{m.packages_col_operation()}
+						</span>
 						<NativeSelect
-							aria-label="Fleet operation type"
+							aria-label={m.fleet_ops_type_aria()}
 							value={fleetOpType}
 							onChange={(e) => setFleetOpType(e.target.value as typeof fleetOpType)}
 						>
-							<option value="reconcile_status">
-								Reconcile agent status & operations
-							</option>
-							<option value="proxy_check">Verify Traefik proxy health</option>
-							<option value="security_sync">Verify CrowdSec security health</option>
+							<option value="reconcile_status">{m.fleet_op_reconcile()}</option>
+							<option value="proxy_check">{m.fleet_op_proxy_check()}</option>
+							<option value="security_sync">{m.fleet_op_security_sync()}</option>
 							<option value="rotate_credentials">
-								Rotate remote agent credentials
+								{m.fleet_op_rotate_credentials()}
 							</option>
 						</NativeSelect>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Rollout strategy</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_rollout_strategy()}
+						</span>
 						<NativeSelect
-							aria-label="Rollout strategy"
+							aria-label={m.fleet_rollout_strategy()}
 							value={rolloutStrategy}
 							onChange={(e) =>
 								setRolloutStrategy(e.target.value as typeof rolloutStrategy)
 							}
 						>
-							<option value="staggered">Staggered (one server at a time)</option>
-							<option value="canary">Canary (halt on first failure)</option>
-							<option value="parallel">Bounded parallel</option>
+							<option value="staggered">{m.fleet_strategy_staggered()}</option>
+							<option value="canary">{m.fleet_strategy_canary()}</option>
+							<option value="parallel">{m.fleet_strategy_parallel()}</option>
 						</NativeSelect>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Concurrency limit</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_concurrency_limit()}
+						</span>
 						<Input
 							className="w-full"
 							type="number"
 							min={1}
 							max={10}
-							aria-label="Concurrency limit"
+							aria-label={m.fleet_concurrency_limit()}
 							value={concurrencyLimit}
 							onChange={(e) => setConcurrencyLimit(Number(e.target.value) || 1)}
 						/>
@@ -552,8 +614,9 @@ export function FleetManagementPanels({
 					disabled={activeSelectedServers.length === 0 || runFleetOpMutation.isPending}
 					onClick={() => runFleetOpMutation.mutate()}
 				>
-					Run on {activeSelectedServers.length} selected server
-					{activeSelectedServers.length === 1 ? '' : 's'}
+					{activeSelectedServers.length === 1
+						? m.fleet_run_selected_one({ count: activeSelectedServers.length })
+						: m.fleet_run_selected_other({ count: activeSelectedServers.length })}
 				</Button>
 
 				{(fleetOpsQuery.data ?? []).length > 0 && (
@@ -567,7 +630,10 @@ export function FleetManagementPanels({
 										</span>
 										<Badge status={op.status} />
 										<span className="text-xs text-muted-foreground">
-											{op.rolloutStrategy} · limit {op.concurrencyLimit}
+											{m.fleet_op_meta({
+												strategy: op.rolloutStrategy,
+												limit: op.concurrencyLimit,
+											})}
 										</span>
 									</div>
 									{['Pending', 'Running'].includes(op.status) && (
@@ -575,7 +641,7 @@ export function FleetManagementPanels({
 											variant="outline"
 											onClick={() => cancelFleetOpMutation.mutate(op.id)}
 										>
-											Cancel remaining
+											{m.fleet_cancel_remaining()}
 										</Button>
 									)}
 								</div>
@@ -586,7 +652,7 @@ export function FleetManagementPanels({
 											className="flex flex-wrap items-center gap-2"
 										>
 											<span className="font-medium">{target.serverName}</span>
-											<span>— {target.status}</span>
+											<span>— {translateStatus(target.status)}</span>
 											{target.safeMessage && (
 												<span className="text-muted-foreground">
 													({target.safeMessage})
@@ -601,27 +667,28 @@ export function FleetManagementPanels({
 				)}
 			</Card>
 
-			<Card
-				title="Assisted workload placement"
-				description="Evaluate eligible servers using live online status, capabilities, labels, and unreserved capacity."
-			>
+			<Card title={m.fleet_placement_title()} description={m.fleet_placement_desc()}>
 				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3 *:min-w-0">
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Workload</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_placement_workload()}
+						</span>
 						<NativeSelect
-							aria-label="Placement workload type"
+							aria-label={m.fleet_placement_workload_aria()}
 							value={placementWorkload}
 							onChange={(e) =>
 								setPlacementWorkload(e.target.value as typeof placementWorkload)
 							}
 						>
-							<option value="wordpress">WordPress website</option>
-							<option value="database">Managed database</option>
-							<option value="container">Docker container</option>
+							<option value="wordpress">{m.fleet_workload_wordpress()}</option>
+							<option value="database">{m.fleet_workload_database()}</option>
+							<option value="container">{m.fleet_workload_container()}</option>
 						</NativeSelect>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">CPU cores</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_placement_cpu()}
+						</span>
 						<Input
 							className="w-full"
 							type="number"
@@ -632,7 +699,9 @@ export function FleetManagementPanels({
 						/>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Memory (MiB)</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_placement_memory()}
+						</span>
 						<Input
 							className="w-full"
 							type="number"
@@ -642,7 +711,9 @@ export function FleetManagementPanels({
 						/>
 					</label>
 					<label className="text-sm space-y-1">
-						<span className="text-muted-foreground block">Storage (MiB)</span>
+						<span className="text-muted-foreground block">
+							{m.fleet_placement_storage()}
+						</span>
 						<Input
 							className="w-full"
 							type="number"
@@ -654,7 +725,7 @@ export function FleetManagementPanels({
 				</div>
 				<label className="text-sm space-y-1 block mb-3">
 					<span className="text-muted-foreground block">
-						Label constraints (optional, one key=value per line)
+						{m.fleet_placement_labels()}
 					</span>
 					<textarea
 						rows={2}
@@ -669,20 +740,21 @@ export function FleetManagementPanels({
 					disabled={placementMutation.isPending}
 					onClick={() => placementMutation.mutate()}
 				>
-					Evaluate placement
+					{m.fleet_placement_evaluate()}
 				</Button>
 				{placementMutation.data && (
 					<div className="mt-4 space-y-2 border-t pt-3 text-sm">
 						<p className="font-medium">
 							{placementMutation.data.recommendedServerId
-								? `Recommended server: ${
-										placementMutation.data.candidates.find(
-											(c) =>
-												c.serverId ===
-												placementMutation.data?.recommendedServerId,
-										)?.serverName
-									}`
-								: 'No eligible server currently satisfies all requirements.'}
+								? m.fleet_placement_recommended({
+										name:
+											placementMutation.data.candidates.find(
+												(c) =>
+													c.serverId ===
+													placementMutation.data?.recommendedServerId,
+											)?.serverName ?? '',
+									})
+								: m.fleet_placement_none()}
 						</p>
 						{placementMutation.data.candidates.map((candidate) => (
 							<div
@@ -693,8 +765,8 @@ export function FleetManagementPanels({
 									<span className="font-medium">{candidate.serverName}</span>
 									<span className="ml-2 text-muted-foreground">
 										{candidate.eligible
-											? `Eligible (score ${candidate.score})`
-											: 'Ineligible'}
+											? m.fleet_placement_eligible({ score: candidate.score })
+											: m.fleet_placement_ineligible()}
 									</span>
 								</div>
 								<span className="text-muted-foreground">
@@ -772,15 +844,17 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 
 	return (
 		<Card
-			title={reEnrollServerId ? 'Generate re-enrollment token' : 'Enroll remote agent'}
-			description="Issue a short-lived, single-use token so a remote Rust agent can initiate an authenticated outbound connection without exposing public management ports."
+			title={reEnrollServerId ? m.fleet_reenroll_title() : m.fleet_enroll_title()}
+			description={m.fleet_enroll_desc()}
 		>
 			<div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 *:min-w-0">
 				<label className="text-sm space-y-1">
-					<span className="text-muted-foreground block">Server display name</span>
+					<span className="text-muted-foreground block">
+						{m.fleet_remote_display_name()}
+					</span>
 					<Input
 						className="w-full"
-						aria-label="Remote server display name"
+						aria-label={m.fleet_remote_display_name_aria()}
 						placeholder="eu-web-01"
 						value={serverName}
 						onChange={(e) => setServerName(e.target.value)}
@@ -788,24 +862,24 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 				</label>
 				<label className="text-sm space-y-1">
 					<span className="text-muted-foreground block">
-						Expected hostname (optional)
+						{m.fleet_expected_hostname()}
 					</span>
 					<Input
 						className="w-full"
-						aria-label="Expected hostname"
+						aria-label={m.fleet_expected_hostname_aria()}
 						placeholder="eu-web-01.internal"
 						value={expectedHostname}
 						onChange={(e) => setExpectedHostname(e.target.value)}
 					/>
 				</label>
 				<label className="text-sm space-y-1">
-					<span className="text-muted-foreground block">Assign to group (optional)</span>
+					<span className="text-muted-foreground block">{m.fleet_assign_group()}</span>
 					<NativeSelect
-						aria-label="Enrollment server group"
+						aria-label={m.fleet_assign_group_aria()}
 						value={groupId}
 						onChange={(e) => setGroupId(e.target.value)}
 					>
-						<option value="">No group</option>
+						<option value="">{m.fleet_no_group()}</option>
 						{(fleetQuery.data?.groups ?? []).map((g) => (
 							<option key={g.id} value={g.id}>
 								{g.name}
@@ -814,22 +888,20 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 					</NativeSelect>
 				</label>
 				<label className="text-sm space-y-1">
-					<span className="text-muted-foreground block">Token lifetime (minutes)</span>
+					<span className="text-muted-foreground block">{m.fleet_token_lifetime()}</span>
 					<Input
 						className="w-full"
 						type="number"
 						min={5}
 						max={60}
-						aria-label="Token lifetime minutes"
+						aria-label={m.fleet_token_lifetime_aria()}
 						value={expiresMinutes}
 						onChange={(e) => setExpiresMinutes(e.target.value)}
 					/>
 				</label>
 			</div>
 			<label className="text-sm space-y-1 block mb-3">
-				<span className="text-muted-foreground block">
-					Initial labels (optional, one key=value per line)
-				</span>
+				<span className="text-muted-foreground block">{m.fleet_initial_labels()}</span>
 				<textarea
 					rows={2}
 					className="w-full rounded-md border border-input bg-card px-2.5 py-2 text-sm font-mono"
@@ -844,15 +916,16 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 				</p>
 			)}
 			<Button disabled={createMutation.isPending} onClick={() => createMutation.mutate()}>
-				Generate enrollment token
+				{m.fleet_generate_token()}
 			</Button>
 
 			{issued && (
 				<div className="mt-4 border rounded-md p-3 space-y-2">
 					<p className="text-sm font-medium">
-						Single-use token generated for {issued.serverName} (expires{' '}
-						{new Date(issued.expiresAt).toLocaleString()}). Copy it now — plaintext
-						tokens are not stored.
+						{m.fleet_token_generated({
+							name: issued.serverName,
+							expires: formatDateTime(issued.expiresAt),
+						})}
 					</p>
 					<pre className="text-xs font-mono overflow-x-auto p-2 rounded bg-muted">
 						{`SYSCRAFT_CONTROL_PLANE_URL="${origin}" \\\nSYSCRAFT_ENROLLMENT_TOKEN="${issued.token}" \\\n${reEnrollServerId ? 'SYSCRAFT_REENROLL=1 \\\n' : ''}syscraft-agent`}
@@ -862,28 +935,32 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 
 			{!reEnrollServerId && (tokensQuery.data ?? []).length > 0 && (
 				<div className="mt-5 border-t pt-4">
-					<h3 className="text-sm font-medium mb-2">Recent enrollment tokens</h3>
+					<h3 className="text-sm font-medium mb-2">{m.fleet_recent_tokens()}</h3>
 					<DataTable
 						rows={tokensQuery.data ?? []}
 						columns={[
-							{ key: 'name', label: 'Server', value: (r) => r.serverName },
+							{
+								key: 'name',
+								label: m.github_server_label(),
+								value: (r) => r.serverName,
+							},
 							{
 								key: 'status',
 								label: 'Status',
-								value: (r) => r.status,
+								value: (r) => translateStatus(r.status),
 								render: (r) => <Badge status={r.status} />,
 							},
 							{
 								key: 'expires',
-								label: 'Expires',
-								value: (r) => new Date(r.expiresAt).toLocaleString(),
+								label: m.fleet_col_expires(),
+								value: (r) => formatDateTime(r.expiresAt),
 							},
 						]}
 						actions={(row) =>
 							row.status === 'active'
 								? [
 										{
-											label: 'Revoke',
+											label: m.fleet_revoke(),
 											onClick: () => revokeMutation.mutate(row.id),
 										},
 									]
@@ -924,7 +1001,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 			return unwrap(await updateServerLabels({ data: { serverId, labels: parsed } }));
 		},
 		onSuccess: async () => {
-			setMessage('Server labels saved.');
+			setMessage(m.fleet_labels_saved());
 			setLabelsInput(null);
 			await client.invalidateQueries({ queryKey: ['fleet'] });
 		},
@@ -937,7 +1014,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 				? unwrap(await removeServerGroupMember({ data: { groupId, serverId } }))
 				: unwrap(await assignServerGroupMember({ data: { groupId, serverId } })),
 		onSuccess: async () => {
-			setMessage('Server group membership updated.');
+			setMessage(m.fleet_group_membership_updated());
 			await client.invalidateQueries({ queryKey: ['fleet'] });
 		},
 		onError: (err: Error) => setMessage(err.message),
@@ -946,7 +1023,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 	const rotateMutation = useMutation({
 		mutationFn: async () => unwrap(await rotateServerCredential({ data: serverId })),
 		onSuccess: async (res) => {
-			setMessage(`Credential rotation queued (fingerprint ${res.tokenFingerprint}).`);
+			setMessage(m.fleet_rotation_queued({ fingerprint: res.tokenFingerprint }));
 			await client.invalidateQueries({ queryKey: ['fleet'] });
 		},
 		onError: (err: Error) => setMessage(err.message),
@@ -955,7 +1032,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 	const revokeMutation = useMutation({
 		mutationFn: async () => unwrap(await revokeServerCredential({ data: serverId })),
 		onSuccess: async () => {
-			setMessage('Agent credential revoked and active session disconnected.');
+			setMessage(m.fleet_credential_revoked());
 			await client.invalidateQueries({ queryKey: ['fleet'] });
 		},
 		onError: (err: Error) => setMessage(err.message),
@@ -969,27 +1046,29 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 				</p>
 			)}
 			{serverInfo && (
-				<Card title="Agent identity & capabilities">
+				<Card title={m.fleet_identity_title()}>
 					<dl className="grid sm:grid-cols-2 gap-3 text-sm">
 						<div>
-							<dt className="text-muted-foreground">Transport mode</dt>
+							<dt className="text-muted-foreground">{m.fleet_transport_mode()}</dt>
 							<dd>{serverInfo.transportMode}</dd>
 						</div>
 						<div>
-							<dt className="text-muted-foreground">Cryptographic agent identity</dt>
+							<dt className="text-muted-foreground">{m.fleet_crypto_identity()}</dt>
 							<dd className="font-mono text-xs">
-								{serverInfo.agentIdentity ?? 'Unavailable'}
+								{serverInfo.agentIdentity ?? m.common_unavailable()}
 							</dd>
 						</div>
 						<div>
-							<dt className="text-muted-foreground">Protocol version</dt>
+							<dt className="text-muted-foreground">{m.fleet_protocol_version()}</dt>
 							<dd>
-								{serverInfo.protocolVersion ?? 'Unknown'}
-								{serverInfo.protocolCompatible === false ? ' (Incompatible)' : ''}
+								{serverInfo.protocolVersion ?? m.status_unknown()}
+								{serverInfo.protocolCompatible === false
+									? m.fleet_incompatible_suffix()
+									: ''}
 							</dd>
 						</div>
 						<div>
-							<dt className="text-muted-foreground">Connection state</dt>
+							<dt className="text-muted-foreground">{m.fleet_connection_state()}</dt>
 							<dd>
 								<Badge status={serverInfo.connectionState} />
 							</dd>
@@ -998,13 +1077,10 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 				</Card>
 			)}
 
-			<Card
-				title="Server labels"
-				description="Labels are used for filtering and workload placement constraints, never for authorization."
-			>
+			<Card title={m.fleet_server_labels_title()} description={m.fleet_server_labels_desc()}>
 				<textarea
 					rows={4}
-					aria-label="Server labels"
+					aria-label={m.fleet_server_labels_title()}
 					className="w-full rounded-md border border-input bg-card px-2.5 py-2 text-sm font-mono mb-3"
 					placeholder={'environment=production\nregion=eu-central\nrole=wordpress'}
 					value={currentLabelsText}
@@ -1014,12 +1090,12 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 					disabled={saveLabelsMutation.isPending}
 					onClick={() => saveLabelsMutation.mutate()}
 				>
-					Save labels
+					{m.fleet_save_labels()}
 				</Button>
 			</Card>
 
 			{groups.length > 0 && (
-				<Card title="Server groups">
+				<Card title={m.fleet_server_groups_title()}>
 					<div className="space-y-2">
 						{groups.map((group) => {
 							const assigned = group.serverIds.includes(serverId);
@@ -1039,7 +1115,9 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 											})
 										}
 									>
-										{assigned ? 'Remove from group' : 'Assign to group'}
+										{assigned
+											? m.fleet_remove_from_group()
+											: m.fleet_assign_to_group()}
 									</Button>
 								</div>
 							);
@@ -1049,13 +1127,10 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 			)}
 
 			{credQuery.data && (
-				<Card
-					title="Agent credential lifecycle"
-					description="Rotate, revoke, or replace enrolled remote agent credentials."
-				>
+				<Card title={m.fleet_cred_title()} description={m.fleet_cred_desc()}>
 					<dl className="grid sm:grid-cols-2 gap-3 text-sm mb-4">
 						<div>
-							<dt className="text-muted-foreground">Fingerprint</dt>
+							<dt className="text-muted-foreground">{m.fleet_fingerprint()}</dt>
 							<dd className="font-mono text-xs">{credQuery.data.tokenFingerprint}</dd>
 						</div>
 						<div>
@@ -1065,19 +1140,15 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 							</dd>
 						</div>
 						<div>
-							<dt className="text-muted-foreground">Expires</dt>
+							<dt className="text-muted-foreground">{m.fleet_col_expires()}</dt>
 							<dd>
-								{new Date(credQuery.data.expiresAt).toLocaleDateString()} (
-								{credQuery.data.daysUntilExpiry} days remaining)
+								{new Date(credQuery.data.expiresAt).toLocaleDateString(getLocale())}{' '}
+								{m.fleet_days_remaining({ days: credQuery.data.daysUntilExpiry })}
 							</dd>
 						</div>
 						<div>
-							<dt className="text-muted-foreground">Last rotated</dt>
-							<dd>
-								{credQuery.data.rotatedAt
-									? new Date(credQuery.data.rotatedAt).toLocaleString()
-									: 'Never'}
-							</dd>
+							<dt className="text-muted-foreground">{m.fleet_last_rotated()}</dt>
+							<dd>{formatDateTime(credQuery.data.rotatedAt)}</dd>
 						</div>
 					</dl>
 					<div className="flex flex-wrap gap-2">
@@ -1088,7 +1159,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 							}
 							onClick={() => rotateMutation.mutate()}
 						>
-							Rotate credential
+							{m.fleet_rotate_credential()}
 						</Button>
 						<Button
 							variant="outline"
@@ -1097,7 +1168,7 @@ export function ServerFleetSettings({ serverId }: { serverId: string }) {
 							}
 							onClick={() => revokeMutation.mutate()}
 						>
-							Revoke credential
+							{m.fleet_revoke_credential()}
 						</Button>
 					</div>
 				</Card>

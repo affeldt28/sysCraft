@@ -19,6 +19,7 @@ import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { generateDefaultHostname } from '@/lib/website-defaults';
 import { addWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 import { DeploymentProjectPicker } from './deployment-project-picker';
 
@@ -56,21 +57,20 @@ export function GithubSettings({ inline = false }: { inline?: boolean }) {
 	});
 	return (
 		<Card
-			title={inline ? 'Connect GitHub' : 'GitHub App'}
-			description="Connect repositories from your personal account or organization."
+			title={inline ? m.github_connect_title() : m.github_app_title()}
+			description={m.github_desc()}
 		>
-			{query.isPending && <p role="status">Checking GitHub connection…</p>}
+			{query.isPending && <p role="status">{m.github_checking()}</p>}
 			{query.data?.configured ? (
 				<div className="space-y-4">
 					<p>
-						<strong>{query.data.slug}</strong> · GitHub App connected
+						<strong>{query.data.slug}</strong> · {m.github_connected_suffix()}
 					</p>
-					<p className="text-sm text-muted-foreground">
-						Install the app and select the public or private repositories SysCraft may
-						deploy.
-					</p>
+					<p className="text-sm text-muted-foreground">{m.github_install_prompt()}</p>
 					{query.data.installations.map((installation) => (
-						<p key={installation.id}>{installation.account} · Installed</p>
+						<p key={installation.id}>
+							{m.github_installed_account({ account: installation.account })}
+						</p>
 					))}
 					<div className="flex flex-wrap gap-3">
 						{inline ? (
@@ -80,7 +80,7 @@ export function GithubSettings({ inline = false }: { inline?: boolean }) {
 									target="_blank"
 									rel="noreferrer"
 								>
-									Install or manage repository access
+									{m.github_manage_access()}
 								</a>
 							</Button>
 						) : (
@@ -88,7 +88,7 @@ export function GithubSettings({ inline = false }: { inline?: boolean }) {
 								disabled={action.isPending}
 								onClick={() => action.mutate('install')}
 							>
-								Install or manage repository access
+								{m.github_manage_access()}
 							</Button>
 						)}
 
@@ -98,41 +98,34 @@ export function GithubSettings({ inline = false }: { inline?: boolean }) {
 								target="_blank"
 								rel="noreferrer"
 							>
-								Open GitHub App
+								{m.github_open_app()}
 							</a>
 						</Button>
 					</div>
 				</div>
 			) : query.data ? (
 				<div className="space-y-4">
-					<p>
-						Create a private GitHub App in your own account. SysCraft requests read
-						access to repository contents and receives push events for deployments.
-					</p>
+					<p>{m.github_create_intro()}</p>
 					<FieldGroup asChild>
 						<label>
-							<span>Organization (optional)</span>
+							<span>{m.github_org_label()}</span>
 							<Input
 								value={organization}
 								onChange={(event) => setOrganization(event.target.value)}
-								placeholder="Leave empty for a personal account"
+								placeholder={m.github_org_placeholder()}
 							/>
 						</label>
 					</FieldGroup>
-					<p className="text-sm text-muted-foreground">
-						Your SysCraft public URL must use HTTPS and be reachable by GitHub. The
-						private key is encrypted in SysCraft; no personal access token is needed.
-					</p>
+					<p className="text-sm text-muted-foreground">{m.github_https_note()}</p>
 					<Button disabled={action.isPending} onClick={() => action.mutate('create')}>
-						Create GitHub App
+						{m.github_create_app()}
 					</Button>
 				</div>
 			) : null}
 			{inline && (
 				<div className="mt-4 space-y-2">
 					<p className="text-sm text-muted-foreground">
-						Complete setup in the GitHub tab, then return here to refresh the
-						connection.
+						{m.github_inline_refresh_hint()}
 					</p>
 					<Button
 						type="button"
@@ -140,11 +133,11 @@ export function GithubSettings({ inline = false }: { inline?: boolean }) {
 						disabled={query.isFetching}
 						onClick={() => void query.refetch()}
 					>
-						Refresh GitHub connection
+						{m.github_refresh()}
 					</Button>
 					<Button variant="ghost" asChild>
 						<a href="https://github.com/signup" target="_blank" rel="noreferrer">
-							Create a GitHub account
+							{m.github_create_account()}
 						</a>
 					</Button>
 				</div>
@@ -224,7 +217,7 @@ export function CreateGithubWebsite({
 		: values.serverId || defaultServerId;
 	const create = useMutation({
 		mutationFn: async () => {
-			if (!selected) throw new Error('Select an accessible repository.');
+			if (!selected) throw new Error(m.github_error_select_repo());
 			return unwrap(
 				await addWebsite({
 					data: {
@@ -309,7 +302,7 @@ export function CreateGithubWebsite({
 	const serverField = (
 		<FieldGroup asChild>
 			<label>
-				<span>Server</span>
+				<span>{m.github_server_label()}</span>
 				<SearchableSelect
 					required
 					value={effectiveServerId}
@@ -322,7 +315,9 @@ export function CreateGithubWebsite({
 					}}
 				>
 					<option value="">
-						{hosts.isLoading && !hosts.data ? 'Loading servers…' : 'Choose server'}
+						{hosts.isLoading && !hosts.data
+							? m.github_loading_servers()
+							: m.github_choose_server()}
 					</option>
 					{hosts.data?.servers.map(({ server }) => (
 						<option key={server.id} value={server.id}>
@@ -338,10 +333,10 @@ export function CreateGithubWebsite({
 			<PageHeader
 				title={
 					type === 'github-static'
-						? 'Deploy static site from GitHub'
-						: 'Deploy Compose from GitHub'
+						? m.github_deploy_static_title()
+						: m.github_deploy_compose_title()
 				}
-				description="Choose a repository, configure the deployment, and connect a hostname."
+				description={m.github_deploy_desc()}
 			>
 				<Button
 					type="button"
@@ -350,13 +345,13 @@ export function CreateGithubWebsite({
 					disabled={create.isPending}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
-					All website types
+					{m.github_all_website_types()}
 				</Button>
 			</PageHeader>
 			{!app.data?.configured || app.data.installations.length === 0 ? (
 				<div className="space-y-5">
 					<GithubSettings inline />
-					<Card title="Deployment project">
+					<Card title={m.github_deployment_project()}>
 						<div className="grid gap-5 md:grid-cols-2">
 							{serverField}
 							<DeploymentProjectPicker
@@ -376,10 +371,10 @@ export function CreateGithubWebsite({
 					}}
 				>
 					<fieldset disabled={create.isPending} className="space-y-5">
-						<Card title="Repository and server">
+						<Card title={m.github_repo_and_server()}>
 							<div className="grid gap-5 md:grid-cols-2">
-								{field('name', 'Website name')}
-								{field('hostname', 'Primary hostname')}
+								{field('name', m.github_field_website_name())}
+								{field('hostname', m.github_field_primary_hostname())}
 								{serverField}
 								<DeploymentProjectPicker
 									value={projectId}
@@ -388,7 +383,7 @@ export function CreateGithubWebsite({
 								/>
 								<FieldGroup asChild>
 									<label>
-										<span>GitHub account</span>
+										<span>{m.github_account_label()}</span>
 										<SearchableSelect
 											required
 											value={installation ? String(installation) : ''}
@@ -397,7 +392,7 @@ export function CreateGithubWebsite({
 												setRepositoryId(0);
 											}}
 										>
-											<option value="">Choose account</option>
+											<option value="">{m.github_choose_account()}</option>
 											{app.data?.installations.map((item) => (
 												<option key={item.id} value={item.id}>
 													{item.account}
@@ -408,7 +403,7 @@ export function CreateGithubWebsite({
 								</FieldGroup>
 								<FieldGroup asChild>
 									<label>
-										<span>Repository</span>
+										<span>{m.github_repo_label()}</span>
 										<SearchableSelect
 											required
 											value={repositoryId ? String(repositoryId) : ''}
@@ -422,63 +417,63 @@ export function CreateGithubWebsite({
 													setValues({ ...values, branch: repo.branch });
 											}}
 										>
-											<option value="">Choose repository</option>
+											<option value="">{m.github_choose_repo()}</option>
 											{repositories.data?.map((repo) => (
 												<option key={repo.id} value={repo.id}>
 													{repo.name}
-													{repo.private ? ' · Private' : ''}
+													{repo.private
+														? m.github_repo_private_suffix()
+														: ''}
 												</option>
 											))}
 										</SearchableSelect>
 									</label>
 								</FieldGroup>
-								{field('branch', 'Branch')}
-								{field('root', 'Project directory')}
+								{field('branch', m.github_field_branch())}
+								{field('root', m.github_field_project_dir())}
 							</div>
 						</Card>
 						<Card
 							title={
 								type === 'github-static'
-									? 'Build and output'
-									: 'Compose configuration'
+									? m.github_section_build()
+									: m.github_section_compose()
 							}
 						>
 							<div className="grid gap-5 md:grid-cols-2">
 								{type === 'github-static' ? (
 									<>
-										{field('build_image', 'Build image')}
-										{field('build_command', 'Build command')}
-										{field('output', 'Output directory')}
+										{field('build_image', m.github_field_build_image())}
+										{field('build_command', m.github_field_build_command())}
+										{field('output', m.github_field_output_dir())}
 									</>
 								) : (
 									<>
-										{field('compose_file', 'Compose file')}
-										{field('service', 'HTTP service')}
-										{field('port', 'HTTP service port', 'number')}
+										{field('compose_file', m.github_field_compose_file())}
+										{field('service', m.github_field_http_service())}
+										{field('port', m.github_field_http_port(), 'number')}
 									</>
 								)}
-								{field('memory', 'Memory per container (MiB)', 'number')}
-								{field('cpu', 'CPU cores per container', 'number')}
+								{field('memory', m.github_field_memory(), 'number')}
+								{field('cpu', m.github_field_cpu(), 'number')}
 							</div>
 							<p className="text-sm text-muted-foreground mt-4">
 								{type === 'github-static'
-									? 'The build runs in a separate container. Only the output directory is served, with an index.html fallback for client-side routes.'
-									: 'SysCraft manages container names, HTTP routing, networks, resource limits and persistent storage. Host access, privileged services, external volumes and lifecycle hooks are unavailable.'}
+									? m.github_static_note()
+									: m.github_compose_note()}
 							</p>
 						</Card>
-						<Card title="Deployment">
+						<Card title={m.github_section_deployment()}>
 							<label className="flex items-center gap-2">
 								<Input
 									type="checkbox"
 									checked={automatic}
 									onChange={(event) => setAutomatic(event.target.checked)}
 								/>
-								Deploy automatically when this branch receives a push
+								{m.github_auto_deploy()}
 							</label>
 							<p className="text-sm text-muted-foreground mt-4">
-								Persistent files are stored under
-								/var/lib/syscraft/github-&lt;website-id&gt;. HTTP uses your hosting
-								proxy; HTTPS follows its configuration.
+								{m.github_storage_note()}
 							</p>
 						</Card>
 						{[app.error, hosts.error, repositories.error, create.error]
@@ -487,7 +482,9 @@ export function CreateGithubWebsite({
 								<FieldError key={index}>{error?.message}</FieldError>
 							))}
 						<Button type="submit" disabled={!selected || !effectiveServerId}>
-							{create.isPending ? 'Queuing deployment…' : 'Deploy website'}
+							{create.isPending
+								? m.github_queuing_deployment()
+								: m.github_deploy_website()}
 						</Button>
 					</fieldset>
 				</form>

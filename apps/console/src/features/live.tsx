@@ -24,6 +24,7 @@ import {
 	NavLink,
 	PageHeader,
 	Tabs,
+	translateStatus,
 } from '@/components/shared/ui';
 import { ThemeSelect } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
@@ -46,6 +47,7 @@ import {
 	unwrap,
 } from '@/lib/providers';
 import { m } from '@/paraglide/messages';
+import { getLocale } from '@/paraglide/runtime';
 import { visibleSettingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
@@ -59,7 +61,7 @@ import { GithubSettings } from './github';
 import { HostPackages } from './host-packages';
 
 const pct = (value: number | null | undefined) =>
-	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
+	value == null ? m.common_unavailable() : `${value.toFixed(1)}%`;
 const bytes = (value: number | null | undefined) => formatBytes(value, { unit: 'MiB' });
 function useOverview() {
 	return useQuery({
@@ -91,31 +93,35 @@ function State({
 }) {
 	const fallbackNow = useNow();
 	const currentNow = now ?? fallbackNow;
-	if (query.isPending) return <p role="status">Loading infrastructure…</p>;
+	const locale = getLocale();
+	if (query.isPending) return <p role="status">{m.live_loading_infra()}</p>;
 	if (query.error)
 		return (
 			<Card>
-				<p role="alert">Unable to load infrastructure: {query.error.message}</p>
+				<p role="alert">{m.live_unable_to_load_infra({ message: query.error.message })}</p>
 				{query.dataUpdatedAt > 0 && (
 					<p className="text-xs mt-2">
-						Any cached values below may be stale. Last successful refresh:{' '}
-						{new Date(query.dataUpdatedAt).toLocaleString()}
+						{m.live_stale_cache_note({
+							time: new Date(query.dataUpdatedAt).toLocaleString(locale),
+						})}
 					</p>
 				)}
 				<Button variant="outline" onClick={() => void query.refetch()}>
-					Retry
+					{m.common_retry()}
 				</Button>
 			</Card>
 		);
 	return (
 		<p className="text-xs text-muted-foreground my-3">
 			{query.isFetching
-				? 'Refreshing…'
-				: `Updated ${new Date(query.dataUpdatedAt).toLocaleTimeString()}`}{' '}
-			· Refreshes every 30 seconds ·{' '}
+				? m.live_refreshing()
+				: m.live_updated_at({
+						time: new Date(query.dataUpdatedAt).toLocaleTimeString(locale),
+					})}{' '}
+			· {m.live_refresh_interval()} ·{' '}
 			{currentNow - query.dataUpdatedAt > STALE_AFTER_MS
-				? 'Stale data'
-				: 'Live infrastructure'}
+				? m.live_stale_data()
+				: m.live_live_infra()}
 		</p>
 	);
 }
@@ -123,31 +129,33 @@ function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
 	return (
 		<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5 my-5">
 			<Metric
-				label="CPU utilization"
+				label={m.live_cpu_util()}
 				value={pct(metrics?.cpu_percent)}
-				detail="Measured host CPU"
+				detail={m.live_cpu_detail()}
 			/>
 			<Metric
-				label="Memory utilization"
+				label={m.live_mem_util()}
 				value={pct(metrics?.memory_percent)}
-				detail={`${bytes(metrics?.memory_used_bytes)} used`}
+				detail={m.live_mem_detail({ used: bytes(metrics?.memory_used_bytes) })}
 			/>
 			<Metric
-				label="Disk utilization"
+				label={m.live_disk_util()}
 				value={pct(metrics?.disk_percent)}
-				detail="Root filesystem"
+				detail={m.live_disk_detail()}
 			/>
 			<Metric
-				label="Network throughput"
+				label={m.live_net_throughput()}
 				value={
 					metrics?.network_rx_bytes_per_second == null
-						? 'Unavailable'
+						? m.common_unavailable()
 						: `${(metrics.network_rx_bytes_per_second / 1024).toFixed(1)} KiB/s`
 				}
 				detail={
 					metrics?.network_tx_bytes_per_second == null
-						? 'Transmit unavailable'
-						: `${(metrics.network_tx_bytes_per_second / 1024).toFixed(1)} KiB/s transmitted`
+						? m.live_net_transmit_unavailable()
+						: m.live_net_transmitted({
+								rate: (metrics.network_tx_bytes_per_second / 1024).toFixed(1),
+							})
 				}
 			/>
 		</div>
@@ -157,9 +165,10 @@ export function LiveDashboard() {
 	const query = useOverview();
 	const now = useNow();
 	const rows = query.data?.servers ?? [];
+	const locale = getLocale();
 	return (
 		<>
-			<PageHeader title="Overview" description="Actual host monitoring and Docker discovery.">
+			<PageHeader title={m.nav_overview()} description={m.live_overview_desc()}>
 				<div className="flex flex-wrap gap-2">
 					<Button
 						type="button"
@@ -172,17 +181,17 @@ export function LiveDashboard() {
 							aria-hidden="true"
 							className={query.isFetching ? 'animate-spin' : undefined}
 						/>
-						{query.isFetching ? 'Refreshing…' : 'Refresh'}
+						{query.isFetching ? m.live_refreshing() : m.live_refresh()}
 					</Button>
 					<Button asChild variant="outline">
-						<NavLink href="/websites/new">Add website</NavLink>
+						<NavLink href="/websites/new">{m.nav_add_website()}</NavLink>
 					</Button>
 					<Button asChild variant="outline">
-						<NavLink href="/containers/new">Deploy container</NavLink>
+						<NavLink href="/containers/new">{m.nav_deploy_container()}</NavLink>
 					</Button>
 					{rows.length > 0 && (
 						<Button asChild>
-							<NavLink href="/servers/new">Register server</NavLink>
+							<NavLink href="/servers/new">{m.nav_register_server()}</NavLink>
 						</Button>
 					)}
 				</div>
@@ -192,26 +201,29 @@ export function LiveDashboard() {
 				<>
 					<div className="grid sm:grid-cols-3 gap-5">
 						<Metric
-							label="Connected servers"
+							label={m.live_connected_servers()}
 							value={`${rows.filter((row) => row.server.status === 'Connected').length} / ${rows.length}`}
-							detail="Registered hosts"
+							detail={m.live_registered_hosts()}
 						/>
 						<Metric
-							label="Discovered containers"
+							label={m.live_discovered_containers()}
 							value={
 								rows.some((row) => row.docker.state === 'available')
 									? rows.reduce(
 											(sum, row) => sum + row.docker.containers.length,
 											0,
 										)
-									: 'Unavailable'
+									: m.common_unavailable()
 							}
-							detail="From available Docker engines only"
+							detail={m.live_available_docker_only()}
 						/>
 						<Metric
-							label="Docker engines"
-							value={`${rows.filter((row) => row.docker.state === 'available').length} available`}
-							detail="Managed operations enabled"
+							label={m.live_docker_engines()}
+							value={m.live_docker_available_count({
+								count: rows.filter((row) => row.docker.state === 'available')
+									.length,
+							})}
+							detail={m.live_managed_ops_enabled()}
 						/>
 					</div>
 					<div className="mt-5">
@@ -219,11 +231,11 @@ export function LiveDashboard() {
 					</div>
 					{rows.length === 0 && (
 						<Empty
-							title="No servers registered"
-							description="Register an enrolled agent to begin monitoring."
+							title={m.live_no_servers_title()}
+							description={m.live_no_servers_desc()}
 						>
 							<Button asChild>
-								<NavLink href="/servers/new">Register server</NavLink>
+								<NavLink href="/servers/new">{m.nav_register_server()}</NavLink>
 							</Button>
 						</Empty>
 					)}
@@ -237,20 +249,30 @@ export function LiveDashboard() {
 									{row.server.name}
 								</NavLink>
 								<Badge status={row.server.status} />
-								<span className="text-xs">Docker {row.docker.state}</span>
+								<span className="text-xs">
+									{m.live_docker_state({
+										state: translateStatus(row.docker.state),
+									})}
+								</span>
 							</div>
 							{row.error && (
 								<p role="alert">
-									Agent unavailable · {row.error.replaceAll('_', ' ')} · Last
-									success {formatDateTime(row.server.lastConnectedAt, 'never')}
+									{m.live_agent_unavailable_summary({
+										error: row.error.replaceAll('_', ' '),
+										time: formatDateTime(row.server.lastConnectedAt),
+									})}
 								</p>
 							)}
 							<Metrics metrics={row.metrics} />
 							{row.metrics && (
 								<p className="text-xs text-muted-foreground">
-									Measured {new Date(row.metrics.timestamp).toLocaleString()}
+									{m.live_measured_at({
+										time: new Date(row.metrics.timestamp).toLocaleString(
+											locale,
+										),
+									})}
 									{now - row.metrics.timestamp > STALE_AFTER_MS
-										? ' · Stale measurement'
+										? m.live_stale_measurement()
 										: ''}
 								</p>
 							)}
@@ -272,12 +294,9 @@ export function LiveServers() {
 	}
 	return (
 		<>
-			<PageHeader
-				title="Servers"
-				description="Registered agent connections. Registration does not deploy an agent."
-			>
+			<PageHeader title={m.nav_servers()} description={m.live_servers_desc()}>
 				<Button asChild>
-					<NavLink href="/servers/new">Register server</NavLink>
+					<NavLink href="/servers/new">{m.nav_register_server()}</NavLink>
 				</Button>
 			</PageHeader>
 			<State query={query} />
@@ -292,12 +311,13 @@ export function LiveServers() {
 					columns={[
 						{
 							key: 'select',
-							label: 'Select',
-							value: (row) => (selectedServers.includes(row.id) ? 'Selected' : ''),
+							label: m.fleet_col_select(),
+							value: (row) =>
+								selectedServers.includes(row.id) ? m.fleet_selected() : '',
 							render: (row) => (
 								<input
 									type="checkbox"
-									aria-label={`Select ${row.name}`}
+									aria-label={m.fleet_select_server_aria({ name: row.name })}
 									checked={selectedServers.includes(row.id)}
 									onChange={() => toggleServer(row.id)}
 								/>
@@ -305,24 +325,32 @@ export function LiveServers() {
 						},
 						{
 							key: 'name',
-							label: 'Server',
+							label: m.github_server_label(),
 							value: (row) => row.name,
 							render: (row) => (
 								<NavLink href={`/servers/${row.id}`}>{row.name}</NavLink>
 							),
 						},
-						{ key: 'hostname', label: 'Hostname', value: (row) => row.hostname },
+						{
+							key: 'hostname',
+							label: m.live_col_hostname(),
+							value: (row) => row.hostname,
+						},
 						{
 							key: 'status',
-							label: 'Agent',
-							value: (row) => row.status,
+							label: m.live_col_agent(),
+							value: (row) => translateStatus(row.status),
 							render: (row) => <Badge status={row.status} />,
 						},
-						{ key: 'docker', label: 'Docker', value: (row) => row.docker },
+						{
+							key: 'docker',
+							label: 'Docker',
+							value: (row) => translateStatus(row.docker),
+						},
 						{
 							key: 'updated',
-							label: 'Last successful connection',
-							value: (row) => formatDateTime(row.lastConnectedAt, 'Never'),
+							label: m.live_col_last_connection(),
+							value: (row) => formatDateTime(row.lastConnectedAt),
 						},
 					]}
 				/>
@@ -347,22 +375,22 @@ export function RegisterServer() {
 	return (
 		<>
 			<PageHeader
-				title="Register server"
-				description="Choose a connection enrolled by your operator. No agent is installed and no host configuration is changed."
+				title={m.nav_register_server()}
+				description={m.live_register_server_desc()}
 			/>
 			{query.isPending ? (
-				<p role="status">Loading enrolled connections…</p>
+				<p role="status">{m.live_loading_connections()}</p>
 			) : query.error ? (
-				<p role="alert">Unable to load enrolled connections.</p>
+				<p role="alert">{m.live_error_loading_connections()}</p>
 			) : (
-				<Card title="Register operator-enrolled connection">
+				<Card title={m.live_register_card_title()}>
 					<FieldsForm
 						fields={[
-							{ name: 'name', label: 'Display name', required: true },
-							{ name: 'hostname', label: 'Hostname', required: true },
+							{ name: 'name', label: m.live_field_display_name(), required: true },
+							{ name: 'hostname', label: m.live_col_hostname(), required: true },
 							{
 								name: 'endpointRef',
-								label: 'Enrolled connection',
+								label: m.live_field_enrolled_connection(),
 								options: query.data.endpoints,
 								required: true,
 							},
@@ -372,7 +400,7 @@ export function RegisterServer() {
 							hostname: '',
 							endpointRef: query.data.endpoints[0] ?? '',
 						}}
-						submit="Register server"
+						submit={m.nav_register_server()}
 						onSave={async (values) => {
 							unwrap(
 								await registerServer({
@@ -405,16 +433,23 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 		refetchInterval: 30000,
 	});
 	const data = query.data;
+	const locale = getLocale();
+	const serverTabLabels: Record<string, () => string> = {
+		overview: () => m.nav_overview(),
+		metrics: () => m.nav_metrics(),
+		services: () => m.nav_services(),
+		settings: () => m.nav_settings(),
+	};
 	return (
 		<>
 			<PageHeader
-				title={data?.server.name ?? 'Server'}
-				description="Actual host information and measurements."
+				title={data?.server.name ?? m.live_server_default_title()}
+				description={m.live_server_desc()}
 			/>
 			<Tabs
 				active={`/servers/${id}${tab === 'overview' ? '' : `/${tab}`}`}
 				items={['overview', 'metrics', 'services', 'settings'].map((item) => ({
-					label: item[0]?.toUpperCase() + item.slice(1),
+					label: serverTabLabels[item]?.() ?? item,
 					href: `/servers/${id}${item === 'overview' ? '' : `/${item}`}`,
 				}))}
 			/>
@@ -424,35 +459,40 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 					<div className="flex gap-3 items-center">
 						<Badge status={data.server.status} />
 						<span>
-							Docker {data.docker.state} · Agent{' '}
-							{data.server.agentVersion ?? 'unknown'}
+							{m.live_docker_agent_summary({
+								docker: translateStatus(data.docker.state),
+								agent: data.server.agentVersion ?? m.status_unknown(),
+							})}
 						</span>
 					</div>
 					{data.error && (
 						<p role="alert">
-							Agent unavailable. Last successful connection:{' '}
-							{formatDateTime(data.server.lastConnectedAt, 'Never')}
+							{m.live_agent_unavailable_detail({
+								time: formatDateTime(data.server.lastConnectedAt),
+							})}
 						</p>
 					)}
 					{tab === 'settings' ? (
 						<>
-							<Card title="Connection configuration">
+							<Card title={m.live_connection_config_title()}>
 								<p>{data.server.hostname}</p>
 								<p className="text-sm text-muted-foreground">
-									Operator-enrolled transport settings use protected deployment
-									configuration; remote agent enrollment, labels, groups, and
-									credential lifecycle are managed below.
+									{m.live_connection_config_desc()}
 								</p>
 							</Card>
 							<ServerFleetSettings serverId={id} />
 						</>
 					) : tab === 'services' ? (
-						<Card title="Allowlisted system services">
-							<p>Service discovery: {data.services.status}</p>
+						<Card title={m.live_services_title()}>
+							<p>
+								{m.live_service_discovery({
+									status: translateStatus(data.services.status),
+								})}
+							</p>
 							{data.services.services.map((service) => (
 								<p key={service.name}>
-									{service.name}: {service.active_state ?? 'Unknown'} /{' '}
-									{service.sub_state ?? 'Unknown'}
+									{service.name}: {service.active_state ?? m.status_unknown()} /{' '}
+									{service.sub_state ?? m.status_unknown()}
 								</p>
 							))}
 						</Card>
@@ -460,12 +500,14 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 						<>
 							<Metrics metrics={data.metrics} />
 							{data.info && (
-								<Card title="System information">
+								<Card title={m.live_system_info_title()}>
 									{data.infoUpdatedAt && (
 										<p className="text-xs text-muted-foreground mb-4">
-											System information updated{' '}
-											{new Date(data.infoUpdatedAt).toLocaleString()} ·
-											Refreshes every five minutes
+											{m.live_system_info_updated({
+												time: new Date(data.infoUpdatedAt).toLocaleString(
+													locale,
+												),
+											})}
 										</p>
 									)}
 									<dl className="grid sm:grid-cols-2 gap-3 text-sm">
@@ -474,20 +516,19 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 												<dt className="text-muted-foreground">
 													{key.replaceAll('_', ' ')}
 												</dt>
-												<dd>{value ?? 'Unavailable'}</dd>
+												<dd>{value ?? m.common_unavailable()}</dd>
 											</div>
 										))}
 									</dl>
 								</Card>
 							)}
 							{tab === 'metrics' && (
-								<Card title="Recorded utilization">
+								<Card title={m.live_recorded_utilization()}>
 									<p className="text-xs text-muted-foreground">
-										At most one sample per minute, retained for seven days. Gaps
-										indicate missing measurements.
+										{m.live_recorded_utilization_desc()}
 									</p>
 									{data.history.length < 2 ? (
-										<p className="mt-3">Collecting history…</p>
+										<p className="mt-3">{m.live_collecting_history()}</p>
 									) : (
 										<div className="h-64 mt-4">
 											<ResponsiveContainer width="100%" height="100%">
@@ -498,7 +539,7 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 															...row,
 															time: new Date(
 																row.timestamp,
-															).toLocaleTimeString(),
+															).toLocaleTimeString(locale),
 														}))}
 												>
 													<CartesianGrid stroke="var(--border)" />
@@ -536,9 +577,11 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 															key={key}
 															dataKey={key}
 															name={
-																['CPU %', 'Memory %', 'Disk %'][
-																	index
-																]
+																[
+																	m.live_chart_cpu(),
+																	m.live_chart_memory(),
+																	m.live_chart_disk(),
+																][index]
 															}
 															fill="transparent"
 															stroke={
@@ -561,7 +604,7 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 									)}
 								</Card>
 							)}
-							<Card title="Filesystems">
+							<Card title={m.live_filesystems_title()}>
 								<DataTable
 									rows={data.disks.map((disk, index) => ({
 										...disk,
@@ -570,22 +613,22 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 									columns={[
 										{
 											key: 'mount',
-											label: 'Mount',
+											label: m.live_col_mount(),
 											value: (row) => row.mount_point,
 										},
 										{
 											key: 'fs',
-											label: 'Filesystem',
+											label: m.live_col_filesystem(),
 											value: (row) => row.filesystem,
 										},
 										{
 											key: 'used',
-											label: 'Used',
+											label: m.live_col_used(),
 											value: (row) => bytes(row.used_bytes),
 										},
 										{
 											key: 'total',
-											label: 'Total',
+											label: m.live_col_total(),
 											value: (row) => bytes(row.total_bytes),
 										},
 									]}
@@ -611,11 +654,21 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 		refetchInterval: 30000,
 	});
 	const data = query.data;
+	const containerTabLabels: Record<string, () => string> = {
+		overview: () => m.nav_overview(),
+		metrics: () => m.nav_metrics(),
+		logs: () => m.nav_logs(),
+		settings: () => m.nav_settings(),
+		networks: () => m.nav_networks(),
+		volumes: () => m.nav_volumes(),
+		environment: () => m.nav_environments(),
+		activity: () => m.nav_activity(),
+	};
 	return (
 		<>
 			<PageHeader
-				title={data?.detail.name?.replace(/^\//, '') ?? 'Container'}
-				description="Docker information and managed lifecycle operations. Environment values are redacted."
+				title={data?.detail.name?.replace(/^\//, '') ?? m.live_container_default_title()}
+				description={m.live_container_desc()}
 			/>
 			<Tabs
 				active={`/containers/${encoded}${tab === 'overview' ? '' : `/${tab}`}`}
@@ -629,7 +682,7 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 					'environment',
 					'activity',
 				].map((item) => ({
-					label: item[0]?.toUpperCase() + item.slice(1),
+					label: containerTabLabels[item]?.() ?? item,
 					href: `/containers/${encoded}${item === 'overview' ? '' : `/${item}`}`,
 				}))}
 			/>
@@ -651,72 +704,102 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 						{['overview', 'metrics'].includes(tab) && (
 							<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-4">
 								<Metric
-									label="CPU"
+									label={m.live_metric_cpu()}
 									value={pct(data.stats?.cpu_percent)}
-									detail="Docker CPU (may exceed 100% across cores)"
+									detail={m.live_metric_docker_cpu_detail()}
 								/>
 								<Metric
-									label="Memory"
+									label={m.live_metric_memory()}
 									value={bytes(data.stats?.memory_used_bytes)}
-									detail={`Limit: ${bytes(data.stats?.memory_limit_bytes)}`}
+									detail={m.live_metric_limit({
+										limit: bytes(data.stats?.memory_limit_bytes),
+									})}
 								/>
 								<Metric
-									label="Network received"
+									label={m.live_metric_net_rx()}
 									value={bytes(data.stats?.network_rx_bytes)}
-									detail={`Sent: ${bytes(data.stats?.network_tx_bytes)}`}
+									detail={m.live_metric_net_tx({
+										sent: bytes(data.stats?.network_tx_bytes),
+									})}
 								/>
 								<Metric
-									label="Block I/O read"
+									label={m.live_metric_block_read()}
 									value={bytes(data.stats?.block_read_bytes)}
-									detail={`Written: ${bytes(data.stats?.block_write_bytes)}`}
+									detail={m.live_metric_block_write({
+										written: bytes(data.stats?.block_write_bytes),
+									})}
 								/>
 								<Metric
-									label="Health"
-									value={data.detail.state.health ?? 'No healthcheck'}
-									detail={data.detail.state.status ?? 'Unknown state'}
+									label={m.live_metric_health()}
+									value={data.detail.state.health ?? m.live_no_healthcheck()}
+									detail={
+										data.detail.state.status
+											? translateStatus(data.detail.state.status)
+											: m.live_unknown_state()
+									}
 								/>
 								<Metric
-									label="Uptime"
+									label={m.live_metric_uptime()}
 									value={
 										data.detail.state.running &&
 										data.detail.state.started_at &&
 										Number.isFinite(Date.parse(data.detail.state.started_at))
-											? `${Math.max(0, Math.floor((Date.now() - Date.parse(data.detail.state.started_at)) / 60000))} min`
-											: 'Not running'
+											? m.live_uptime_minutes({
+													minutes: Math.max(
+														0,
+														Math.floor(
+															(Date.now() -
+																Date.parse(
+																	data.detail.state.started_at,
+																)) /
+																60000,
+														),
+													),
+												})
+											: m.live_not_running()
 									}
-									detail="Since Docker last started this container"
+									detail={m.live_uptime_detail()}
 								/>
 							</div>
 						)}
 						{data.stats?.timestamp && (
 							<p className="text-xs text-muted-foreground mb-4">
-								Measured {new Date(data.stats.timestamp).toLocaleString()}
+								{m.live_measured_at({
+									time: formatDateTime(data.stats.timestamp),
+								})}
 							</p>
 						)}
 						{!data.stats && (
 							<p className="my-4 text-xs leading-relaxed text-muted-foreground">
-								Docker statistics are unavailable for this container.
+								{m.live_stats_unavailable()}
 							</p>
 						)}
 						{tab !== 'metrics' && (
-							<Card title="Container details">
+							<Card title={m.live_container_details_title()}>
 								{['overview', 'settings'].includes(tab) && (
 									<dl className="grid sm:grid-cols-2 gap-4 text-sm">
 										{Object.entries({
-											Image: data.detail.image,
-											Status: data.detail.state.status ?? 'Unavailable',
-											'Restart policy':
-												data.detail.restart_policy ?? 'Unavailable',
-											'Memory limit':
+											[m.live_detail_image()]: data.detail.image,
+											Status: data.detail.state.status
+												? translateStatus(data.detail.state.status)
+												: m.common_unavailable(),
+											[m.live_detail_restart_policy()]:
+												data.detail.restart_policy ??
+												m.common_unavailable(),
+											[m.live_detail_memory_limit()]:
 												data.detail.limits.memory_bytes === 0
-													? 'Unlimited'
+													? m.live_unlimited()
 													: bytes(data.detail.limits.memory_bytes),
-											'CPU limit':
+											[m.live_detail_cpu_limit()]:
 												data.detail.limits.nano_cpus == null
-													? 'Unavailable'
+													? m.common_unavailable()
 													: data.detail.limits.nano_cpus === 0
-														? 'Unlimited'
-														: `${data.detail.limits.nano_cpus / 1e9} cores`,
+														? m.live_unlimited()
+														: m.fleet_metric_cpu_value({
+																cores:
+																	data.detail.limits.nano_cpus /
+																	1e9,
+															}),
 										}).map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground">{label}</dt>
@@ -727,9 +810,9 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 								)}
 								{['overview', 'settings', 'environment'].includes(tab) && (
 									<>
-										<h3 className="mt-5 mb-2">Environment variables</h3>
+										<h3 className="mt-5 mb-2">{m.live_env_vars_title()}</h3>
 										<p className="text-xs text-muted-foreground mb-2">
-											Values are redacted by the agent.
+											{m.live_env_vars_redacted()}
 										</p>
 										<ul className="text-xs font-mono">
 											{data.detail.environment?.map((value) => (
@@ -740,28 +823,30 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 								)}
 								{['overview', 'settings', 'networks'].includes(tab) && (
 									<>
-										<h3 className="mt-5 mb-2">Networks</h3>
+										<h3 className="mt-5 mb-2">{m.nav_networks()}</h3>
 										{data.detail.networks?.map((network) => (
 											<p key={network.name} className="text-sm">
 												{network.name} ·{' '}
-												{network.ip_address ?? 'Address unavailable'}
+												{network.ip_address ?? m.live_address_unavailable()}
 											</p>
 										))}
 									</>
 								)}
 								{['overview', 'settings', 'volumes'].includes(tab) && (
 									<>
-										<h3 className="mt-5 mb-2">Mounts</h3>
+										<h3 className="mt-5 mb-2">{m.live_mounts_title()}</h3>
 										{data.detail.mounts?.length ? (
 											data.detail.mounts.map((mount) => (
 												<p key={mount.destination} className="text-sm">
 													{mount.destination} · {mount.type} ·{' '}
-													{mount.read_write ? 'Read/write' : 'Read only'}
+													{mount.read_write
+														? m.live_read_write()
+														: m.status_read_only()}
 												</p>
 											))
 										) : (
 											<p className="text-sm text-muted-foreground">
-												No mounts reported
+												{m.live_no_mounts()}
 											</p>
 										)}
 									</>
@@ -777,18 +862,22 @@ export function LiveContainerPage({ encoded, tab }: { encoded: string; tab: stri
 type Events = NonNullable<Awaited<ReturnType<typeof getInfrastructure>>['data']>['events'];
 function AuditTable({ events }: { events: Events }) {
 	return (
-		<Card title="Recent audit events">
+		<Card title={m.live_audit_recent_title()}>
 			<DataTable
 				rows={events}
 				columns={[
 					{
 						key: 'time',
-						label: 'Time',
-						value: (row) => new Date(row.timestamp).toLocaleString(),
+						label: m.live_col_time(),
+						value: (row) => formatDateTime(row.timestamp),
 					},
-					{ key: 'action', label: 'Action', value: (row) => row.action },
-					{ key: 'actor', label: 'Actor', value: (row) => row.actor },
-					{ key: 'result', label: 'Result', value: (row) => row.result },
+					{ key: 'action', label: m.live_col_action(), value: (row) => row.action },
+					{ key: 'actor', label: m.live_col_actor(), value: (row) => row.actor },
+					{
+						key: 'result',
+						label: m.live_col_result(),
+						value: (row) => translateStatus(row.result),
+					},
 				]}
 			/>
 		</Card>
@@ -798,7 +887,7 @@ export function LiveAudit() {
 	const query = useOverview();
 	return (
 		<>
-			<PageHeader title="Audit activity" description="Actual application audit events." />
+			<PageHeader title={m.live_audit_title()} description={m.live_audit_desc()} />
 			<State query={query} />
 			<OperationPanel />
 			{query.data && <AuditTable events={query.data.events} />}
@@ -811,8 +900,8 @@ function getSettingsHeader(section: SettingsSection): { title: string; descripti
 	switch (section) {
 		case 'general':
 			return {
-				title: 'Application settings',
-				description: 'Persistent control-plane configuration and active account session.',
+				title: m.settings_general_title(),
+				description: m.settings_general_desc(),
 			};
 		case 'appearance':
 			return {
@@ -821,18 +910,18 @@ function getSettingsHeader(section: SettingsSection): { title: string; descripti
 			};
 		case 'account':
 			return {
-				title: 'Account & session',
-				description: 'Signed-in identity, role summary, and session controls.',
+				title: m.settings_account_title(),
+				description: m.settings_account_desc(),
 			};
 		case 'api':
 			return {
-				title: 'Integrations & API',
-				description: 'External GitHub App integration and connected repositories.',
+				title: m.settings_api_title(),
+				description: m.settings_api_desc(),
 			};
 		case 'advanced':
 			return {
-				title: 'Advanced settings',
-				description: 'Control-plane diagnostics, enrollment, and operational links.',
+				title: m.settings_advanced_title(),
+				description: m.settings_advanced_desc(),
 			};
 	}
 }
@@ -864,23 +953,27 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 			<Tabs
 				items={visibleSettingsTabs(user)}
 				active={activeTabHrefBySection[section]}
-				label="Settings sections"
+				label={m.settings_tabs_aria()}
 			/>
 			{section === 'general' && canManageSettings && query.data && (
 				<Card>
 					<FieldsForm
-						successMessage="Settings saved."
+						successMessage={m.ui_settings_saved()}
 						initial={{
 							appName: query.data.appName,
 							defaultDomain: query.data.defaultDomain ?? '',
 						}}
 						fields={[
-							{ name: 'appName', label: 'Application name', required: true },
+							{
+								name: 'appName',
+								label: m.settings_field_app_name(),
+								required: true,
+							},
 							{
 								name: 'defaultDomain',
-								label: 'Default website domain',
+								label: m.settings_field_default_domain(),
 								placeholder: 'mydomain.com',
-								hint: 'Optional base domain used to generate default hostnames such as <random>.mydomain.com.',
+								hint: m.settings_field_default_domain_hint(),
 							},
 						]}
 						onSave={async (values) => {
@@ -898,10 +991,9 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 				</Card>
 			)}
 			{section === 'general' && !canManageSettings && (
-				<Card title="Application configuration">
+				<Card title={m.settings_config_card_title()}>
 					<p className="text-sm text-muted-foreground">
-						Global application configuration requires settings management permission.
-						Use the tabs above to manage your theme and account session.
+						{m.settings_config_permission_required()}
 					</p>
 				</Card>
 			)}
@@ -932,7 +1024,7 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 				</Card>
 			)}
 			{showAccountCard && (
-				<Card title="Account">
+				<Card title={m.nav_account()}>
 					<div className="flex flex-wrap items-center gap-2.5">
 						<p>
 							{user?.name} · {user?.email}
@@ -947,7 +1039,7 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 							window.location.assign('/login');
 						}}
 					>
-						Sign out
+						{m.shell_sign_out()}
 					</Button>
 				</Card>
 			)}
@@ -955,33 +1047,34 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 				(canManageSettings ? (
 					<GithubSettings />
 				) : (
-					<Card title="Integrations">
+					<Card title={m.settings_tab_integrations()}>
 						<p className="text-sm text-muted-foreground">
-							Settings management permission is required to configure external
-							integrations.
+							{m.settings_integrations_permission_required()}
 						</p>
 					</Card>
 				))}
 			{section === 'advanced' && (
-				<Card title="Control-plane maintenance & diagnostics">
-					<p className="text-sm text-muted-foreground mb-4">
-						Review system health, enrolled agent connections, and storage backends.
-					</p>
+				<Card
+					title={m.settings_advanced_card_title()}
+					description={m.settings_advanced_card_desc()}
+				>
 					<div className="flex flex-wrap gap-2">
 						<Button asChild variant="outline">
-							<NavLink href="/servers">Servers &amp; fleet</NavLink>
+							<NavLink href="/servers">{m.settings_advanced_servers_fleet()}</NavLink>
 						</Button>
 						<Button asChild variant="outline">
-							<NavLink href="/backups/storage">Backup storage</NavLink>
+							<NavLink href="/backups/storage">
+								{m.settings_advanced_backup_storage()}
+							</NavLink>
 						</Button>
 						<Button asChild variant="outline">
-							<NavLink href="/activity">Audit log</NavLink>
+							<NavLink href="/activity">{m.settings_advanced_audit_log()}</NavLink>
 						</Button>
 					</div>
 				</Card>
 			)}
 			{canManageSettings && query.error && (
-				<ErrorState error={query.error} fallback="Settings are unavailable." />
+				<ErrorState error={query.error} fallback={m.settings_error_unavailable()} />
 			)}
 		</>
 	);
