@@ -246,6 +246,7 @@
 | `F-032` | P1 | Accessibility / Modals | `Search workspace` controlled dialog in `app-shell.tsx` did not restore keyboard focus to `Open global search` when dismissed via `Escape`. | Capture triggering element before opening and restore focus cleanly on `Modal` `onCloseAutoFocus` (tested in `app-shell.test.tsx` & `ux-a11y.spec.ts`). | Verified | `7799320` |
 | `F-033` | P1 | Responsive / Servers | `/servers` overflowed horizontally at `768px` tablet width (`sm:grid-cols-3`/`4` containing `<NativeSelect>` without `min-w-0`). | Add `min-w-0 max-w-full` on `Input`/`NativeSelect` and `min-w-0` + responsive grid breakpoints in `FleetManagementPanels`. | Verified | `7799320` |
 | `F-034` | P3 | UI & Reliability / Console | `DataTable` compact rows-per-page `NativeSelect` (`ui.tsx:1137`) clipped descenders under `py-2`; `WebsiteMaintenanceTab` (`maintenance.tsx:241`) passed `undefined` `containerAutoUpdate` into controlled checkbox. | Use `py-1` on compact rows-per-page select, normalize `Boolean(p.containerAutoUpdate)`, and strip router-only props from `maintenance.test.tsx` `Link` mock. | Verified | `f926b1e` |
+| `F-035` | P2 | Reliability / Testing | `sh syscraft test` runs Vitest PGlite suites concurrently with full Cargo workspace compilation, causing spurious `5000ms` Vitest timeouts. | Set `--testTimeout=15000` in `apps/console/package.json` `test` script so PGlite tests finish reliably under `sh syscraft test`. | Verified | Pending commit |
 
 ---
 

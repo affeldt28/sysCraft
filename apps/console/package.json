@@ -7,7 +7,7 @@
 		"dev": "bun ../../tooling/dev/run.ts web",
 		"build": "bun run build:icons && vite build",
 		"check-types": "bun run build:icons && tsr generate && tsc --noEmit",
-		"test": "vitest run",
+		"test": "vitest run --testTimeout=15000",
 		"build:icons": "bun ./other/build-icons.ts",
 		"db:generate": "bun other/generate-schema.ts",
 		"admin:setup": "bun --env-file=../../.env other/setup-admin.ts",
