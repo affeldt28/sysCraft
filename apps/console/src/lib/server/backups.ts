@@ -802,15 +802,51 @@ async function reserveDatabaseRestore(
 
 export async function backupOverview() {
 	ensureWorker();
-	const rows = await database()
-		.db.select({
-			repository: backupRepositories,
-			destination: backupDestinations,
-			serverName: servers.name,
-		})
-		.from(backupRepositories)
-		.innerJoin(backupDestinations, eq(backupDestinations.id, backupRepositories.destinationId))
-		.innerJoin(servers, eq(servers.id, backupRepositories.serverId));
+	const db = database().db;
+	const [rows, policies, runs, snapshotRows, restoreRows, databaseRestoreTargets, reviews] =
+		await Promise.all([
+			db
+				.select({
+					repository: backupRepositories,
+					destination: backupDestinations,
+					serverName: servers.name,
+				})
+				.from(backupRepositories)
+				.innerJoin(
+					backupDestinations,
+					eq(backupDestinations.id, backupRepositories.destinationId),
+				)
+				.innerJoin(servers, eq(servers.id, backupRepositories.serverId)),
+			db.select().from(backupPolicies).orderBy(desc(backupPolicies.createdAt)),
+			db.select().from(backupRuns).orderBy(desc(backupRuns.createdAt)).limit(100),
+			db
+				.select()
+				.from(backupSnapshots)
+				.where(isNull(backupSnapshots.forgottenAt))
+				.orderBy(desc(backupSnapshots.createdAt))
+				.limit(100),
+			db.select().from(backupRestores).orderBy(desc(backupRestores.createdAt)).limit(100),
+			db
+				.select({
+					id: databaseInstances.id,
+					name: databaseInstances.name,
+					engine: databaseInstances.engine,
+					serverId: databaseInstances.serverId,
+				})
+				.from(databaseInstances)
+				.where(
+					and(
+						eq(databaseInstances.purpose, 'hosting'),
+						eq(databaseInstances.observedState, 'ready'),
+						isNull(databaseInstances.deletedAt),
+					),
+				),
+			db
+				.select()
+				.from(backupRetentionReviews)
+				.orderBy(desc(backupRetentionReviews.createdAt))
+				.limit(30),
+		]);
 	return {
 		repositories: rows.map(({ repository: repo, destination, serverName }) => ({
 			id: repo.id,
@@ -823,23 +859,9 @@ export async function backupOverview() {
 			lastCheckedAt: repo.lastCheckedAt?.toISOString() ?? null,
 			remote: destination.configuration.type === 's3',
 		})),
-		policies: await database()
-			.db.select()
-			.from(backupPolicies)
-			.orderBy(desc(backupPolicies.createdAt)),
-		runs: await database()
-			.db.select()
-			.from(backupRuns)
-			.orderBy(desc(backupRuns.createdAt))
-			.limit(100),
-		snapshots: (
-			await database()
-				.db.select()
-				.from(backupSnapshots)
-				.where(isNull(backupSnapshots.forgottenAt))
-				.orderBy(desc(backupSnapshots.createdAt))
-				.limit(100)
-		).map(({ metadata, ...row }) => ({
+		policies,
+		runs,
+		snapshots: snapshotRows.map(({ metadata, ...row }) => ({
 			...row,
 			websiteRestoreAvailable:
 				row.resourceType === 'website' && Boolean(metadata.wordpress_runtime),
@@ -850,13 +872,7 @@ export async function backupOverview() {
 					? metadata.engine
 					: null,
 		})),
-		restores: (
-			await database()
-				.db.select()
-				.from(backupRestores)
-				.orderBy(desc(backupRestores.createdAt))
-				.limit(100)
-		).map(({ verification, ...restore }) => ({
+		restores: restoreRows.map(({ verification, ...restore }) => ({
 			...restore,
 			filesVerified: verification?.level === 'files_verified',
 			resourceVerified: verification?.level === 'restore_tested',
@@ -869,26 +885,8 @@ export async function backupOverview() {
 					? verification.rollbackVolume
 					: null,
 		})),
-		databaseRestoreTargets: await database()
-			.db.select({
-				id: databaseInstances.id,
-				name: databaseInstances.name,
-				engine: databaseInstances.engine,
-				serverId: databaseInstances.serverId,
-			})
-			.from(databaseInstances)
-			.where(
-				and(
-					eq(databaseInstances.purpose, 'hosting'),
-					eq(databaseInstances.observedState, 'ready'),
-					isNull(databaseInstances.deletedAt),
-				),
-			),
-		reviews: await database()
-			.db.select()
-			.from(backupRetentionReviews)
-			.orderBy(desc(backupRetentionReviews.createdAt))
-			.limit(30),
+		databaseRestoreTargets,
+		reviews,
 	};
 }
 export async function applyBackupResult(

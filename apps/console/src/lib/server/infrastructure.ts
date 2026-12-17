@@ -104,6 +104,10 @@ export function publicServer(row: typeof servers.$inferSelect) {
 	};
 }
 export async function pollServer(row: typeof servers.$inferSelect, requestId: string) {
+	return (await pollServerWithDisks(row, requestId)).status;
+}
+
+async function pollServerWithDisks(row: typeof servers.$inferSelect, requestId: string) {
 	try {
 		const identity = await agentQuery(
 			row.endpointRef,
@@ -167,17 +171,20 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 				.onConflictDoNothing();
 		await pruneExpiredSnapshots(now);
 		return {
-			server: publicServer({
-				...row,
-				status: 'Connected',
-				agentVersion: identity.version,
-				lastConnectedAt: now,
-			}),
-			info: info.value,
-			infoUpdatedAt: info.updatedAt,
-			metrics,
-			docker,
-			error: null,
+			status: {
+				server: publicServer({
+					...row,
+					status: 'Connected',
+					agentVersion: identity.version,
+					lastConnectedAt: now,
+				}),
+				info: info.value,
+				infoUpdatedAt: info.updatedAt,
+				metrics,
+				docker,
+				error: null,
+			},
+			disks: disks ?? [],
 		};
 	} catch (error) {
 		infoCache.delete(row.id);
@@ -186,12 +193,15 @@ export async function pollServer(row: typeof servers.$inferSelect, requestId: st
 			.set({ status: 'Unavailable', connectionState: 'Offline', updatedAt: new Date() })
 			.where(eq(servers.id, row.id));
 		return {
-			server: publicServer({ ...row, status: 'Unavailable' }),
-			info: null,
-			infoUpdatedAt: null,
-			metrics: null,
-			docker: { state: 'unavailable' as const, containers: [] },
-			error: error instanceof ControlError ? error.code : 'agent_unavailable',
+			status: {
+				server: publicServer({ ...row, status: 'Unavailable' }),
+				info: null,
+				infoUpdatedAt: null,
+				metrics: null,
+				docker: { state: 'unavailable' as const, containers: [] },
+				error: error instanceof ControlError ? error.code : 'agent_unavailable',
+			},
+			disks: [] as z.infer<typeof diskSchema>[],
 		};
 	}
 }
@@ -270,7 +280,7 @@ export async function register(value: unknown, actor: string) {
 }
 export async function serverDetails(id: string, requestId: string) {
 	const row = await server(id);
-	const status = await pollServer(row, requestId);
+	const { status, disks } = await pollServerWithDisks(row, requestId);
 	if (!status.info)
 		return {
 			...status,
@@ -278,8 +288,7 @@ export async function serverDetails(id: string, requestId: string) {
 			services: { status: 'unavailable' as const, services: [] },
 			history: [],
 		};
-	const [disks, services, history] = await Promise.all([
-		agentQuery(row.endpointRef, '/api/v1/system/disks', z.array(diskSchema), requestId),
+	const [services, history] = await Promise.all([
 		agentQuery(row.endpointRef, '/api/v1/system/services', servicesSchema, requestId),
 		database()
 			.db.select()

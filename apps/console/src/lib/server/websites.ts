@@ -17,6 +17,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod';
 import { agentQuery } from './agent';
 import { resolveAgentIdentity } from './agent-credentials';
+import { mapWithConcurrency } from './concurrency';
 import { managedWebsiteDatabase } from './database-websites';
 import { database } from './db';
 import {
@@ -106,27 +107,23 @@ export async function listWebsites(actorId?: string) {
 		.orderBy(desc(websites.createdAt));
 	const states = new Map<string, z.infer<typeof websiteObservationSchema>>(),
 		unavailable = new Set<string>();
-	await Promise.allSettled(
-		[...new Set(rows.map((r) => r.endpointRef))].map(async (ref) => {
-			try {
-				const result = await agentQuery(
-					ref,
-					'/api/v1/websites',
-					z.object({
-						items: z
-							.array(
-								z.object({ id: z.uuid(), observation: websiteObservationSchema }),
-							)
-							.max(10000),
-					}),
-					crypto.randomUUID(),
-				);
-				for (const item of result.items) states.set(`${ref}:${item.id}`, item.observation);
-			} catch {
-				unavailable.add(ref);
-			}
-		}),
-	);
+	await mapWithConcurrency([...new Set(rows.map((r) => r.endpointRef))], 4, async (ref) => {
+		try {
+			const result = await agentQuery(
+				ref,
+				'/api/v1/websites',
+				z.object({
+					items: z
+						.array(z.object({ id: z.uuid(), observation: websiteObservationSchema }))
+						.max(10000),
+				}),
+				crypto.randomUUID(),
+			);
+			for (const item of result.items) states.set(`${ref}:${item.id}`, item.observation);
+		} catch {
+			unavailable.add(ref);
+		}
+	});
 	return rows.map(({ site, serverName, endpointRef }) => {
 		const observation = states.get(`${endpointRef}:${site.id}`);
 		return {

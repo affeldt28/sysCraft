@@ -17,14 +17,19 @@ import { capability } from './operation-security';
 const IDENTITY_CACHE_TTL_MS = 30_000;
 const IDENTITY_CACHE_MAX = 512;
 const identityCache = new Map<string, { data: AgentStatus; expiresAt: number }>();
+const identityInflight = new Map<string, Promise<AgentStatus>>();
 
 export function invalidateAgentIdentityCache(ref?: string): void {
 	if (!ref) {
 		identityCache.clear();
+		identityInflight.clear();
 		return;
 	}
 	for (const key of identityCache.keys()) {
 		if (key.startsWith(`${ref}:`)) identityCache.delete(key);
+	}
+	for (const key of identityInflight.keys()) {
+		if (key.startsWith(`${ref}:`)) identityInflight.delete(key);
 	}
 }
 
@@ -219,23 +224,40 @@ export async function agentQuery<T>(
 	if (cached && cached.expiresAt > now) {
 		statusData = cached.data;
 	} else {
-		const identity = agentIdentitySchema.safeParse(
-			await requestAgent(ref, '/api/v1/status', requestId, env),
-		);
-		if (!identity.success || identity.data.identity !== expectedIdentity) {
-			identityCache.delete(cacheKey);
-			throw new ControlError('agent_unavailable', requestId);
+		let pending = identityInflight.get(cacheKey);
+		if (!pending) {
+			pending = (async () => {
+				const identity = agentIdentitySchema.safeParse(
+					await requestAgent(ref, '/api/v1/status', requestId, env),
+				);
+				if (!identity.success || identity.data.identity !== expectedIdentity) {
+					identityCache.delete(cacheKey);
+					throw new ControlError('agent_unavailable', requestId);
+				}
+				if (
+					!checkAgentCompatibility(identity.data.api_version, identity.data.version)
+						.compatible
+				) {
+					identityCache.delete(cacheKey);
+					throw new ControlError('unsupported_operation', requestId);
+				}
+				if (identityCache.size >= IDENTITY_CACHE_MAX) {
+					const oldest = identityCache.keys().next().value;
+					if (oldest !== undefined) identityCache.delete(oldest);
+				}
+				identityCache.set(cacheKey, {
+					data: identity.data,
+					expiresAt: Date.now() + IDENTITY_CACHE_TTL_MS,
+				});
+				return identity.data;
+			})().finally(() => {
+				if (identityInflight.get(cacheKey) === pending) {
+					identityInflight.delete(cacheKey);
+				}
+			});
+			identityInflight.set(cacheKey, pending);
 		}
-		if (!checkAgentCompatibility(identity.data.api_version, identity.data.version).compatible) {
-			identityCache.delete(cacheKey);
-			throw new ControlError('unsupported_operation', requestId);
-		}
-		statusData = identity.data;
-		if (identityCache.size >= IDENTITY_CACHE_MAX) {
-			const oldest = identityCache.keys().next().value;
-			if (oldest !== undefined) identityCache.delete(oldest);
-		}
-		identityCache.set(cacheKey, { data: statusData, expiresAt: now + IDENTITY_CACHE_TTL_MS });
+		statusData = await pending;
 	}
 
 	try {

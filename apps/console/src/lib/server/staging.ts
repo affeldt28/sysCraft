@@ -14,7 +14,7 @@ import {
 	stagingSyncSchema,
 	stagingUpdateProtectionSchema,
 } from '@syscraft/api-contract';
-import { and, desc, eq, gte, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { resolveAgentIdentity } from './agent-credentials';
 import { decryptDatabaseCredential } from './database-credentials';
 import { managedWebsiteDatabase } from './database-websites';
@@ -187,22 +187,30 @@ export async function listStagingEnvironments(websiteId: string) {
 		)
 		.orderBy(desc(websites.createdAt));
 
-	return Promise.all(
-		rows.map(async ({ site, serverName, databaseName }) => {
-			const [lastOp] = await db
-				.select()
-				.from(operations)
-				.where(eq(operations.resourceId, site.id))
-				.orderBy(desc(operations.createdAt))
-				.limit(1);
-			return {
-				...publicWebsite(site),
-				serverName,
-				databaseName: databaseName ?? null,
-				lastOperation: lastOp ? publicOperation(lastOp) : null,
-			};
-		}),
-	);
+	const stagingIds = rows.map((r) => r.site.id);
+	const latestOpByResource = new Map<string, typeof operations.$inferSelect>();
+	if (stagingIds.length > 0) {
+		const opRows = await db
+			.select()
+			.from(operations)
+			.where(inArray(operations.resourceId, stagingIds))
+			.orderBy(desc(operations.createdAt));
+		for (const op of opRows) {
+			if (!latestOpByResource.has(op.resourceId)) {
+				latestOpByResource.set(op.resourceId, op);
+			}
+		}
+	}
+
+	return rows.map(({ site, serverName, databaseName }) => {
+		const lastOp = latestOpByResource.get(site.id);
+		return {
+			...publicWebsite(site),
+			serverName,
+			databaseName: databaseName ?? null,
+			lastOperation: lastOp ? publicOperation(lastOp) : null,
+		};
+	});
 }
 
 export async function getStagingEnvironment(stagingId: string) {

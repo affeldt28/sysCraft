@@ -29,12 +29,14 @@ import {
 import {
 	finishMaintenanceOperation,
 	getWebsiteMaintenance,
+	listMaintenanceOverview,
 	runWebsiteMaintenance,
 	scheduleMaintenance,
 	upsertMaintenancePolicy,
 } from './maintenance';
 import { listNotifications, markNotificationRead } from './notifications';
 import { unseal } from './operation-security';
+import { upsertRoleAssignment } from './rbac';
 import { createWebsite, wordpressRuntime } from './websites';
 
 describe('scheduled WordPress maintenance service', () => {
@@ -297,6 +299,60 @@ describe('scheduled WordPress maintenance service', () => {
 			await markNotificationRead(crit!.id);
 			const afterRead = await listNotifications();
 			expect(afterRead.find((n) => n.id === crit!.id)?.read).toBe(true);
+
+			// Scoped user maintenance overview must push allowed website IDs into SQL before limit(100)
+			await database().db.insert(user).values({
+				id: 'scoped-user',
+				name: 'Scoped User',
+				email: 'scoped@test.example',
+				role: 'member',
+			});
+			await upsertRoleAssignment(
+				{
+					userId: 'scoped-user',
+					roleId: 'viewer',
+					scopeType: 'website',
+					websiteId: created.id,
+				},
+				'admin',
+			);
+			const otherSite = await createWebsite(
+				{
+					idempotencyKey: crypto.randomUUID(),
+					name: 'wp-other',
+					title: 'WP Other',
+					description: '',
+					serverId: host!.id,
+					hostname: 'wp-other.example.com',
+					runtime: wordpressRuntime.defaultConfiguration,
+					adminUsername: 'owner',
+					adminEmail: 'owner2@example.test',
+					adminPassword: 'maint-owner-password-1234',
+					language: 'en_US',
+				},
+				'admin',
+			);
+			const baseTime = Date.now() + 60_000;
+			await database()
+				.db.insert(maintenanceRuns)
+				.values(
+					Array.from({ length: 105 }, (_, i) => ({
+						id: crypto.randomUUID(),
+						websiteId: otherSite.id,
+						policyId: null,
+						trigger: 'manual' as const,
+						status: 'Succeeded' as const,
+						scopes: ['core'],
+						operationIds: [],
+						summary: `Other run ${i}`,
+						startedAt: new Date(baseTime + i * 1000),
+						completedAt: new Date(baseTime + i * 1000),
+						createdAt: new Date(baseTime + i * 1000),
+					})),
+				);
+			const scopedOverview = await listMaintenanceOverview('scoped-user');
+			expect(scopedOverview.runs.some((r) => r.websiteId === created.id)).toBe(true);
+			expect(scopedOverview.runs.every((r) => r.websiteId === created.id)).toBe(true);
 		} finally {
 			await closeDatabase().catch(() => undefined);
 			process.env = previous;

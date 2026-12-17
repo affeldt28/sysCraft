@@ -51,6 +51,15 @@ interface LoadedActor {
 }
 
 const SYSTEM_ROLE_SLUGS = new Set(SYSTEM_ROLES.map((r) => r.slug));
+const rolesCache = new WeakMap<object, Promise<Map<string, typeof roles.$inferSelect>>>();
+
+export function invalidateRolesCache() {
+	try {
+		rolesCache.delete(database());
+	} catch {
+		/* Database may not be initialized yet. */
+	}
+}
 
 function rolePermissions(row: typeof roles.$inferSelect | undefined): Set<Permission> {
 	if (!row) return new Set();
@@ -59,28 +68,38 @@ function rolePermissions(row: typeof roles.$inferSelect | undefined): Set<Permis
 }
 
 export async function ensureSystemRoles(): Promise<Map<string, typeof roles.$inferSelect>> {
-	const db = database().db;
-	const existing = await db.select().from(roles);
-	const bySlug = new Map(existing.map((r) => [r.slug, r]));
-	const missing = SYSTEM_ROLES.filter((def) => !bySlug.has(def.slug));
-	if (missing.length > 0) {
-		await db
-			.insert(roles)
-			.values(
-				missing.map((def) => ({
-					id: def.id,
-					slug: def.slug,
-					name: def.name,
-					description: def.description,
-					isSystem: true,
-					permissions: [...def.permissions],
-				})),
-			)
-			.onConflictDoNothing();
-		const reloaded = await db.select().from(roles);
-		return new Map(reloaded.map((r) => [r.slug, r]));
-	}
-	return bySlug;
+	const dbHandle = database();
+	const cached = rolesCache.get(dbHandle);
+	if (cached) return cached;
+	const pending = (async () => {
+		const db = dbHandle.db;
+		const existing = await db.select().from(roles);
+		const bySlug = new Map(existing.map((r) => [r.slug, r]));
+		const missing = SYSTEM_ROLES.filter((def) => !bySlug.has(def.slug));
+		if (missing.length > 0) {
+			await db
+				.insert(roles)
+				.values(
+					missing.map((def) => ({
+						id: def.id,
+						slug: def.slug,
+						name: def.name,
+						description: def.description,
+						isSystem: true,
+						permissions: [...def.permissions],
+					})),
+				)
+				.onConflictDoNothing();
+			const reloaded = await db.select().from(roles);
+			return new Map(reloaded.map((r) => [r.slug, r]));
+		}
+		return bySlug;
+	})().catch((error) => {
+		rolesCache.delete(dbHandle);
+		throw error;
+	});
+	rolesCache.set(dbHandle, pending);
+	return pending;
 }
 
 async function resolveRoleMap() {
@@ -825,6 +844,7 @@ export async function createRole(raw: RoleCreate, actorId: string): Promise<Publ
 		});
 		return row!;
 	});
+	invalidateRolesCache();
 
 	return {
 		id: inserted.id,
@@ -877,6 +897,7 @@ export async function updateRole(raw: RoleUpdate, actorId: string): Promise<Publ
 			metadata: { slug: target.slug },
 		});
 	});
+	invalidateRolesCache();
 
 	const found = (await listRoles(actorId)).find((r) => r.id === target.id);
 	if (!found) throw new ControlError('not_found');
@@ -917,6 +938,7 @@ export async function deleteRole(
 			metadata: { slug: target.slug },
 		});
 	});
+	invalidateRolesCache();
 	return { id: target.id, deleted: true };
 }
 
@@ -1008,6 +1030,7 @@ export async function upsertRoleAssignment(
 		});
 		return row!;
 	});
+	invalidateRolesCache();
 
 	const mapped = await toPublicAssignments([saved]);
 	if (!mapped[0]) throw new ControlError('internal_error');

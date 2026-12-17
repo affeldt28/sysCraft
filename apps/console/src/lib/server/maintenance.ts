@@ -283,8 +283,23 @@ export async function listMaintenanceOverview(actorId?: string) {
 				),
 			)
 			.orderBy(desc(websites.createdAt)),
-		db.select().from(maintenancePolicies).orderBy(desc(maintenancePolicies.updatedAt)),
-		db.select().from(maintenanceRuns).orderBy(desc(maintenanceRuns.createdAt)).limit(100),
+		db
+			.select()
+			.from(maintenancePolicies)
+			.where(
+				allowedIds === 'all'
+					? undefined
+					: inArray(maintenancePolicies.websiteId, allowedIds),
+			)
+			.orderBy(desc(maintenancePolicies.updatedAt)),
+		db
+			.select()
+			.from(maintenanceRuns)
+			.where(
+				allowedIds === 'all' ? undefined : inArray(maintenanceRuns.websiteId, allowedIds),
+			)
+			.orderBy(desc(maintenanceRuns.createdAt))
+			.limit(100),
 	]);
 
 	const siteById = new Map(wpSites.map((s) => [s.id, s]));

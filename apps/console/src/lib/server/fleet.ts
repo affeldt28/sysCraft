@@ -832,12 +832,32 @@ export async function fleetOverview(
 				revokedAt: agentCredentials.revokedAt,
 			})
 			.from(agentCredentials),
-		db.select().from(websites).where(isNull(websites.deletedAt)),
-		db.select().from(databaseInstances).where(isNull(databaseInstances.deletedAt)),
-		db.select().from(backupRepositories),
-		db.select().from(securityInstallations),
+		db.select({ serverId: websites.serverId }).from(websites).where(isNull(websites.deletedAt)),
 		db
-			.select()
+			.select({ serverId: databaseInstances.serverId })
+			.from(databaseInstances)
+			.where(isNull(databaseInstances.deletedAt)),
+		db
+			.select({
+				serverId: backupRepositories.serverId,
+				health: backupRepositories.health,
+			})
+			.from(backupRepositories),
+		db
+			.select({
+				serverId: securityInstallations.serverId,
+				ownership: securityInstallations.ownership,
+				desired: securityInstallations.desired,
+				lastObservedAt: securityInstallations.lastObservedAt,
+			})
+			.from(securityInstallations),
+		db
+			.select({
+				serverId: placementReservations.serverId,
+				cpuCores: placementReservations.cpuCores,
+				memoryMib: placementReservations.memoryMib,
+				storageMib: placementReservations.storageMib,
+			})
 			.from(placementReservations)
 			.where(
 				and(

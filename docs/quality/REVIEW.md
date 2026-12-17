@@ -219,14 +219,14 @@
 | `F-005` | P1 | Correctness / Rust | `files.rs:621` `base64_decode` accepts mid-stream `=` padding and non-zero trailing bits; `routes/mod.rs:583` blocks async workers with `std::fs`; `files.rs:531,566` ignores `sync_all()`. | Reject malformed padding/pad bits, use `spawn_blocking`, propagate `sync_all` errors. | Verified | `c1a9200` |
 | `F-006` | P1 | Correctness / Rust | `mutations.rs:914` collapses `Internal`, `Timeout`, `InfrastructureUnavailable`, `UnsupportedOperation` into `docker_unavailable`. | Preserve accurate wire error codes. | Verified | `c1a9200` |
 | `F-007` | P1 | Reliability / Rust | Panics/leaks: `github.rs:273` unchecked index, `database/src/monitoring.rs:27` `row.get`, `docker.rs:220` unused container list + sequential network inspect, `updater.rs:136` leaked `staged_path`, `remote.rs:704` stale token on reply. | Safe `.get`/`.try_get`, bounded network inspect, clean `staged_path`, fresh creds on reply, log corrupt loads. | Verified | `c1a9200` |
-| `F-008` | P2 | Duplication / Rust | 4x single-file tar upload, 4x Docker connect, 10x 64-hex validator, 2x hostname/relpath, 3x port parsing, 6x capability check, 2x `password_literal`. | Consolidate into shared helpers in `apps/agent` & `apps/database`. | Verified | Pending commit |
-| `F-009` | P1 | Security / Console | `rate-limit.ts:65` trusts `x-real-ip` unconditionally without `SYSCRAFT_TRUST_PROXY === '1'`. | Gate `x-real-ip` and `x-forwarded-for` behind `SYSCRAFT_TRUST_PROXY === '1'`. | Confirmed | - |
-| `F-010` | P1 | Security / Console | `metrics.ts:68`, `api.docker.logs.ts:41`, `fleet.ts:65` skip `user.disabled` check; `infrastructure.ts:388` exposes `endpoints` to unprivileged users. | Enforce `disabled` check consistently and restrict `endpoints` exposure. | Confirmed | - |
-| `F-011` | P1 | Reliability / Console | `agent.ts:141` clamps `timeoutMs` to `10_000` ms, breaking 90s `agent_update` and 12s `host-packages`. | Raise cap to `120_000` ms matching `agent-tunnel.ts`. | Confirmed | - |
-| `F-012` | P1 | Reliability / Console | `db/index.ts:65` permanently caches rejected `initializeDatabase()` promise. | Clear `value.ready` on failure so initialization can retry. | Confirmed | - |
-| `F-013` | P1 | Reliability / Console | `host-packages.ts:188` holds DB transaction + advisory lock across agent RPCs and skips `agentQuery()`. | Split transaction around RPC and route through `agentQuery()`. | Confirmed | - |
-| `F-014` | P2 | Reliability / Console | `action.ts:47` omits error details for 500s; `api.github.*` use bare `catch {}`; `api.agent.*` return 500 on invalid JSON & buffer before length check; `api.metrics.ts` lacks `try/catch`; unbounded `github-state:*` and idle `AgentSession` maps. | Log sanitized error context, map JSON `SyntaxError` to 400, enforce length before read, prune expired state/sessions. | Confirmed | - |
-| `F-015` | P1 | Performance / Console | `staging.ts:190` N+1 ops query; `backups.ts:803` 7 sequential queries; `rbac.ts:61` unmemoized `ensureSystemRoles`; `infrastructure.ts:120,282` double `/disks` RPC; `websites.ts:109` unbounded agent fanout; `maintenance.ts:286` post-limit RBAC filter; `agent.ts:216` cold identity stampede; `fleet.ts:819` over-fetched secrets/JSONB. | Batch queries, `Promise.all`, memoize system roles, reuse disk poll, bound fanout, SQL-filter maintenance runs, dedupe identity fetch, narrow `fleetOverview` projection. | Confirmed | - |
+| `F-008` | P2 | Duplication / Rust | 4x single-file tar upload, 4x Docker connect, 10x 64-hex validator, 2x hostname/relpath, 3x port parsing, 6x capability check, 2x `password_literal`. | Consolidate into shared helpers in `apps/agent` & `apps/database`. | Verified | `7858851` |
+| `F-009` | P1 | Security / Console | `rate-limit.ts:65` trusts `x-real-ip` unconditionally without `SYSCRAFT_TRUST_PROXY === '1'`. | Gate `x-real-ip` and `x-forwarded-for` behind `SYSCRAFT_TRUST_PROXY === '1'`. | Verified | `95459fd` |
+| `F-010` | P1 | Security / Console | `metrics.ts:68`, `api.docker.logs.ts:41`, `fleet.ts:65` skip `user.disabled` check; `infrastructure.ts:388` exposes `endpoints` to unprivileged users. | Enforce `disabled` check consistently and restrict `endpoints` exposure. | Verified | `95459fd` |
+| `F-011` | P1 | Reliability / Console | `agent.ts:141` clamps `timeoutMs` to `10_000` ms, breaking 90s `agent_update` and 12s `host-packages`. | Raise cap to `120_000` ms matching `agent-tunnel.ts`. | Verified | `95459fd` |
+| `F-012` | P1 | Reliability / Console | `db/index.ts:65` permanently caches rejected `initializeDatabase()` promise. | Clear `value.ready` on failure so initialization can retry. | Verified | `95459fd` |
+| `F-013` | P1 | Reliability / Console | `host-packages.ts:188` holds DB transaction + advisory lock across agent RPCs and skips `agentQuery()`. | Split transaction around RPC and route through `agentQuery()`. | Verified | `95459fd` |
+| `F-014` | P2 | Reliability / Console | `action.ts:47` omits error details for 500s; `api.github.*` use bare `catch {}`; `api.agent.*` return 500 on invalid JSON & buffer before length check; `api.metrics.ts` lacks `try/catch`; unbounded `github-state:*` and idle `AgentSession` maps. | Log sanitized error context, map JSON `SyntaxError` to 400, enforce length before read, prune expired state/sessions. | Verified | `95459fd` |
+| `F-015` | P1 | Performance / Console | `staging.ts:190` N+1 ops query; `backups.ts:803` 7 sequential queries; `rbac.ts:61` unmemoized `ensureSystemRoles`; `infrastructure.ts:120,282` double `/disks` RPC; `websites.ts:109` unbounded agent fanout; `maintenance.ts:286` post-limit RBAC filter; `agent.ts:216` cold identity stampede; `fleet.ts:819` over-fetched secrets/JSONB. | Batch queries, `Promise.all`, memoize system roles, reuse disk poll, bound fanout, SQL-filter maintenance runs, dedupe identity fetch, narrow `fleetOverview` projection. | Verified | Pending commit |
 | `F-016` | P2 | Duplication / Console | 3x secret envelope modules + duplicate key-ring parser; 17x `run` wrappers in `*.functions.ts`; 3x agent API boilerplate; unused `"cn"` dependency; RBAC enforcement gaps in `staging`/`cloning` and permission-gated routes. | Shared `secret-envelope.ts`, shared function/API helpers, remove `"cn"`, align RBAC checks. | Confirmed | - |
 | `F-017` | P1 | UX / Navigation | `app-shell.tsx:218` activates both `Users & Roles` and `Settings` on `/settings/users`; repeated sidebar icons. | Pick longest matching `href` prefix; assign distinct icons. | Confirmed | - |
 | `F-018` | P1 | UX / Navigation | `app-shell.tsx:265` breadcrumbs render `Home / Overview` on `/` and raw hyphen-split UUIDs on detail routes. | Smart route segment labels, omit redundant root segment, shorten/resolve IDs. | Confirmed | - |
@@ -244,7 +244,20 @@
 
 ## 6. Performance Baseline & Measurements
 
-*(To be captured via `ops/testing/perf-baseline.ts` inside container before and after Workstream 3B.)*
+Captured inside the development container via `bun ops/testing/perf-baseline.ts` before and after Workstream 3B:
+
+| Metric | Pre-3B (`95459fd`) | Post-3B (working tree) | Notes |
+| --- | --- | --- | --- |
+| `agentStartupReadyMs` | `2045.34 ms` | `2106.75 ms` | Cold debug binary startup |
+| `agentIdleRssMiB` / `agentPostRpcRssMiB` | `19.05` / `19.07 MiB` | `19.11` / `19.14 MiB` | Agent memory footprint |
+| `agentStatusRpc` (p50 / p95 / max) | `0.17` / `0.34` / `1.50 ms` | `0.19` / `0.41` / `1.19 ms` | 100 calls over Unix socket |
+| `agentMetricsRpc` (p50 / p95 / max) | `0.19` / `0.34` / `1.06 ms` | `0.20` / `0.38` / `1.04 ms` | 100 calls over Unix socket |
+| `controlPlaneDbInitMs` | `1006.70 ms` | `1529.56 ms` | Cold PGlite DB init |
+| `scaleFleetOverview.servers_10` (p50 / p95) | `1.34` / `1.44 ms` | `1.85` / `2.18 ms` | Projection narrowed on `fleetOverview` |
+| `scale50Websites100ContainersFleetOverview` (p50 / p95) | `1.81` / `2.42 ms` | `1.95` / `2.27 ms` | Narrowed website/backup/security columns |
+| `scale25FleetOpsList` (p50 / p95) | `0.98` / `1.24 ms` | `1.39` / `1.96 ms` | 20 runs |
+| `scaleDatabaseInstancesList` (p50 / p95) | `0.33` / `0.48 ms` | `0.47` / `0.67 ms` | 20 runs |
+| `controlPlaneRssDeltaMiB` | `57.88 MiB` | `47.90 MiB` | `-9.98 MiB` RSS delta after projection & query cleanup |
 
 ---
 
