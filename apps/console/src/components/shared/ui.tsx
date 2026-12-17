@@ -23,6 +23,8 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { FieldError, FieldGroup } from '@/components/ui/field';
@@ -424,10 +426,12 @@ export function Actions({
 	items,
 	label = 'Resource actions',
 	trigger,
+	header,
 }: {
 	items: Action[];
 	label?: string;
 	trigger?: ReactNode;
+	header?: ReactNode;
 }) {
 	return (
 		<DropdownMenu modal={false}>
@@ -437,6 +441,12 @@ export function Actions({
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
+				{header && (
+					<>
+						<DropdownMenuLabel>{header}</DropdownMenuLabel>
+						<DropdownMenuSeparator />
+					</>
+				)}
 				{items.map((item) => (
 					<DropdownMenuItem
 						key={item.label}

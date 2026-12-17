@@ -40,3 +40,29 @@ export function DropdownMenuItem({
 		/>
 	);
 }
+
+export function DropdownMenuLabel({
+	className,
+	...props
+}: ComponentProps<typeof DropdownMenuPrimitive.Label>) {
+	return (
+		<DropdownMenuPrimitive.Label
+			data-slot="dropdown-menu-label"
+			className={cn('px-2.5 py-1.5 text-xs', className)}
+			{...props}
+		/>
+	);
+}
+
+export function DropdownMenuSeparator({
+	className,
+	...props
+}: ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+	return (
+		<DropdownMenuPrimitive.Separator
+			data-slot="dropdown-menu-separator"
+			className={cn('my-1 h-px bg-border', className)}
+			{...props}
+		/>
+	);
+}
