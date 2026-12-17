@@ -325,7 +325,7 @@ export function LiveServers() {
 					]}
 				/>
 			)}
-			<div className="mt-6">
+			<div className="mt-6 min-w-0">
 				<FleetManagementPanels
 					selectedServers={selectedServers}
 					showInventoryTable={false}

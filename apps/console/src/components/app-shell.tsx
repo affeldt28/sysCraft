@@ -293,6 +293,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [query, setQuery] = useState('');
 	const [activeSearchIndex, setActiveSearchIndex] = useState(0);
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const searchReturnFocusRef = useRef<HTMLElement | null>(null);
 	const [collapsed, setCollapsed] = useState(false);
 	const securityNotifications = useSecurityNotifications(canPollInfrastructure);
 	const systemNotifications = useQuery({
@@ -332,6 +333,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 	);
 
 	function openSearch() {
+		searchReturnFocusRef.current =
+			document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		setActiveSearchIndex(0);
 		setSearch(true);
 	}
@@ -360,6 +363,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 						setActiveSearchIndex(0);
 						return false;
 					}
+					searchReturnFocusRef.current =
+						document.activeElement instanceof HTMLElement
+							? document.activeElement
+							: null;
 					setActiveSearchIndex(0);
 					return true;
 				});
@@ -639,6 +646,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 					if (open) openSearch();
 					else closeSearch();
 				}}
+				onCloseAutoFocus={(event) => {
+					const target = searchReturnFocusRef.current;
+					searchReturnFocusRef.current = null;
+					if (target && target.isConnected) {
+						event.preventDefault();
+						target.focus();
+					}
+				}}
 				title="Search workspace"
 				description="Find a page or action. Use Up/Down arrows and Enter, or Command/Control + K."
 			>
@@ -673,6 +688,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 								event.preventDefault();
 								const target = sectionResults[safeActiveSearchIndex];
 								if (target) {
+									searchReturnFocusRef.current = null;
 									closeSearch();
 									void navigate({ to: target.href as '/' });
 								}
@@ -693,7 +709,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 							aria-selected={idx === safeActiveSearchIndex}
 							href={item.href}
 							activeOptions={{ exact: true }}
-							onClick={closeSearch}
+							onClick={() => {
+								searchReturnFocusRef.current = null;
+								closeSearch();
+							}}
 							onMouseEnter={() => setActiveSearchIndex(idx)}
 							className={
 								idx === safeActiveSearchIndex

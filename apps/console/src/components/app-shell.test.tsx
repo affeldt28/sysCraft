@@ -171,9 +171,14 @@ describe('AppShell navigation, breadcrumbs, search palette, and user menu', () =
 		await user.keyboard('{Enter}');
 		await waitFor(() => expect(router.state.location.pathname).toBe('/servers/new'));
 
-		// Reopening search starts with an empty query
-		await user.click(screen.getByRole('button', { name: 'Open global search' }));
+		// Reopening search starts with an empty query and pressing Escape restores focus
+		const trigger = screen.getByRole('button', { name: 'Open global search' });
+		trigger.focus();
+		await user.keyboard('{Control>}k{/Control}');
 		const reopenedInput = await screen.findByRole('textbox', { name: 'Search pages' });
 		expect((reopenedInput as HTMLInputElement).value).toBe('');
+		await user.keyboard('{Escape}');
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		expect(document.activeElement).toBe(trigger);
 	});
 });

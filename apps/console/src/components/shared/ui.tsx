@@ -635,19 +635,21 @@ export function FieldsForm({
 export function Modal({
 	open,
 	onOpenChange,
+	onCloseAutoFocus,
 	title,
 	description,
 	children,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	onCloseAutoFocus?: ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
 	title: string;
 	description?: string;
 	children: ReactNode;
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
+			<DialogContent onCloseAutoFocus={onCloseAutoFocus}>
 				<DialogTitle className="pr-8 text-lg font-semibold">{title}</DialogTitle>
 				<DialogDescription className="mt-2 mb-6 text-sm text-muted-foreground">
 					{description ?? 'Review the details before continuing.'}

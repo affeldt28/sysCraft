@@ -279,7 +279,7 @@ export function FleetManagementPanels({
 	}
 
 	return (
-		<div className="space-y-6">
+		<div className="min-w-0 space-y-6">
 			{feedback && (
 				<p role="status" className="text-sm text-muted-foreground">
 					{feedback}
@@ -290,7 +290,7 @@ export function FleetManagementPanels({
 				title="Fleet filter & server groups"
 				description="Organize managed servers into groups and filter fleet views by group or label."
 			>
-				<div className="grid sm:grid-cols-3 gap-3 mb-4">
+				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4 *:min-w-0">
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Filter by group</span>
 						<NativeSelect
@@ -309,6 +309,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Filter by label key</span>
 						<Input
+							className="w-full"
 							aria-label="Filter by label key"
 							placeholder="environment"
 							value={labelKeyFilter}
@@ -318,6 +319,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Filter by label value</span>
 						<Input
+							className="w-full"
 							aria-label="Filter by label value"
 							placeholder="production"
 							value={labelValueFilter}
@@ -326,7 +328,7 @@ export function FleetManagementPanels({
 					</label>
 				</div>
 
-				<div className="flex flex-wrap gap-2 items-end border-t pt-4">
+				<div className="flex flex-wrap gap-2 items-end border-t pt-4 *:min-w-0">
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">New group name</span>
 						<Input
@@ -501,7 +503,7 @@ export function FleetManagementPanels({
 						operation.
 					</p>
 				)}
-				<div className="grid sm:grid-cols-3 gap-3 mb-4">
+				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4 *:min-w-0">
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Operation</span>
 						<NativeSelect
@@ -536,6 +538,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Concurrency limit</span>
 						<Input
+							className="w-full"
 							type="number"
 							min={1}
 							max={10}
@@ -602,7 +605,7 @@ export function FleetManagementPanels({
 				title="Assisted workload placement"
 				description="Evaluate eligible servers using live online status, capabilities, labels, and unreserved capacity."
 			>
-				<div className="grid sm:grid-cols-4 gap-3 mb-3">
+				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3 *:min-w-0">
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Workload</span>
 						<NativeSelect
@@ -620,6 +623,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">CPU cores</span>
 						<Input
+							className="w-full"
 							type="number"
 							step="0.5"
 							min="0.5"
@@ -630,6 +634,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Memory (MiB)</span>
 						<Input
+							className="w-full"
 							type="number"
 							min="64"
 							value={placementMem}
@@ -639,6 +644,7 @@ export function FleetManagementPanels({
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Storage (MiB)</span>
 						<Input
+							className="w-full"
 							type="number"
 							min="0"
 							value={placementDisk}
@@ -769,10 +775,11 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 			title={reEnrollServerId ? 'Generate re-enrollment token' : 'Enroll remote agent'}
 			description="Issue a short-lived, single-use token so a remote Rust agent can initiate an authenticated outbound connection without exposing public management ports."
 		>
-			<div className="grid sm:grid-cols-2 gap-3 mb-3">
+			<div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 *:min-w-0">
 				<label className="text-sm space-y-1">
 					<span className="text-muted-foreground block">Server display name</span>
 					<Input
+						className="w-full"
 						aria-label="Remote server display name"
 						placeholder="eu-web-01"
 						value={serverName}
@@ -784,6 +791,7 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 						Expected hostname (optional)
 					</span>
 					<Input
+						className="w-full"
 						aria-label="Expected hostname"
 						placeholder="eu-web-01.internal"
 						value={expectedHostname}
@@ -808,6 +816,7 @@ export function RemoteEnrollmentPanel({ reEnrollServerId }: { reEnrollServerId?:
 				<label className="text-sm space-y-1">
 					<span className="text-muted-foreground block">Token lifetime (minutes)</span>
 					<Input
+						className="w-full"
 						type="number"
 						min={5}
 						max={60}

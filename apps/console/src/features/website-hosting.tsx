@@ -87,7 +87,7 @@ export function HostedWebsites() {
 				description="WordPress and GitHub deployments on your connected servers."
 				children={
 					<Button asChild>
-						<NavLink href="/websites/new">Create website</NavLink>
+						<NavLink href="/websites/new">Add website</NavLink>
 					</Button>
 				}
 			/>
