@@ -4,12 +4,12 @@ SysCraft uses unified semantic versioning anchored in `/version.json` and synchr
 
 ## Version Layout & Compatibility
 
-`/version.json` defines the canonical release metadata (currently `1.0.0-rc.3`, channel `prerelease`):
+`/version.json` defines the canonical release metadata (currently `1.0.0-rc.4`, channel `prerelease`):
 
-| Dimension | Value (`v1.0.0-rc.3`) | Compatibility Behavior |
+| Dimension | Value (`v1.0.0-rc.4`) | Compatibility Behavior |
 | --- | --- | --- |
-| Control Plane (`web`) | `1.0.0-rc.3` | Embedded via `@syscraft/api-contract/version` |
-| Rust Agent (`syscraft-agent`) | `1.0.0-rc.3` | Compiled into `Cargo.toml` & `apps/agent/build.rs` (`--version`) |
+| Control Plane (`web`) | `1.0.0-rc.4` | Embedded via `@syscraft/api-contract/version` |
+| Rust Agent (`syscraft-agent`) | `1.0.0-rc.4` | Compiled into `Cargo.toml` & `apps/agent/build.rs` (`--version`) |
 | Agent Protocol (`protocolVersion`) | `v1` (protocol number `1`) | Exact protocol match required; incompatible protocol versions fail closed with `unsupported_operation` |
 | Minimum Agent Version (`minAgentVersion`) | `0.1.0` | Agents older than `minAgentVersion` (compared using SemVer ordering) are rejected before dispatch |
 | PostgreSQL Schema (`databaseSchemaVersion`) | `1` | Checked via Drizzle baseline (`apps/console/drizzle/meta/_journal.json`) |
@@ -19,12 +19,12 @@ SysCraft uses unified semantic versioning anchored in `/version.json` and synchr
 Validate version consistency across `version.json`, root `package.json`, `apps/console/package.json`, `packages/api-contract/package.json`, and `Cargo.toml`:
 
 ```sh
-docker compose run --rm --no-deps development bun ops/release/check-version.ts --tag v1.0.0-rc.3
+docker compose run --rm --no-deps development bun ops/release/check-version.ts --tag v1.0.0-rc.4
 ```
 
 ## Release Channels
 
-- **`prerelease`:** Tags containing a pre-release suffix (for example `v1.0.0-rc.3`, `v1.1.0-beta.1`). Published to GitHub Releases marked `prerelease: true` and pushed to GHCR under immutable `<version>` and `sha-<commit>` tags (never updates `:latest`).
+- **`prerelease`:** Tags containing a pre-release suffix (for example `v1.0.0-rc.4`, `v1.1.0-beta.1`). Published to GitHub Releases marked `prerelease: true` and pushed to GHCR under immutable `<version>` and `sha-<commit>` tags (never updates `:latest`).
 - **`stable`:** Tags without a pre-release suffix (`v1.0.0`, `v1.0.1`). Published as full GitHub Releases and updates the `:latest` container tag alongside immutable `<version>`, `sha-<commit>`, and OCI digest references.
 
 The console's background update checker filters notifications using `SYSCRAFT_RELEASE_CHANNEL` (matching `version.json` by default).

@@ -11,7 +11,7 @@
     },
     "apps/console": {
       "name": "web",
-      "version": "1.0.0-rc.3",
+      "version": "1.0.0-rc.4",
       "dependencies": {
         "@electric-sql/pglite": "0.5.10",
         "@radix-ui/react-slot": "1.5.0",
@@ -55,7 +55,7 @@
     },
     "packages/api-contract": {
       "name": "@syscraft/api-contract",
-      "version": "1.0.0-rc.3",
+      "version": "1.0.0-rc.4",
       "dependencies": {
         "zod": "4.6.7",
       },
