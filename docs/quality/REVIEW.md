@@ -245,6 +245,7 @@
 | `F-031` | P1 | UX & E2E / Websites | `/websites` header CTA rendered `Create website` (`website-hosting.tsx:90`) while Overview (`/`), `Cmd+K` search, and `e2e/phase12.spec.ts:55` expected `Add website`, failing `phase12.spec.ts`. | Align `/websites` primary CTA label to `Add website`. | Verified | `7799320` |
 | `F-032` | P1 | Accessibility / Modals | `Search workspace` controlled dialog in `app-shell.tsx` did not restore keyboard focus to `Open global search` when dismissed via `Escape`. | Capture triggering element before opening and restore focus cleanly on `Modal` `onCloseAutoFocus` (tested in `app-shell.test.tsx` & `ux-a11y.spec.ts`). | Verified | `7799320` |
 | `F-033` | P1 | Responsive / Servers | `/servers` overflowed horizontally at `768px` tablet width (`sm:grid-cols-3`/`4` containing `<NativeSelect>` without `min-w-0`). | Add `min-w-0 max-w-full` on `Input`/`NativeSelect` and `min-w-0` + responsive grid breakpoints in `FleetManagementPanels`. | Verified | `7799320` |
+| `F-034` | P3 | UI & Reliability / Console | `DataTable` compact rows-per-page `NativeSelect` (`ui.tsx:1137`) clipped descenders under `py-2`; `WebsiteMaintenanceTab` (`maintenance.tsx:241`) passed `undefined` `containerAutoUpdate` into controlled checkbox. | Use `py-1` on compact rows-per-page select, normalize `Boolean(p.containerAutoUpdate)`, and strip router-only props from `maintenance.test.tsx` `Link` mock. | Verified | `f926b1e` |
 
 ---
 
@@ -281,5 +282,5 @@ Captured inside the development container via `bun ops/testing/perf-baseline.ts`
   - Fresh & repeated `initialize-db.ts` on clean isolated PostgreSQL 18 exited `0` on both runs.
   - Container release/asset checks: `verify_assets.py -v` (`5` tests OK), `check-version.ts --tag v1.0.0-rc.3` OK, `generate-sbom.ts --check` OK (`793` components), `test_installer.py -v` (`8` tests OK), `perf-baseline.ts` (`controlPlaneRssDeltaMiB` `40.88 MiB`).
   - Final Workstream 7 container checks (`7799320`): `check_identity.py` (`0` references), Biome `418` files clean, `check-types` clean, Vitest `74 passed (74)` / `186 passed (186)`, `vite build` clean (`632ms`).
-- **Independent Review Pass 1:** Pending.
-- **Independent Review Pass 2:** Pending.
+- **Independent Review Pass 1:** Clean (zero new actionable findings across cumulative diff `cd2e491..f926b1e`: 151 files, shared abstractions, version invariants, Rust/TS safety checks, commit signatures & attribution).
+- **Independent Review Pass 2:** Clean (zero new actionable findings across security boundaries, agent HTTP/secret handling, `ConfirmPhrasePanel`/`ConfirmPhraseDialog`, Rust validation helpers, and docs/secret hygiene).
