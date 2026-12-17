@@ -13,7 +13,6 @@
 		"format:js": "biome format --write .",
 		"test": "turbo run test",
 		"dev:prepare": "bun tooling/dev/prepare.ts",
-		"deploy:setup": "bun run --filter web deploy:setup",
 		"check:identity": "python3 ops/brand/check_identity.py",
 		"stats": "python3 ops/stats/build_stats.py --write",
 		"stats:check": "python3 ops/stats/build_stats.py --check"

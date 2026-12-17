@@ -127,17 +127,12 @@ Never commit these values or enable HTTP body logging at a gateway.
 
 ## Development and verification
 
-`bun run dev` still starts the console, private Rust agent and persistent PGlite. Set
-`SYSCRAFT_DOCKER_SOCKET` to a development Docker Engine Unix socket. On Docker Desktop this
-may be `$HOME/.docker/run/docker.sock`; the operator must explicitly configure it. The
-console needs no Docker group membership. Do not aim development mutations at production.
+`sh syscraft dev` starts the containerized console, private Rust agent, and persistent PGlite database. Set `SYSCRAFT_DOCKER_SOCKET` to a development Docker Engine Unix socket. On Docker Desktop this may be `$HOME/.docker/run/docker.sock`; the operator must explicitly configure it. The console needs no Docker group membership. Do not aim development mutations at production.
 
-The standard build, lint, type and test commands remain unchanged. Additional verification:
+The standard containerized check commands (`sh syscraft lint`, `sh syscraft check-types`, `sh syscraft test`, `sh syscraft build`) remain unchanged. Run simulator verification inside the development container:
 
 ```sh
-cargo build -p syscraft-agent --locked
-cd apps/console
-bun other/test-docker-operations.ts
+docker compose run --rm --no-deps development sh -c 'cargo build -p syscraft-agent --locked && cd apps/console && bun other/test-docker-operations.ts'
 ```
 
 This simulator check creates private temporary sockets, its own agent and an in-memory

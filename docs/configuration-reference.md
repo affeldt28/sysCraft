@@ -16,7 +16,7 @@ This reference documents SysCraft environment variables, defaults, required secr
 | `SYSCRAFT_DB_POOL_MAX` | `16` | Maximum PostgreSQL connection pool size (`1–64`, `idleTimeoutMillis: 30000`). |
 | `BETTER_AUTH_URL` / `SYSCRAFT_PUBLIC_URL` | Required in setup | Public HTTPS origin of the SysCraft console (for example `https://panel.example.com`). |
 | `SYSCRAFT_HTTPS_PROXY` | `caddy` (`install.sh`) / `external` (`syscraft setup`) | Controls whether `caddy` terminates TLS on `80`/`443` or an external proxy forwards to `127.0.0.1:3000`. |
-| `SYSCRAFT_TRUST_PROXY` | `0` | Set to `1` only behind a trusted reverse proxy so Better Auth reads `X-Forwarded-For` for client rate limiting. |
+| `SYSCRAFT_TRUST_PROXY` | `0` (`1` in generated production `app.env`) | When set to `1`, reads `X-Forwarded-For` and `X-Real-IP` behind a trusted reverse proxy for client rate limiting. |
 | `SYSCRAFT_METRICS_TOKEN` | Optional | Bearer token allowing unauthenticated Prometheus/JSON scrapes of `/api/metrics` without an admin session. |
 | `SYSCRAFT_ALLOW_INSTALL_SCHEMA_SYNC` | `1` (installer init only) | Enables schema initialization during explicit `db:init` inside setup containers. |
 
@@ -70,7 +70,7 @@ This reference documents SysCraft environment variables, defaults, required secr
 
 | Host Path | Mode | Contents |
 | --- | --- | --- |
-| `/etc/syscraft` | `0700` | `app.env` (`0600`), `agent.env` (`0600`), `auth-secret`, `database-encryption-key`, `agent-token`, `postgres-admin-password`, `postgres-app-password`, `install-complete`. |
+| `/etc/syscraft` | `0700` | `app.env` (`0600`), `agent.env` (`0600`), `auth-secret`, `database-encryption-key`, `agent-token`, `postgres-admin-password`, `syscraft-database-password`, `install-complete`. |
 | `/var/lib/syscraft/postgres` | `0711` | PostgreSQL 18 cluster data (`PGDATA` inside retains `0700`). |
 | `/var/lib/syscraft/agent` | `0700` | `operations.json`, `remote-credentials.json` (`0600`), `updates/` staging. |
 | `/var/lib/syscraft/backups` | `0700` | Local Restic repositories. |

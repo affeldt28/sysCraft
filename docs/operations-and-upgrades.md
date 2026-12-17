@@ -40,7 +40,7 @@ To use an existing reverse proxy (forwarding HTTPS traffic to `127.0.0.1:3000`),
 
 Managed Linux servers run `syscraft-agent` as a native systemd unit (`ops/agent/syscraft-agent.service`) communicating outbound to the control plane over HTTPS + HMAC-signed reverse tunnel.
 
-1. In the console, go to **Fleet -> Enrollment Tokens** and generate a single-use 64-hex token.
+1. In the console, go to **Servers** (`/servers`, **Enrollment tokens** panel) and generate a single-use 64-hex token.
 2. On the target Linux server (`x86_64` or `aarch64`):
 
 ```sh
@@ -95,7 +95,7 @@ sudo syscraft rollback
 
 ## Rust Agent Fleet Upgrades
 
-Fleet updates (`agent_update` in **Fleet -> Operations**) require:
+Fleet updates (`agent_update` in **Servers**, **Fleet operations** panel) require:
 - A signed `VerifiedAgentRelease` matching Ed25519 (`SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY`) or HMAC (`SYSCRAFT_AGENT_RELEASE_SIGNING_KEY`).
 - Protocol compatibility (`v1`) and architecture match (`x86_64` or `aarch64`).
 
