@@ -115,11 +115,7 @@ impl LogicalOperation {
                 valid_id(id)?;
                 Identifier::new(engine, username)?;
                 validate_host(engine, host.as_deref(), *acknowledge_wildcard)?;
-                if password.len() != 64
-                    || !password
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                {
+                if !crate::validate::is_hex_64_lower(password) {
                     return Err(ApiError::Validation);
                 }
             }

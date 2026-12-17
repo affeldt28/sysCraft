@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -81,11 +81,11 @@ impl IntoResponse for ApiError {
             .into_response();
         response
             .headers_mut()
-            .insert("cache-control", "no-store".parse().unwrap());
+            .insert("cache-control", HeaderValue::from_static("no-store"));
         if status == StatusCode::UNAUTHORIZED {
             response
                 .headers_mut()
-                .insert("www-authenticate", "Bearer".parse().unwrap());
+                .insert("www-authenticate", HeaderValue::from_static("Bearer"));
         }
         response
     }

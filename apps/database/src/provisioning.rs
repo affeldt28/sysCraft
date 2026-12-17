@@ -4,18 +4,11 @@ use crate::{
     client::Client,
     credentials::Password,
     models::{Engine, Permissions},
-    validation::{Identifier, account_host},
+    validation::{Identifier, account_host, password_literal},
 };
 use serde::Serialize;
 use sqlx::{AssertSqlSafe, Row};
 
-fn password_literal(password: &Password) -> Result<String, DatabaseError> {
-    let value = password.expose();
-    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(DatabaseError::Validation);
-    }
-    Ok(format!("'{value}'"))
-}
 fn account(user: &Identifier, host: &str, acknowledge: bool) -> Result<String, DatabaseError> {
     account_host(host, acknowledge)?;
     Ok(format!("'{}'@'{host}'", user.as_str()))

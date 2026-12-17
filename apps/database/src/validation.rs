@@ -1,4 +1,4 @@
-use crate::{DatabaseError, models::Engine};
+use crate::{DatabaseError, credentials::Password, models::Engine};
 
 /// Deliberately narrower than the engine grammar: ASCII, no case folding or truncation surprises.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +81,14 @@ pub fn account_host(host: &str, acknowledge_wildcard: bool) -> Result<(), Databa
         }
     }
     Err(DatabaseError::Validation)
+}
+/// Generated passwords only: DDL does not uniformly accept bind parameters for password literals.
+pub(crate) fn password_literal(password: &Password) -> Result<String, DatabaseError> {
+    let value = password.expose();
+    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(DatabaseError::Validation);
+    }
+    Ok(format!("'{value}'"))
 }
 #[cfg(test)]
 mod tests {

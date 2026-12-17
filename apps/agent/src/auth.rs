@@ -24,10 +24,7 @@ impl PreviousToken {
         let expires_at = expires_at
             .parse::<u64>()
             .map_err(|_| ConfigError::Invalid("invalid previous-token expiry"))?;
-        if token.len() != 64
-            || !token
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        if !crate::validate::is_hex_64_lower(&token)
             || token == current
             || expires_at <= now
             || expires_at > now.saturating_add(1800)

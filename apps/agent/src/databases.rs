@@ -1,12 +1,12 @@
 //! Managed engine orchestration using the existing Docker ownership journal and operation queue.
 use crate::{
-    docker::{connect, docker_error},
+    docker::connect,
     error::ApiError,
     hosting::{child, component, config, label_name, resource, start},
     mutations::{own, verify},
     operations::*,
 };
-use bollard::{Docker, query_parameters::*};
+use bollard::Docker;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -58,11 +58,7 @@ impl InstanceSpec {
         {
             return Err(ApiError::Validation);
         }
-        fn generated(v: &str) -> bool {
-            v.len() == 64
-                && v.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        }
+        let generated = crate::validate::is_hex_64_lower;
         if !generated(&self.admin_password)
             || !generated(&self.monitor_password)
             || self.admin_password == self.monitor_password
@@ -223,31 +219,16 @@ pub(crate) async fn target(
 }
 // Only a fixed root-owned file in a newly allocated container layer. Never host paths or shell input.
 async fn upload_bootstrap(docker: &Docker, id: &str, password: &str) -> Result<(), ApiError> {
-    let mut archive = tar::Builder::new(Vec::new());
-    let mut header = tar::Header::new_gnu();
-    header.set_size(password.len() as u64);
-    header.set_mode(0o600);
-    header.set_uid(0);
-    header.set_gid(0);
-    header.set_cksum();
-    archive
-        .append_data(
-            &mut header,
-            "syscraft-bootstrap-password",
-            password.as_bytes(),
-        )
-        .map_err(|_| ApiError::Internal)?;
-    docker
-        .upload_to_container(
-            id,
-            Some(UploadToContainerOptions {
-                path: "/run".into(),
-                ..Default::default()
-            }),
-            bollard::body_full(archive.into_inner().map_err(|_| ApiError::Internal)?.into()),
-        )
-        .await
-        .map_err(docker_error)
+    crate::docker::upload_file(
+        docker,
+        id,
+        "/run",
+        "syscraft-bootstrap-password",
+        password.as_bytes(),
+        0o600,
+        (0, 0),
+    )
+    .await
 }
 pub async fn execute(store: &Store, op: &Operation, spec: &InstanceSpec) -> Result<(), ApiError> {
     spec.validate(op)?;

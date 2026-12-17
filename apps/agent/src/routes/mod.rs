@@ -5,7 +5,7 @@ use axum::{
     Json, Router,
     extract::Request,
     extract::State,
-    http::{HeaderMap, header},
+    http::{HeaderMap, HeaderValue, header},
     middleware::{self, Next},
     response::Response,
     routing::get,
@@ -181,11 +181,19 @@ async fn authenticate(
     if !token.accepts(supplied) {
         return Err(ApiError::Unauthorized);
     }
-    let mut response = next.run(request).await;
-    response
-        .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
-    Ok(response)
+    Ok(next.run(request).await)
+}
+
+fn verify_capability(state: &AppState, headers: &HeaderMap, body: &[u8]) -> Result<(), ApiError> {
+    let expires = headers
+        .get("x-syscraft-expires")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    let signature = headers
+        .get("x-syscraft-capability")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError::Forbidden)?;
+    state.operations.verify(expires, signature, body)
 }
 
 async fn status(State(state): State<AppState>) -> Json<syscraft_core::AgentStatus> {
@@ -289,7 +297,7 @@ async fn observe(request: Request, next: Next) -> Response {
         .insert("x-request-id", id.parse().unwrap());
     response
         .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
+        .insert("cache-control", HeaderValue::from_static("no-store"));
     tracing::info!(
         component = "syscraft-agent",
         request_id = %id,
@@ -377,15 +385,7 @@ async fn submit(
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("none");
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let receipt = crate::mutations::submit(state.operations, &body).await?;
     tracing::info!(
         component = "syscraft-agent",
@@ -470,15 +470,7 @@ async fn database_probe(
     if body.len() > 4096 {
         return Err(ApiError::Validation);
     }
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let probe = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     crate::databases::probe(&state.operations, probe)
         .await
@@ -493,15 +485,7 @@ async fn database_catalog(
     if body.len() > 4096 {
         return Err(ApiError::Validation);
     }
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let probe = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     crate::databases::catalog(&state.operations, probe)
         .await
@@ -525,15 +509,7 @@ async fn host_package_job(
     if body.len() > 1024 {
         return Err(ApiError::Validation);
     }
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let job = serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     let status = crate::host_packages::submit(job).await?;
     Ok(Json(serde_json::json!({ "status": status })))
@@ -547,15 +523,7 @@ async fn agent_update(
     if body.len() > 8192 {
         return Err(ApiError::Validation);
     }
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let req: crate::updater::AgentUpdateRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     crate::updater::apply_update(&state.operations, req)
@@ -612,15 +580,7 @@ async fn website_files_mutate(
     if body.len() > 2 * 1024 * 1024 {
         return Err(ApiError::Validation);
     }
-    let expires = headers
-        .get("x-syscraft-expires")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    let signature = headers
-        .get("x-syscraft-capability")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::Forbidden)?;
-    state.operations.verify(expires, signature, &body)?;
+    verify_capability(&state, &headers, &body)?;
     let req: crate::files::FileMutationRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     let root = crate::files::resolve_website_storage_root(&state.operations, &id).await?;

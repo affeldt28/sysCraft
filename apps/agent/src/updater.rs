@@ -47,10 +47,7 @@ pub struct AgentUpdateResponse {
 }
 
 fn validate_hex_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    crate::validate::is_hex_64_lower(value)
 }
 
 fn validate_version(value: &str) -> bool {

@@ -103,12 +103,7 @@ impl Spec {
                 acknowledge_restart,
                 ..
             } => {
-                let valid = |key: &str| {
-                    key.len() == 64
-                        && key
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                };
+                let valid = crate::validate::is_hex_64_lower;
                 if !acknowledge_restart
                     || !valid(&bouncer_key.0)
                     || !valid(&new_bouncer_key.0)
@@ -123,10 +118,7 @@ impl Spec {
                 acknowledge_restart,
             } => {
                 uuid::Uuid::parse_str(recovery_of).map_err(|_| ApiError::Validation)?;
-                if !acknowledge_restart
-                    || bouncer_key.0.len() != 64
-                    || !bouncer_key.0.bytes().all(|b| b.is_ascii_hexdigit())
-                {
+                if !acknowledge_restart || !crate::validate::is_hex_64_any(&bouncer_key.0) {
                     return Err(ApiError::Validation);
                 }
             }
@@ -143,8 +135,7 @@ impl Spec {
                 if !acknowledge_restart
                     || *expected_revision > 1_000_000
                     || exclusions.len() + protected_sites.len() > 1000
-                    || bouncer_key.0.len() != 64
-                    || !bouncer_key.0.bytes().all(|b| b.is_ascii_hexdigit())
+                    || !crate::validate::is_hex_64_any(&bouncer_key.0)
                 {
                     return Err(ApiError::Validation);
                 }
@@ -153,9 +144,7 @@ impl Spec {
                 }
             }
             Command::Install { bouncer_key } => {
-                if bouncer_key.0.len() != 64
-                    || !bouncer_key.0.bytes().all(|b| b.is_ascii_hexdigit())
-                {
+                if !crate::validate::is_hex_64_any(&bouncer_key.0) {
                     return Err(ApiError::Validation);
                 }
             }

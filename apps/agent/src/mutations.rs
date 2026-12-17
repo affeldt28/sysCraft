@@ -1,4 +1,8 @@
-use crate::{docker::docker_error, error::ApiError, operations::*};
+use crate::{
+    docker::{connect_with_timeout, docker_error},
+    error::ApiError,
+    operations::*,
+};
 use bollard::{
     Docker,
     models::{ContainerSummary, VolumeCreateRequest},
@@ -257,13 +261,7 @@ pub(crate) async fn execute_internal(
     op: &Operation,
     hosting: bool,
 ) -> Result<(), ApiError> {
-    let socket =
-        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
-    if !std::path::Path::new(&socket).is_absolute() {
-        return Err(ApiError::DockerUnavailable);
-    }
-    let docker = Docker::connect_with_socket(&socket, 190, bollard::API_DEFAULT_VERSION)
-        .map_err(|_| ApiError::DockerUnavailable)?;
+    let docker = connect_with_timeout(190)?;
     match &op.request {
         Action::ContainerCreate { config } => {
             let existing = containers(&docker).await?;

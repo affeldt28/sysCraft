@@ -58,11 +58,7 @@ impl Config {
                 "socket must use an absolute path inside a private directory",
             ));
         }
-        if token.len() != 64
-            || !token
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
+        if !crate::validate::is_hex_64_lower(&token) {
             return Err(ConfigError::Invalid(
                 "SYSCRAFT_AGENT_TOKEN must contain 64 lowercase hex characters",
             ));

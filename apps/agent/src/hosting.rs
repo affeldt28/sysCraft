@@ -1,6 +1,6 @@
 //! Controlled WordPress orchestration. Secrets are transient signed inputs, never journal fields.
 use crate::{
-    docker::{connect, docker_error},
+    docker::{connect, connect_with_timeout, docker_error, upload_file},
     error::ApiError,
     mutations::{execute_internal, model, own, verify},
     operations::*,
@@ -287,23 +287,10 @@ pub struct WebsiteSpec {
     pub refresh_image: bool,
 }
 fn hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    crate::validate::is_hex_64_lower(value)
 }
 pub(crate) fn hostname(value: &str) -> bool {
-    value.len() <= 253
-        && value.contains('.')
-        && value.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-        })
+    crate::validate::is_valid_hostname(value)
 }
 impl WebsiteSpec {
     pub fn validate(&self, op: &Operation) -> Result<(), ApiError> {
@@ -632,30 +619,9 @@ pub(crate) async fn upload_with_mode(
     name: &str,
     content: &[u8],
     mode: u32,
-    (uid, gid): (u64, u64),
+    owner: (u64, u64),
 ) -> Result<(), ApiError> {
-    let mut archive = tar::Builder::new(Vec::new());
-    let mut h = tar::Header::new_gnu();
-    h.set_size(content.len() as u64);
-    h.set_mode(mode);
-    h.set_uid(uid);
-    h.set_gid(gid);
-    h.set_cksum();
-    archive
-        .append_data(&mut h, name, content)
-        .map_err(|_| ApiError::Internal)?;
-    let bytes = archive.into_inner().map_err(|_| ApiError::Internal)?;
-    docker
-        .upload_to_container(
-            id,
-            Some(UploadToContainerOptions {
-                path: path.into(),
-                ..Default::default()
-            }),
-            bollard::body_full(bytes.into()),
-        )
-        .await
-        .map_err(docker_error)
+    upload_file(docker, id, path, name, content, mode, owner).await
 }
 pub(crate) fn render_staging_safety_mu_plugin(safety: &StagingSafetyConfig) -> String {
     let mut lines = vec![
@@ -1049,12 +1015,7 @@ fn php_ini(runtime: &Runtime) -> String {
     )
 }
 fn http_port() -> Result<u16, ApiError> {
-    std::env::var("SYSCRAFT_HOSTING_HTTP_PORT")
-        .unwrap_or_else(|_| "8080".into())
-        .parse::<u16>()
-        .ok()
-        .filter(|p| *p > 0)
-        .ok_or(ApiError::Validation)
+    crate::validate::hosting_port("SYSCRAFT_HOSTING_HTTP_PORT", "8080")
 }
 async fn wp(
     docker: &Docker,
@@ -1559,13 +1520,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         None
     };
     let routing_http_port = crate::proxy::http_port(store, &spec.server_id, http_port()?).await?;
-    let socket =
-        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
-    if !std::path::Path::new(&socket).is_absolute() {
-        return Err(ApiError::DockerUnavailable);
-    }
-    let docker = Docker::connect_with_socket(&socket, 190, bollard::API_DEFAULT_VERSION)
-        .map_err(|_| ApiError::DockerUnavailable)?;
+    let docker = connect_with_timeout(190)?;
     {
         let mut j = store.journal.lock().await;
         if j.websites.iter().any(|(id, record)| {

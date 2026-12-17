@@ -233,16 +233,7 @@ impl GitDeploySpec {
 }
 
 pub fn relative_path(path: &str) -> bool {
-    !path.is_empty()
-        && path.len() <= 200
-        && !path.starts_with('/')
-        && path.split('/').all(|p| {
-            p == "."
-                || (!p.is_empty()
-                    && p != ".."
-                    && p.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)))
-        })
+    crate::validate::is_valid_relative_path(path)
 }
 
 pub fn validate_ref(reference: &str) -> bool {
@@ -1011,10 +1002,7 @@ async fn ensure_site_network_and_proxy(
     let http_port = crate::proxy::http_port(
         store,
         shared,
-        std::env::var("SYSCRAFT_HOSTING_HTTP_PORT")
-            .unwrap_or_else(|_| "8080".into())
-            .parse::<u16>()
-            .unwrap_or(8080),
+        crate::validate::hosting_port("SYSCRAFT_HOSTING_HTTP_PORT", "8080")?,
     )
     .await?;
     let proxy = crate::proxy::ensure(
@@ -1023,10 +1011,7 @@ async fn ensure_site_network_and_proxy(
         shared,
         &crate::proxy::Settings {
             http_port,
-            https_port: std::env::var("SYSCRAFT_HOSTING_HTTPS_PORT")
-                .unwrap_or_else(|_| "8443".into())
-                .parse::<u16>()
-                .unwrap_or(8443),
+            https_port: crate::validate::hosting_port("SYSCRAFT_HOSTING_HTTPS_PORT", "8443")?,
             access_logs: false,
             acme: None,
         },

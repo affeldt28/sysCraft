@@ -22,9 +22,9 @@
 | --- | --- | --- | --- |
 | `apps/console` (frontend) | `src/routes`, `src/features`, `src/components`, `src/styles`, `e2e` | In progress | 100 route files, 28 non-test feature files, 36 component files |
 | `apps/console` (backend) | `src/lib/*.functions.ts`, `src/lib/server`, `other/` | In progress | 20 function modules, 54 server modules, 45 server unit tests |
-| `apps/agent` | Rust privileged host/Docker/backup/security agent | In progress | 24,282 src lines, 3,636 test lines |
+| `apps/agent` | Rust privileged host/Docker/backup/security agent | Verified | 24,282 src lines; `F-001`..`F-008` fixed and tested (`4cece47`, `c1a9200`, Workstream 2C) |
 | `apps/core` | Shared Rust domain types (`AgentStatus`, `ConfigError`) | Reviewed | 18 lines |
-| `apps/database` | Rust SQLx/rustls provisioning, permissions & backup cutover | In progress | 1,955 src lines, 435 test lines |
+| `apps/database` | Rust SQLx/rustls provisioning, permissions & backup cutover | Verified | 1,955 src lines; `F-007`, `F-008` fixed and tested |
 | `packages/api-contract` | Zod v4 wire schemas & TypeScript contracts | In progress | 16 files |
 | `packages/typescript-config` | Shared strict TS config (`base.json`) | Reviewed | `strict: true`, `noUncheckedIndexedAccess: true` |
 | `tooling` | Dev runner, DB key helper, Rust turbo wrapper | In progress | 6 files |
@@ -212,14 +212,14 @@
 
 | ID | Sev | Category | Summary & Location | Resolution Plan | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `F-001` | P0 | Correctness / Rust | `git_deploy.rs:1064,1335,1403` container label (`app-rev-*`) mismatches journal `app` entry breaking `start`; `stop`/`restart`/`delete` skip `mutations::verify`; `delete` calls `apply_website(&[]).ok()` leaving stale Traefik route; cutover mutates journal before Traefik swap. | Align `io.syscraft.resource-id` / `Owned` verification, remove route cleanly on delete, roll back journal on proxy failure. | Confirmed | - |
-| `F-002` | P1 | Correctness / Rust | `hosting.rs:2689` sends `git-static`/`git-docker` to `github::observe`, returning `container_id: null`. | Dispatch `git-static`/`git-docker` to `git_deploy::observe`. | Confirmed | - |
-| `F-003` | P1 | Security / Rust | `git_deploy.rs:621,643` uploads `askpass.sh` and `id_deploy` with `0644` uid `33:33` before `chmod`. | Upload directly with `0700`/`0600` uid `0:0` tar headers. | Confirmed | - |
-| `F-004` | P1 | Reliability / Rust | `hosting.rs:930` `exec_inner` writes stdin without closing/shutting down the write half. | Call `input.shutdown().await` after `write_all`. | Confirmed | - |
-| `F-005` | P1 | Correctness / Rust | `files.rs:621` `base64_decode` accepts mid-stream `=` padding and non-zero trailing bits; `routes/mod.rs:583` blocks async workers with `std::fs`; `files.rs:531,566` ignores `sync_all()`. | Reject malformed padding/pad bits, use `spawn_blocking`, propagate `sync_all` errors. | Confirmed | - |
-| `F-006` | P1 | Correctness / Rust | `mutations.rs:914` collapses `Internal`, `Timeout`, `InfrastructureUnavailable`, `UnsupportedOperation` into `docker_unavailable`. | Preserve accurate wire error codes. | Confirmed | - |
-| `F-007` | P1 | Reliability / Rust | Panics/leaks: `github.rs:273` unchecked index, `database/src/monitoring.rs:27` `row.get`, `docker.rs:220` unused container list + sequential network inspect, `updater.rs:136` leaked `staged_path`, `remote.rs:704` stale token on reply. | Safe `.get`/`.try_get`, bounded network inspect, clean `staged_path`, fresh creds on reply, log corrupt loads. | Confirmed | - |
-| `F-008` | P2 | Duplication / Rust | 4x single-file tar upload, 4x Docker connect, 10x 64-hex validator, 2x hostname/relpath, 3x port parsing, 6x capability check, 2x `password_literal`. | Consolidate into shared helpers in `apps/agent` & `apps/database`. | Confirmed | - |
+| `F-001` | P0 | Correctness / Rust | `git_deploy.rs:1064,1335,1403` container label (`app-rev-*`) mismatches journal `app` entry breaking `start`; `stop`/`restart`/`delete` skip `mutations::verify`; `delete` calls `apply_website(&[]).ok()` leaving stale Traefik route; cutover mutates journal before Traefik swap. | Align `io.syscraft.resource-id` / `Owned` verification, remove route cleanly on delete, roll back journal on proxy failure. | Verified | `4cece47` |
+| `F-002` | P1 | Correctness / Rust | `hosting.rs:2689` sends `git-static`/`git-docker` to `github::observe`, returning `container_id: null`. | Dispatch `git-static`/`git-docker` to `git_deploy::observe`. | Verified | `4cece47` |
+| `F-003` | P1 | Security / Rust | `git_deploy.rs:621,643` uploads `askpass.sh` and `id_deploy` with `0644` uid `33:33` before `chmod`. | Upload directly with `0700`/`0600` uid `0:0` tar headers. | Verified | `4cece47` |
+| `F-004` | P1 | Reliability / Rust | `hosting.rs:930` `exec_inner` writes stdin without closing/shutting down the write half. | Call `input.shutdown().await` after `write_all`. | Verified | `4cece47` |
+| `F-005` | P1 | Correctness / Rust | `files.rs:621` `base64_decode` accepts mid-stream `=` padding and non-zero trailing bits; `routes/mod.rs:583` blocks async workers with `std::fs`; `files.rs:531,566` ignores `sync_all()`. | Reject malformed padding/pad bits, use `spawn_blocking`, propagate `sync_all` errors. | Verified | `c1a9200` |
+| `F-006` | P1 | Correctness / Rust | `mutations.rs:914` collapses `Internal`, `Timeout`, `InfrastructureUnavailable`, `UnsupportedOperation` into `docker_unavailable`. | Preserve accurate wire error codes. | Verified | `c1a9200` |
+| `F-007` | P1 | Reliability / Rust | Panics/leaks: `github.rs:273` unchecked index, `database/src/monitoring.rs:27` `row.get`, `docker.rs:220` unused container list + sequential network inspect, `updater.rs:136` leaked `staged_path`, `remote.rs:704` stale token on reply. | Safe `.get`/`.try_get`, bounded network inspect, clean `staged_path`, fresh creds on reply, log corrupt loads. | Verified | `c1a9200` |
+| `F-008` | P2 | Duplication / Rust | 4x single-file tar upload, 4x Docker connect, 10x 64-hex validator, 2x hostname/relpath, 3x port parsing, 6x capability check, 2x `password_literal`. | Consolidate into shared helpers in `apps/agent` & `apps/database`. | Verified | Pending commit |
 | `F-009` | P1 | Security / Console | `rate-limit.ts:65` trusts `x-real-ip` unconditionally without `SYSCRAFT_TRUST_PROXY === '1'`. | Gate `x-real-ip` and `x-forwarded-for` behind `SYSCRAFT_TRUST_PROXY === '1'`. | Confirmed | - |
 | `F-010` | P1 | Security / Console | `metrics.ts:68`, `api.docker.logs.ts:41`, `fleet.ts:65` skip `user.disabled` check; `infrastructure.ts:388` exposes `endpoints` to unprivileged users. | Enforce `disabled` check consistently and restrict `endpoints` exposure. | Confirmed | - |
 | `F-011` | P1 | Reliability / Console | `agent.ts:141` clamps `timeoutMs` to `10_000` ms, breaking 90s `agent_update` and 12s `host-packages`. | Raise cap to `120_000` ms matching `agent-tunnel.ts`. | Confirmed | - |

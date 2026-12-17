@@ -113,27 +113,7 @@ pub(super) async fn private_upload(
     name: &str,
     bytes: &[u8],
 ) -> Result<(), ApiError> {
-    let mut archive = tar::Builder::new(Vec::new());
-    let mut h = tar::Header::new_gnu();
-    h.set_size(bytes.len() as u64);
-    h.set_mode(0o600);
-    h.set_uid(0);
-    h.set_gid(0);
-    h.set_cksum();
-    archive
-        .append_data(&mut h, name, bytes)
-        .map_err(|_| ApiError::Internal)?;
-    docker
-        .upload_to_container(
-            id,
-            Some(UploadToContainerOptions {
-                path: path.into(),
-                ..Default::default()
-            }),
-            bollard::body_full(archive.into_inner().map_err(|_| ApiError::Internal)?.into()),
-        )
-        .await
-        .map_err(crate::docker::docker_error)
+    crate::docker::upload_file(docker, id, path, name, bytes, 0o600, (0, 0)).await
 }
 fn port(actual: &Value, key: &str) -> Result<u16, ApiError> {
     actual["HostConfig"]["PortBindings"][key][0]["HostPort"]

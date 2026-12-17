@@ -132,17 +132,7 @@ impl ProxySpec {
 
 /// Only canonical ASCII DNS names reach Traefik expressions. IDNA conversion belongs at admission.
 pub fn hostname(value: &str) -> bool {
-    value.len() <= 253
-        && value.contains('.')
-        && value.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
+    crate::validate::is_valid_hostname(value)
 }
 
 pub(crate) fn eligible_acme_hostname(value: &str) -> bool {

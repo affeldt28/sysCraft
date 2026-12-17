@@ -25,11 +25,7 @@ pub fn identifier(value: &str) -> Result<()> {
     Ok(())
 }
 pub fn full_snapshot(value: &str) -> Result<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
+    if !crate::validate::is_hex_64_lower(value) {
         return Err(BackupError::Validation);
     }
     Ok(())

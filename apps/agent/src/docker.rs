@@ -8,16 +8,54 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 pub fn connect() -> Result<Docker, ApiError> {
+    connect_with_timeout(3)
+}
+pub fn connect_with_timeout(timeout_secs: u64) -> Result<Docker, ApiError> {
     let socket =
         std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
-    connect_at(&socket)
+    connect_at_with_timeout(&socket, timeout_secs)
 }
 pub fn connect_at(socket: &str) -> Result<Docker, ApiError> {
+    connect_at_with_timeout(socket, 3)
+}
+pub fn connect_at_with_timeout(socket: &str, timeout_secs: u64) -> Result<Docker, ApiError> {
     if !std::path::Path::new(socket).is_absolute() {
         return Err(ApiError::DockerUnavailable);
     }
-    Docker::connect_with_socket(socket, 3, bollard::API_DEFAULT_VERSION)
+    Docker::connect_with_socket(socket, timeout_secs, bollard::API_DEFAULT_VERSION)
         .map_err(|_| ApiError::DockerUnavailable)
+}
+pub(crate) async fn upload_file(
+    docker: &Docker,
+    id: &str,
+    path: &str,
+    name: &str,
+    content: &[u8],
+    mode: u32,
+    (uid, gid): (u64, u64),
+) -> Result<(), ApiError> {
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(content.len() as u64);
+    h.set_mode(mode);
+    h.set_uid(uid);
+    h.set_gid(gid);
+    h.set_cksum();
+    archive
+        .append_data(&mut h, name, content)
+        .map_err(|_| ApiError::Internal)?;
+    let bytes = archive.into_inner().map_err(|_| ApiError::Internal)?;
+    docker
+        .upload_to_container(
+            id,
+            Some(bollard::query_parameters::UploadToContainerOptions {
+                path: path.into(),
+                ..Default::default()
+            }),
+            bollard::body_full(bytes.into()),
+        )
+        .await
+        .map_err(docker_error)
 }
 pub fn valid_id(id: &str) -> Result<(), ApiError> {
     if !(12..=64).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -335,13 +373,7 @@ pub async fn follow(
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError::Conflict)?;
-    let socket =
-        std::env::var("SYSCRAFT_DOCKER_SOCKET").unwrap_or_else(|_| "/var/run/docker.sock".into());
-    if !std::path::Path::new(&socket).is_absolute() {
-        return Err(ApiError::DockerUnavailable);
-    }
-    let docker = Docker::connect_with_socket(&socket, 330, bollard::API_DEFAULT_VERSION)
-        .map_err(|_| ApiError::DockerUnavailable)?;
+    let docker = connect_with_timeout(330)?;
     docker
         .inspect_container(&id, None)
         .await

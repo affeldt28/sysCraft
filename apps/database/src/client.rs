@@ -104,16 +104,8 @@ impl Client {
         {
             return Err(DatabaseError::Validation);
         }
-        // Generated passwords only: DDL does not uniformly accept bind parameters for password literals.
-        let literal = |p: &Password| {
-            if p.expose().len() == 64 && p.expose().bytes().all(|b| b.is_ascii_hexdigit()) {
-                Ok(format!("'{}'", p.expose()))
-            } else {
-                Err(DatabaseError::Validation)
-            }
-        };
-        let admin = literal(provision_password)?;
-        let monitor = literal(monitor_password)?;
+        let admin = crate::validation::password_literal(provision_password)?;
+        let monitor = crate::validation::password_literal(monitor_password)?;
         let mut client = Self::connect_internal(
             engine,
             target,

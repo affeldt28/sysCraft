@@ -764,27 +764,16 @@ async fn upload_secret(
     id: &str,
     content: &[u8],
 ) -> std::result::Result<(), ApiError> {
-    let mut archive = tar::Builder::new(Vec::new());
-    let mut h = tar::Header::new_gnu();
-    h.set_size(content.len() as u64);
-    h.set_mode(0o600);
-    h.set_uid(0);
-    h.set_gid(0);
-    h.set_cksum();
-    archive
-        .append_data(&mut h, "syscraft-backup.cnf", content)
-        .map_err(|_| ApiError::Internal)?;
-    docker
-        .upload_to_container(
-            id,
-            Some(bollard::query_parameters::UploadToContainerOptions {
-                path: "/run".into(),
-                ..Default::default()
-            }),
-            bollard::body_full(archive.into_inner().map_err(|_| ApiError::Internal)?.into()),
-        )
-        .await
-        .map_err(crate::docker::docker_error)
+    crate::docker::upload_file(
+        docker,
+        id,
+        "/run",
+        "syscraft-backup.cnf",
+        content,
+        0o600,
+        (0, 0),
+    )
+    .await
 }
 pub async fn capture(
     store: &Store,

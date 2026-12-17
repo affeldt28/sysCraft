@@ -27,16 +27,7 @@ pub struct Configuration {
     pub auto_deploy: bool,
 }
 fn relative(path: &str) -> bool {
-    !path.is_empty()
-        && path.len() <= 200
-        && !path.starts_with('/')
-        && path.split('/').all(|p| {
-            p == "."
-                || (!p.is_empty()
-                    && p != ".."
-                    && p.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)))
-        })
+    crate::validate::is_valid_relative_path(path)
 }
 pub fn validate_runtime(runtime: &Runtime) -> Result<(), ApiError> {
     let c = runtime.github.as_ref().ok_or(ApiError::Validation)?;
@@ -116,10 +107,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     if current.deleted {
         return Err(ApiError::Conflict);
     }
-    let port = std::env::var("SYSCRAFT_HOSTING_HTTP_PORT")
-        .unwrap_or_else(|_| "8080".into())
-        .parse()
-        .map_err(|_| ApiError::Validation)?;
+    let port = crate::validate::hosting_port("SYSCRAFT_HOSTING_HTTP_PORT", "8080")?;
     if ["deploy", "configure"].contains(&spec.command.as_str()) {
         crate::proxy::ensure(
             store,
@@ -127,10 +115,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             &spec.server_id,
             &crate::proxy::Settings {
                 http_port: crate::proxy::http_port(store, &spec.server_id, port).await?,
-                https_port: std::env::var("SYSCRAFT_HOSTING_HTTPS_PORT")
-                    .unwrap_or_else(|_| "8443".into())
-                    .parse()
-                    .map_err(|_| ApiError::Validation)?,
+                https_port: crate::validate::hosting_port("SYSCRAFT_HOSTING_HTTPS_PORT", "8443")?,
                 access_logs: false,
                 acme: None,
             },
