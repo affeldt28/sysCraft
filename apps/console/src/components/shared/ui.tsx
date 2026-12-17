@@ -5,8 +5,11 @@ import {
 	createContext,
 	type FormEvent,
 	type ReactNode,
+	useCallback,
 	useContext,
+	useEffect,
 	useId,
+	useRef,
 	useState,
 } from 'react';
 import { Badge as StatusBadge } from '@/components/ui/badge';
@@ -29,16 +32,19 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { FieldError, FieldGroup } from '@/components/ui/field';
 import {
+	Bell,
 	Check,
 	ChevronDown,
 	Inbox,
 	LoaderCircle,
 	MoreHorizontal,
 	Search,
+	ShieldAlert,
 	X,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group';
+import { NativeSelect } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
 	Table,
@@ -50,7 +56,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { type Confirmation, Feedback } from './feedback-context';
+import { type Confirmation, Feedback, type FeedbackTone } from './feedback-context';
 
 export function NavLink({
 	href,
@@ -107,35 +113,61 @@ export function Card({
 		</CardRoot>
 	);
 }
-export function Badge({ status }: { status: string }) {
-	const positive = ['Running', 'Connected', 'Completed', 'Healthy', 'Success', 'Enabled', 'Read'];
-	const informational = ['Queued', 'Pending', 'Read only'];
-	const negative = ['Failed', 'Error', 'Unhealthy', 'Denied', 'Blocked'];
-	const warning = [
-		'Installing',
-		'Removing',
-		'Deploying',
-		'Creating',
-		'Restoring',
-		'Unavailable',
-		'Unread',
-	];
+export type BadgeTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
+const BADGE_TONE_CLASSES: Record<BadgeTone, string> = {
+	success: 'bg-success-surface text-success',
+	danger: 'bg-danger-surface text-destructive',
+	info: 'bg-info-surface text-info',
+	warning: 'bg-warning-surface text-warning',
+	neutral: 'bg-muted text-muted-foreground',
+};
+
+const BADGE_STATUS_TONES: Record<string, BadgeTone> = {
+	running: 'success',
+	connected: 'success',
+	completed: 'success',
+	succeeded: 'success',
+	healthy: 'success',
+	success: 'success',
+	enabled: 'success',
+	active: 'success',
+	online: 'success',
+	ready: 'success',
+	available: 'success',
+	read: 'success',
+	verified: 'success',
+	queued: 'info',
+	pending: 'info',
+	'read only': 'info',
+	system: 'info',
+	skipped: 'info',
+	failed: 'danger',
+	error: 'danger',
+	unhealthy: 'danger',
+	denied: 'danger',
+	blocked: 'danger',
+	offline: 'danger',
+	revoked: 'danger',
+	critical: 'danger',
+	deleted: 'danger',
+	installing: 'warning',
+	removing: 'warning',
+	deploying: 'warning',
+	creating: 'warning',
+	restoring: 'warning',
+	unavailable: 'warning',
+	unread: 'warning',
+	degraded: 'warning',
+	warning: 'warning',
+	stale: 'warning',
+	waiting: 'warning',
+};
+
+export function Badge({ status, tone }: { status: string; tone?: BadgeTone }) {
+	const resolvedTone = tone ?? BADGE_STATUS_TONES[status.toLowerCase()] ?? 'neutral';
 	return (
-		<StatusBadge
-			className={cn(
-				positive.some((label) => label.toLowerCase() === status.toLowerCase())
-					? 'bg-success-surface text-success'
-					: negative.some((label) => label.toLowerCase() === status.toLowerCase())
-						? 'bg-danger-surface text-destructive'
-						: informational.some(
-									(label) => label.toLowerCase() === status.toLowerCase(),
-								)
-							? 'bg-info-surface text-info'
-							: warning.some((label) => label.toLowerCase() === status.toLowerCase())
-								? 'bg-warning-surface text-warning'
-								: 'bg-muted text-muted-foreground',
-			)}
-		>
+		<StatusBadge className={BADGE_TONE_CLASSES[resolvedTone]}>
 			<span
 				aria-hidden="true"
 				className="inline-block size-1.25 shrink-0 rounded-full bg-current"
@@ -334,9 +366,20 @@ export function FieldsForm({
 	children?: ReactNode;
 }) {
 	const [values, setValues] = useState(initial);
+	const [dirty, setDirty] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState('');
 	const [saved, setSaved] = useState(false);
+	const initialKey = JSON.stringify(initial);
+	const prevInitialKey = useRef(initialKey);
+	useEffect(() => {
+		if (prevInitialKey.current !== initialKey) {
+			prevInitialKey.current = initialKey;
+			if (!dirty) {
+				setValues(initial);
+			}
+		}
+	}, [initial, initialKey, dirty]);
 	async function save(event: FormEvent) {
 		event.preventDefault();
 		setBusy(true);
@@ -344,6 +387,7 @@ export function FieldsForm({
 		setSaved(false);
 		try {
 			await onSave(values);
+			setDirty(false);
 			setSaved(true);
 		} catch (error) {
 			setError(error instanceof Error ? error.message : 'Unable to save. Try again.');
@@ -370,6 +414,7 @@ export function FieldsForm({
 						onChange={(value) => {
 							const next = { ...values, [field.name]: value };
 							setValues(normalizeValues ? normalizeValues(next, field.name) : next);
+							setDirty(true);
 							setSaved(false);
 						}}
 					/>
@@ -377,13 +422,28 @@ export function FieldsForm({
 			</div>
 			{children}
 			{error && <FieldError>{error}</FieldError>}
-			<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<Button type="submit" disabled={busy}>
 					{busy && <LoaderCircle size={14} className="animate-spin" />}
 					{busy ? 'Saving…' : submit}
 				</Button>
+				{dirty && (
+					<Button
+						type="button"
+						variant="outline"
+						disabled={busy}
+						onClick={() => {
+							setValues(initial);
+							setDirty(false);
+							setError('');
+							setSaved(false);
+						}}
+					>
+						Reset
+					</Button>
+				)}
 				{saved && (
-					<p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
+					<p role="status" className="text-sm text-success">
 						{successMessage}
 					</p>
 				)}
@@ -465,19 +525,64 @@ export function Actions({
 		</DropdownMenu>
 	);
 }
+interface ToastEntry {
+	id: number;
+	message: string;
+	tone: FeedbackTone;
+}
+
+const TOAST_AUTO_DISMISS_MS = 5000;
+
 export function FeedbackProvider({ children }: { children: ReactNode }) {
 	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-	const [toast, setToast] = useState('');
+	const [toasts, setToasts] = useState<ToastEntry[]>([]);
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
+	const nextToastId = useRef(0);
+	const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+	const dismissToast = useCallback((id: number) => {
+		const timer = timers.current.get(id);
+		if (timer) {
+			clearTimeout(timer);
+			timers.current.delete(id);
+		}
+		setToasts((prev) => prev.filter((item) => item.id !== id));
+	}, []);
+
+	const notify = useCallback((message: string, tone: FeedbackTone = 'success') => {
+		if (!message) return;
+		const id = ++nextToastId.current;
+		setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+		if (tone !== 'error') {
+			const timer = setTimeout(() => {
+				timers.current.delete(id);
+				setToasts((prev) => prev.filter((item) => item.id !== id));
+			}, TOAST_AUTO_DISMISS_MS);
+			timers.current.set(id, timer);
+		}
+	}, []);
+
+	const notifyError = useCallback((message: string) => notify(message, 'error'), [notify]);
+
+	useEffect(() => {
+		return () => {
+			for (const timer of timers.current.values()) clearTimeout(timer);
+			timers.current.clear();
+		};
+	}, []);
+
 	async function run(action: () => void | Promise<unknown>, message = 'Action completed.') {
 		setBusy(true);
 		try {
 			await action();
-			setToast(message);
+			notify(message, 'success');
 			return true;
 		} catch (error) {
-			setToast(error instanceof Error ? error.message : 'Action failed. Please try again.');
+			notify(
+				error instanceof Error ? error.message : 'Action failed. Please try again.',
+				'error',
+			);
 			return false;
 		} finally {
 			setBusy(false);
@@ -490,7 +595,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 		try {
 			await confirmation.action();
 			setConfirmation(null);
-			setToast('Action completed.');
+			notify('Action completed.', 'success');
 		} catch (error) {
 			setError(error instanceof Error ? error.message : 'Action failed.');
 		} finally {
@@ -505,7 +610,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 					setConfirmation(value);
 				},
 				run,
-				notify: setToast,
+				notify,
+				notifyError,
 				busy,
 			}}
 		>
@@ -543,23 +649,53 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 					</AlertDialog.Content>
 				</AlertDialog.Portal>
 			</AlertDialog.Root>
-			{toast && (
-				<div
-					role="status"
-					className="fixed right-4 bottom-4 z-100 flex max-w-[min(460px,calc(100vw-32px))] items-center gap-2.5 rounded-md border bg-card px-4 py-3.5 text-xs shadow-soft md:right-6 md:bottom-6 [&>button]:ml-3"
-				>
-					<Check size={17} />
-					<span>{toast}</span>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="size-7 text-muted-foreground hover:text-foreground"
-						onClick={() => setToast('')}
-						aria-label="Dismiss notification"
-					>
-						<X size={16} />
-					</Button>
+			{toasts.length > 0 && (
+				<div className="fixed right-4 bottom-4 z-100 flex max-w-[min(460px,calc(100vw-32px))] flex-col gap-2 md:right-6 md:bottom-6">
+					{toasts.map((item) => {
+						const isError = item.tone === 'error';
+						const isInfo = item.tone === 'info';
+						return (
+							<div
+								key={item.id}
+								role={isError ? 'alert' : 'status'}
+								className={cn(
+									'flex items-center gap-2.5 rounded-md border px-4 py-3.5 text-xs shadow-soft [&>button]:ml-auto',
+									isError
+										? 'border-destructive/30 bg-danger-surface text-destructive'
+										: isInfo
+											? 'border-info/30 bg-info-surface text-info'
+											: 'bg-card text-foreground',
+								)}
+							>
+								{isError ? (
+									<ShieldAlert
+										size={17}
+										className="shrink-0"
+										aria-hidden="true"
+									/>
+								) : isInfo ? (
+									<Bell size={17} className="shrink-0" aria-hidden="true" />
+								) : (
+									<Check
+										size={17}
+										className="shrink-0 text-success"
+										aria-hidden="true"
+									/>
+								)}
+								<span>{item.message}</span>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-7 text-muted-foreground hover:text-foreground"
+									onClick={() => dismissToast(item.id)}
+									aria-label="Dismiss notification"
+								>
+									<X size={16} />
+								</Button>
+							</div>
+						);
+					})}
 				</div>
 			)}
 		</Feedback.Provider>
@@ -568,7 +704,10 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 export function useFeedback() {
 	const context = useContext(Feedback);
 	if (!context) throw new Error('FeedbackProvider is required');
-	return context;
+	return {
+		...context,
+		notifyError: context.notifyError ?? ((message: string) => context.notify(message, 'error')),
+	};
 }
 export interface Column<T> {
 	key: string;
@@ -605,7 +744,7 @@ export function DataTable<T extends { id: string }>({
 	const [sort, setSort] = useState(initialSort ?? columns[0]?.key ?? '');
 	const [descending, setDescending] = useState(false);
 	const [page, setPage] = useState(1);
-	const [size, setSize] = useState(5);
+	const [size, setSize] = useState(10);
 	const [selected, setSelected] = useState<string[]>([]);
 	const filtered = filterRows(rows, columns, query);
 	const column = columns.find((col) => col.key === sort);
@@ -722,7 +861,14 @@ export function DataTable<T extends { id: string }>({
 									{col.label}
 									<ChevronDown
 										size={12}
-										className={sort === col.key ? 'opacity-100' : 'opacity-30'}
+										className={cn(
+											'transition-transform',
+											sort === col.key
+												? descending
+													? 'rotate-0 opacity-100'
+													: 'rotate-180 opacity-100'
+												: 'opacity-30',
+										)}
 									/>
 								</Button>
 							</TableHead>
@@ -736,6 +882,7 @@ export function DataTable<T extends { id: string }>({
 				</TableHeader>
 				<TableBody>
 					{visible.map((row) => {
+						const rowActions = actions ? actions(row) : undefined;
 						const content = (
 							<TableRow
 								key={row.id}
@@ -756,22 +903,22 @@ export function DataTable<T extends { id: string }>({
 										{col.render?.(row) ?? col.value(row)}
 									</TableCell>
 								))}
-								{actions && (
+								{rowActions && (
 									<TableCell className="text-right">
 										<Actions
 											label={`Actions for ${String(columns[0]?.value(row))}`}
-											items={actions(row)}
+											items={rowActions}
 										/>
 									</TableCell>
 								)}
 							</TableRow>
 						);
-						return actions ? (
+						return rowActions ? (
 							<ContextMenu.Root key={row.id} modal={false}>
 								<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
 								<ContextMenu.Portal>
 									<ContextMenu.Content className="z-90 min-w-[180px] rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft">
-										{actions(row).map((action) => (
+										{rowActions.map((action) => (
 											<ContextMenu.Item
 												key={action.label}
 												onSelect={action.onClick}
@@ -804,20 +951,21 @@ export function DataTable<T extends { id: string }>({
 						: `${(currentPage - 1) * size + 1}–${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
 				</p>
 				<div className="flex gap-2 items-center">
-					<SearchableSelect
+					<NativeSelect
 						aria-label="Rows per page"
-						value={size}
+						className="h-8 w-auto min-w-[100px] text-xs"
+						value={String(size)}
 						onChange={(e) => {
 							setSize(Number(e.target.value));
 							setPage(1);
 						}}
 					>
-						{[5, 10, 20].map((n) => (
+						{[10, 25, 50].map((n) => (
 							<option key={n} value={n}>
 								{n} / page
 							</option>
 						))}
-					</SearchableSelect>
+					</NativeSelect>
 					<Button
 						variant="outline"
 						disabled={currentPage === 1}

@@ -845,7 +845,7 @@ export function StagingEnvironmentDetailPage({
 						<p className="text-sm">
 							Production backup status:{' '}
 							{detail.hasRecentProductionBackup ? (
-								<strong className="text-emerald-600">
+								<strong className="text-success">
 									Verified (
 									{new Date(detail.latestProductionBackupAt!).toLocaleString()})
 								</strong>

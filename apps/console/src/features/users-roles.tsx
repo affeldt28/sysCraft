@@ -545,7 +545,7 @@ export function UsersAndRolesPage() {
 							label: 'Status',
 							value: (row) => (row.disabled ? 'Disabled' : 'Enabled'),
 							render: (row) => (
-								<Badge status={row.disabled ? 'Blocked' : 'Enabled'} />
+								<Badge status={row.disabled ? 'Disabled' : 'Active'} />
 							),
 						},
 					]}
@@ -621,7 +621,10 @@ export function UsersAndRolesPage() {
 							label: 'Type',
 							value: (row) => (row.isSystem ? 'Built-in' : 'Custom'),
 							render: (row) => (
-								<Badge status={row.isSystem ? 'Connected' : 'Pending'} />
+								<Badge
+									status={row.isSystem ? 'System' : 'Custom'}
+									tone={row.isSystem ? 'info' : 'neutral'}
+								/>
 							),
 						},
 						{

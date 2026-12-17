@@ -859,7 +859,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 			>
 				{rollbackTarget && (
 					<div className="space-y-4 text-sm">
-						<div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+						<div className="rounded-md border border-warning/30 bg-warning-surface p-3 text-xs">
 							Application rollback restores the previous container image only.
 							Database migrations and persistent volume data are not rolled back
 							automatically; restore a verified backup separately if schema changes

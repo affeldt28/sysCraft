@@ -236,7 +236,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 			{current?.pendingRestart && (
 				<div
 					role="status"
-					className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm"
+					className="mb-4 rounded-md border border-warning/30 bg-warning-surface px-4 py-3 text-sm"
 				>
 					Saved changes to <strong>{current.label}</strong> require applying and
 					restarting the runtime container to take effect.

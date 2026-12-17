@@ -167,7 +167,7 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 								label: 'State',
 								value: (row) => (row.enabled ? 'Enabled' : 'Disabled'),
 								render: (row) => (
-									<Badge status={row.enabled ? 'Succeeded' : 'Stopped'} />
+									<Badge status={row.enabled ? 'Enabled' : 'Disabled'} />
 								),
 							},
 							{

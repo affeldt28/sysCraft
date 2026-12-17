@@ -148,7 +148,7 @@ export function ProjectsList() {
 						label: 'Status',
 						value: (row) => row.status,
 						render: (row) => (
-							<Badge status={row.status === 'active' ? 'Running' : 'Pending'} />
+							<Badge status={row.status === 'active' ? 'Active' : row.status} />
 						),
 					},
 					{
