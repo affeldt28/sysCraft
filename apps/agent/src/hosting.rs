@@ -623,12 +623,23 @@ pub(crate) async fn upload(
     name: &str,
     content: &[u8],
 ) -> Result<(), ApiError> {
+    upload_with_mode(docker, id, path, name, content, 0o644, (33, 33)).await
+}
+pub(crate) async fn upload_with_mode(
+    docker: &Docker,
+    id: &str,
+    path: &str,
+    name: &str,
+    content: &[u8],
+    mode: u32,
+    (uid, gid): (u64, u64),
+) -> Result<(), ApiError> {
     let mut archive = tar::Builder::new(Vec::new());
     let mut h = tar::Header::new_gnu();
     h.set_size(content.len() as u64);
-    h.set_mode(0o644);
-    h.set_uid(33);
-    h.set_gid(33);
+    h.set_mode(mode);
+    h.set_uid(uid);
+    h.set_gid(gid);
     h.set_cksum();
     archive
         .append_data(&mut h, name, content)
@@ -932,6 +943,7 @@ async fn exec_inner(
             .write_all(stdin.as_bytes())
             .await
             .map_err(|_| ApiError::DockerUnavailable)?;
+        let _ = input.shutdown().await;
     }
     let mut bytes = Vec::new();
     while let Some(frame) = output.next().await {
@@ -2502,17 +2514,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
             .await?;
         }
         if spec.command == "delete" {
-            if let Ok(proxy) = own(store, &component(&spec.server_id, "proxy"), "container").await {
-                verify(&docker, &proxy, store).await?;
-                upload(
-                    &docker,
-                    &proxy.docker_id,
-                    "/etc/traefik/dynamic",
-                    &format!("site-{}.yaml", op.resource_id),
-                    b"{}",
-                )
-                .await?;
-            }
+            crate::proxy::remove_website(store, &spec.server_id, &op.resource_id).await?;
             // CLI helper must release the files mount before a requested volume purge.
             for role in ["cli", "wordpress"] {
                 if let Ok(c) = own(store, &component(&op.resource_id, role), "container").await {
@@ -2685,6 +2687,9 @@ pub async fn observe(store: &Store, id: &str) -> Result<Value, ApiError> {
     drop(j);
     if site.runtime.r#type == "default-nginx" {
         return observe_default_nginx(store, id, &site).await;
+    }
+    if matches!(site.runtime.r#type.as_str(), "git-static" | "git-docker") {
+        return crate::git_deploy::observe(store, id, &site).await;
     }
     if site.runtime.r#type != "wordpress" {
         return crate::github::observe(store, id, &site).await;
@@ -3324,17 +3329,7 @@ async fn execute_default_nginx(
             .await?;
         }
         if spec.command == "delete" {
-            if let Ok(proxy) = own(store, &component(&spec.server_id, "proxy"), "container").await {
-                verify(docker, &proxy, store).await?;
-                upload(
-                    docker,
-                    &proxy.docker_id,
-                    "/etc/traefik/dynamic",
-                    &format!("site-{}.yaml", op.resource_id),
-                    b"{}",
-                )
-                .await?;
-            }
+            crate::proxy::remove_website(store, &spec.server_id, &op.resource_id).await?;
             if let Ok(c) = own(store, &component(&op.resource_id, "nginx"), "container").await {
                 verify(docker, &c, store).await?;
                 execute_internal(

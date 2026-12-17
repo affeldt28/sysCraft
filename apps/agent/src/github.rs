@@ -256,19 +256,8 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
         crate::proxy::apply_website(store, &spec.server_id, &op.resource_id, &spec.hostnames)
             .await?;
         crate::hosting::step(store, op, "hostname_route").await?;
-    } else if spec.command == "delete"
-        && let Ok(proxy) =
-            crate::mutations::own(store, &component(&spec.server_id, "proxy"), "container").await
-    {
-        verify(&docker, &proxy, store).await?;
-        crate::hosting::upload(
-            &docker,
-            &proxy.docker_id,
-            "/etc/traefik/dynamic",
-            &format!("site-{}.yaml", op.resource_id),
-            b"{}",
-        )
-        .await?;
+    } else if spec.command == "delete" {
+        crate::proxy::remove_website(store, &spec.server_id, &op.resource_id).await?;
     }
     let site = store.journal.lock().await.websites[&op.resource_id].clone();
     let observation = observe(store, &op.resource_id, &site).await?;

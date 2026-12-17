@@ -5,15 +5,15 @@ use crate::{
     error::ApiError,
     hosting::{
         Php, Runtime, WebsiteRecord, WebsiteSpec, attach_shared, component, config, exec, hostname,
-        label_name, resource, start, upload,
+        label_name, resource, start, upload_with_mode,
     },
-    mutations::{model, own},
-    operations::{Action, Operation, Owned, Store, image},
+    mutations::{model, verify},
+    operations::{Action, Journal, Operation, Owned, Store, image},
 };
 use bollard::{Docker, query_parameters::*};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     net::IpAddr,
@@ -618,13 +618,14 @@ async fn isolated_clone(
                             cred.username.as_deref().unwrap_or("x-access-token").replace('\'', ""),
                             token.replace('\'', "'\\''")
                         );
-                        upload(docker, &cid, "/tmp", "askpass.sh", askpass.as_bytes()).await?;
-                        exec(
+                        upload_with_mode(
                             docker,
                             &cid,
-                            vec!["chmod".into(), "0700".into(), "/tmp/askpass.sh".into()],
-                            vec![],
-                            None,
+                            "/tmp",
+                            "askpass.sh",
+                            askpass.as_bytes(),
+                            0o700,
+                            (0, 0),
                         )
                         .await?;
                         env.push("GIT_ASKPASS=/tmp/askpass.sh".into());
@@ -640,17 +641,27 @@ async fn isolated_clone(
                             None,
                         )
                         .await?;
-                        upload(docker, &cid, "/tmp/ssh", "id_deploy", key.as_bytes()).await?;
-                        exec(
+                        upload_with_mode(
                             docker,
                             &cid,
-                            vec!["chmod".into(), "0600".into(), "/tmp/ssh/id_deploy".into()],
-                            vec![],
-                            None,
+                            "/tmp/ssh",
+                            "id_deploy",
+                            key.as_bytes(),
+                            0o600,
+                            (0, 0),
                         )
                         .await?;
                         if let Some(kh) = cred.ssh_known_hosts.as_deref().filter(|v| !v.is_empty()) {
-                            upload(docker, &cid, "/tmp/ssh", "known_hosts", kh.as_bytes()).await?;
+                            upload_with_mode(
+                                docker,
+                                &cid,
+                                "/tmp/ssh",
+                                "known_hosts",
+                                kh.as_bytes(),
+                                0o644,
+                                (0, 0),
+                            )
+                            .await?;
                             env.push(
                                 "GIT_SSH_COMMAND=ssh -i /tmp/ssh/id_deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/ssh/known_hosts -o StrictHostKeyChecking=yes".into(),
                             );
@@ -1127,7 +1138,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
     let docker = connect()?;
     let secrets = spec.secrets();
 
-    let existing_site = {
+    {
         let mut j = store.journal.lock().await;
         if j.websites.iter().any(|(id, record)| {
             id != &op.resource_id
@@ -1166,9 +1177,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
             );
             store.save(&j).await?;
         }
-        j.websites.get(&op.resource_id).cloned()
-    };
-    let _ = existing_site;
+    }
 
     let (_proxy, network) = ensure_site_network_and_proxy(store, op, spec).await?;
 
@@ -1322,31 +1331,16 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
         }
     };
 
-    // Identify previous active container BEFORE updating journal app pointer.
-    let previous_container = {
+    // Identify previous active revision and website snapshot BEFORE updating journal pointers.
+    let (previous_site, previous_app) = {
         let j = store.journal.lock().await;
-        j.resources
-            .get(&component(&op.resource_id, "app"))
-            .map(|o| o.docker_id.clone())
+        let prev_site = j.websites.get(&op.resource_id).cloned();
+        let prev_app = active_app_from_journal(&j, &op.resource_id, &store.identity);
+        (prev_site, prev_app)
     };
 
     {
         let mut j = store.journal.lock().await;
-        let app_id = component(&op.resource_id, "app");
-        let app_entry = Owned {
-            resource_id: app_id.clone(),
-            project_id: op.resource_id.clone(),
-            server_identity: store.identity.clone(),
-            kind: "container".into(),
-            docker_id: rev_owned.docker_id.clone(),
-            digest: Some(image_digest.clone()),
-        };
-        j.resources.insert(app_id, app_entry);
-        // Remove temporary revision resource entry now that canonical `app` tracks it.
-        j.resources.remove(&component(
-            &op.resource_id,
-            &format!("app-rev-{}", &spec.deployment_id.replace('-', "")[..12]),
-        ));
         if let Some(site) = j.websites.get_mut(&op.resource_id) {
             site.backend_target = Some(format!("http://{container_name}:{}", spec.port));
             site.desired = "running".into();
@@ -1354,6 +1348,7 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
             site.runtime = spec.resolved_runtime();
             site.deployment = Some(json!({
                 "deployment_id": spec.deployment_id,
+                "resource_id": rev_owned.resource_id,
                 "commit_sha": commit_sha,
                 "image_tag": image_tag,
                 "image_digest": image_digest,
@@ -1362,13 +1357,31 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
         store.save(&j).await?;
     }
 
-    crate::proxy::apply_website(store, &spec.server_id, &op.resource_id, &spec.hostnames).await?;
+    if let Err(err) =
+        crate::proxy::apply_website(store, &spec.server_id, &op.resource_id, &spec.hostnames).await
+    {
+        // Roll back website pointers and discard the unrouted revision container so the previous
+        // active revision remains tracked and live.
+        {
+            let mut j = store.journal.lock().await;
+            if let Some(prev) = previous_site {
+                j.websites.insert(op.resource_id.clone(), prev);
+            }
+            j.resources.remove(&rev_owned.resource_id);
+            let _ = store.save(&j).await;
+        }
+        remove_container_force(&docker, &rev_owned.docker_id).await;
+        return Err(err);
+    }
 
-    if let Some(prev_cid) = previous_container
-        && prev_cid != rev_owned.docker_id
+    if let Some(prev_app) = previous_app
+        && prev_app.docker_id != rev_owned.docker_id
     {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        remove_container_force(&docker, &prev_cid).await;
+        remove_container_force(&docker, &prev_app.docker_id).await;
+        let mut j = store.journal.lock().await;
+        j.resources.remove(&prev_app.resource_id);
+        let _ = store.save(&j).await;
     }
 
     collected_logs.push_str(&format!(
@@ -1392,11 +1405,109 @@ pub async fn execute(store: &Store, op: &Operation, spec: &GitDeploySpec) -> Res
     Ok(())
 }
 
+fn active_app_resource_id(journal: &Journal, site_id: &str) -> String {
+    journal
+        .websites
+        .get(site_id)
+        .and_then(|site| site.deployment.as_ref())
+        .and_then(|deployment| deployment.get("resource_id"))
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| component(site_id, "app"))
+}
+
+fn active_app_from_journal(journal: &Journal, site_id: &str, identity: &str) -> Option<Owned> {
+    let primary_id = active_app_resource_id(journal, site_id);
+    journal
+        .resources
+        .get(&primary_id)
+        .or_else(|| journal.resources.get(&component(site_id, "app")))
+        .filter(|owned| owned.kind == "container" && owned.server_identity == identity)
+        .cloned()
+}
+
+pub async fn observe(store: &Store, id: &str, site: &WebsiteRecord) -> Result<Value, ApiError> {
+    let (app, network_id) = {
+        let j = store.journal.lock().await;
+        let app = active_app_from_journal(&j, id, &store.identity);
+        let network_id = j
+            .resources
+            .get(&component(id, "network"))
+            .map(|r| r.docker_id.clone());
+        (app, network_id)
+    };
+    let mut status = if site.deleted {
+        "deleted"
+    } else {
+        "provisioning"
+    };
+    let mut healthy = None;
+    let mut drift = vec![];
+    if !site.deleted
+        && let Some(app) = app.as_ref()
+    {
+        match connect() {
+            Ok(docker) => match verify(&docker, app, store).await {
+                Ok(actual) => {
+                    status = if actual["State"]["Running"] == true {
+                        "running"
+                    } else {
+                        "stopped"
+                    };
+                    if let Some(state) = actual["State"]["Health"]["Status"]
+                        .as_str()
+                        .filter(|_| actual["State"]["Running"] == true)
+                    {
+                        healthy = match state {
+                            "healthy" => Some(true),
+                            "unhealthy" => Some(false),
+                            _ => None,
+                        };
+                        if state == "unhealthy" {
+                            status = "unhealthy";
+                        }
+                    } else if status == "running" {
+                        healthy = Some(true);
+                    }
+                    if status != site.desired {
+                        drift.push("runtime_state");
+                    }
+                }
+                Err(ApiError::NotFound) => {
+                    status = "missing";
+                    drift.push("runtime_missing");
+                }
+                Err(error) => return Err(error),
+            },
+            Err(_) => status = "unavailable",
+        }
+    }
+    Ok(json!({
+        "status": status,
+        "healthy": healthy,
+        "container_id": app.filter(|_| !site.deleted).map(|r| r.docker_id),
+        "network_id": network_id,
+        "volume_id": null,
+        "database_name": "",
+        "database_user": "",
+        "http_port": crate::proxy::http_port(store, &site.server_id, 8080).await?,
+        "runtime": site.runtime,
+        "primary_https": site.primary_https,
+        "steps": site.steps,
+        "wordpress": null,
+        "drift": drift,
+        "retained_data": site.retained_data,
+        "retained_database": false,
+        "deployment": site.deployment,
+    }))
+}
+
 pub async fn lifecycle(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Result<(), ApiError> {
     let docker = connect()?;
-    let app = own(store, &component(&op.resource_id, "app"), "container")
-        .await
-        .ok();
+    let app = {
+        let j = store.journal.lock().await;
+        active_app_from_journal(&j, &op.resource_id, &store.identity)
+    };
     match spec.command.as_str() {
         "start" => {
             if let Some(app) = &app {
@@ -1410,15 +1521,22 @@ pub async fn lifecycle(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Res
         }
         "stop" => {
             if let Some(app) = &app {
-                let _ = docker
-                    .stop_container(
-                        &app.docker_id,
-                        Some(StopContainerOptions {
-                            t: Some(10),
-                            ..Default::default()
-                        }),
-                    )
-                    .await;
+                match verify(&docker, app, store).await {
+                    Ok(actual) if actual["State"]["Running"] == true => {
+                        docker
+                            .stop_container(
+                                &app.docker_id,
+                                Some(StopContainerOptions {
+                                    t: Some(10),
+                                    ..Default::default()
+                                }),
+                            )
+                            .await
+                            .map_err(docker_error)?;
+                    }
+                    Ok(_) | Err(ApiError::NotFound) => {}
+                    Err(error) => return Err(error),
+                }
             }
             let mut j = store.journal.lock().await;
             if let Some(site) = j.websites.get_mut(&op.resource_id) {
@@ -1428,6 +1546,7 @@ pub async fn lifecycle(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Res
         }
         "restart" => {
             if let Some(app) = &app {
+                verify(&docker, app, store).await?;
                 docker
                     .restart_container(
                         &app.docker_id,
@@ -1439,15 +1558,25 @@ pub async fn lifecycle(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Res
                     .await
                     .map_err(docker_error)?;
             }
+            let mut j = store.journal.lock().await;
+            if let Some(site) = j.websites.get_mut(&op.resource_id) {
+                site.desired = "running".into();
+                store.save(&j).await?;
+            }
         }
         "delete" => {
-            crate::proxy::apply_website(store, &spec.server_id, &op.resource_id, &[])
-                .await
-                .ok();
+            crate::proxy::remove_website(store, &spec.server_id, &op.resource_id).await?;
             if let Some(app) = &app {
-                remove_container_force(&docker, &app.docker_id).await;
+                match verify(&docker, app, store).await {
+                    Ok(_) => remove_container_force(&docker, &app.docker_id).await,
+                    Err(ApiError::NotFound) => {}
+                    Err(error) => return Err(error),
+                }
             }
             let mut j = store.journal.lock().await;
+            if let Some(app) = &app {
+                j.resources.remove(&app.resource_id);
+            }
             j.resources.remove(&component(&op.resource_id, "app"));
             if let Some(site) = j.websites.get_mut(&op.resource_id) {
                 site.deleted = true;
@@ -1575,5 +1704,66 @@ mod tests {
         }
         assert!(unpack_safe_tar(&bad_tar, &dir.join("out"), 1024 * 1024).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn git_deploy_observe_resolves_active_revision_resource_and_deleted_state() {
+        let site_id = uuid::Uuid::new_v4().to_string();
+        let server_id = uuid::Uuid::new_v4().to_string();
+        let rev_resource_id = component(&site_id, "app-rev-1234567890ab");
+        let store = Store::new("a".repeat(64), server_id.clone());
+        let spec = sample_spec();
+        let mut site = WebsiteRecord {
+            restore_pending: false,
+            recovery_backend: None,
+            deployment: Some(json!({
+                "deployment_id": spec.deployment_id,
+                "resource_id": rev_resource_id,
+                "commit_sha": "deadbeef",
+                "image_tag": "syscraft-git-test:1234567890ab",
+                "image_digest": "sha256:abc",
+            })),
+            managed_database: None,
+            server_id: server_id.clone(),
+            hostnames: spec.hostnames.clone(),
+            tls_hosts: Default::default(),
+            redirects: Default::default(),
+            redirect_destinations: Default::default(),
+            primary_https: false,
+            route_protection: None,
+            backend_target: Some("http://syscraft-git-test:3000".into()),
+            runtime: spec.resolved_runtime(),
+            steps: vec![],
+            desired: "running".into(),
+            wordpress: None,
+            deleted: false,
+            retained_data: false,
+            retained_database: false,
+        };
+        {
+            let mut j = store.journal.lock().await;
+            j.resources.insert(
+                rev_resource_id.clone(),
+                Owned {
+                    resource_id: rev_resource_id.clone(),
+                    project_id: site_id.clone(),
+                    server_identity: store.identity.clone(),
+                    kind: "container".into(),
+                    docker_id: "docker-rev-123".into(),
+                    digest: None,
+                },
+            );
+            j.websites.insert(site_id.clone(), site.clone());
+            assert_eq!(active_app_resource_id(&j, &site_id), rev_resource_id);
+            let resolved = active_app_from_journal(&j, &site_id, &store.identity).unwrap();
+            assert_eq!(resolved.resource_id, rev_resource_id);
+            assert_eq!(resolved.docker_id, "docker-rev-123");
+        }
+
+        // With deleted=true, observe reports deleted and hides container_id.
+        site.deleted = true;
+        let observed = observe(&store, &site_id, &site).await.unwrap();
+        assert_eq!(observed["status"], "deleted");
+        assert!(observed["container_id"].is_null());
     }
 }

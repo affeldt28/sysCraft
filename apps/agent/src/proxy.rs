@@ -838,6 +838,27 @@ pub async fn apply_website(
     write_website_routes(store, server, id, hosts, &policy, false).await
 }
 
+pub(crate) async fn remove_website(store: &Store, server: &str, id: &str) -> Result<(), ApiError> {
+    let docker = connect()?;
+    if let Ok(proxy) = own(store, &component(server, "proxy"), "container").await {
+        match verify(&docker, &proxy, store).await {
+            Ok(_) => {
+                upload(
+                    &docker,
+                    &proxy.docker_id,
+                    DIRECTORY,
+                    &format!("site-{id}.yaml"),
+                    b"{}",
+                )
+                .await?;
+            }
+            Err(ApiError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn edit_website_routes(
     store: &Store,
     server: &str,
