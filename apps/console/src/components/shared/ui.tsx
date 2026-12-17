@@ -1136,7 +1136,7 @@ export function DataTable<T extends { id: string }>({
 				<div className="flex gap-2 items-center">
 					<NativeSelect
 						aria-label="Rows per page"
-						className="h-8 w-auto min-w-25 text-xs"
+						className="h-8 w-auto min-w-25 py-1 text-xs"
 						value={String(size)}
 						onChange={(e) => {
 							setSize(Number(e.target.value));

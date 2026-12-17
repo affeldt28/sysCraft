@@ -84,7 +84,18 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@tanstack/react-router', () => ({
-	Link: ({ to, children, ...rest }: { to: string; children: ReactNode }) => (
+	Link: ({
+		to,
+		children,
+		activeOptions: _activeOptions,
+		activeProps: _activeProps,
+		...rest
+	}: {
+		to: string;
+		children: ReactNode;
+		activeOptions?: unknown;
+		activeProps?: unknown;
+	}) => (
 		<a href={to} {...rest}>
 			{children}
 		</a>

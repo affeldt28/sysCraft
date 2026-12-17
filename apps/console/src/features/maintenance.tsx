@@ -238,7 +238,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 		setScheduleCron(p.scheduleCron);
 		setTimezone(p.timezone);
 		setCoreMode(p.coreMode);
-		setContainerAutoUpdate(p.containerAutoUpdate);
+		setContainerAutoUpdate(Boolean(p.containerAutoUpdate));
 		setPluginMode(p.pluginMode);
 		setThemeMode(p.themeMode);
 		setRequireBackup(p.requireBackup);
