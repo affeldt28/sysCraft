@@ -1,21 +1,13 @@
 import { MAX_WEBSITE_BINARY_UPLOAD_BYTES, type WebsiteFileEntry } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
-import { Badge, Card, DataTable, Modal, PageHeader, Tabs } from '@/components/shared/ui';
+import { type ChangeEvent, useState } from 'react';
+import { Badge, Card, DataTable, FormField, Modal, PageHeader } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { WebsiteTabs } from '@/components/website-tabs';
 import { unwrap } from '@/lib/providers';
 import { getWebsiteFiles, mutateWebsiteFile, readWebsiteFile } from '@/lib/website-files.functions';
 import { getWebsite } from '@/lib/websites.functions';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 
 function bytesToBase64(bytes: Uint8Array): string {
 	let binary = '';
@@ -217,31 +209,6 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 	}
 
 	const site = siteQuery.data;
-	const isGit = Boolean(site?.runtime.git);
-	const tabNames = isGit
-		? [
-				'overview',
-				'domains',
-				'deployments',
-				'environments',
-				'files',
-				'settings',
-				'logs',
-				'activity',
-			]
-		: [
-				'overview',
-				'domains',
-				'wordpress',
-				'staging',
-				'maintenance',
-				'environments',
-				'files',
-				'security',
-				'settings',
-				'logs',
-				'activity',
-			];
 
 	const segments = currentDir ? currentDir.split('/') : [];
 	const rows = (filesQuery.data?.entries ?? []).map((entry) => ({ ...entry, id: entry.path }));
@@ -280,13 +247,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 					</label>
 				</div>
 			</PageHeader>
-			<Tabs
-				active={`/websites/${id}/files`}
-				items={tabNames.map((v) => ({
-					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-				}))}
-			/>
+			<WebsiteTabs id={id} siteType={site?.type} active="files" />
 
 			{(siteQuery.error ||
 				filesQuery.error ||
@@ -458,7 +419,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						saveText.mutate();
 					}}
 				>
-					<Field label="Relative file path">
+					<FormField label="Relative file path">
 						<Input
 							required
 							readOnly={Boolean(editEtag)}
@@ -466,14 +427,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							onChange={(e) => setEditPath(e.target.value)}
 							placeholder="wp-content/custom.css"
 						/>
-					</Field>
-					<Field label="File content (UTF-8)">
+					</FormField>
+					<FormField label="File content (UTF-8)">
 						<textarea
 							className="min-h-64 w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
 							value={editContent}
 							onChange={(e) => setEditContent(e.target.value)}
 						/>
-					</Field>
+					</FormField>
 					{isEditingSensitive && (
 						<label className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning-surface p-3 text-xs">
 							<Input
@@ -525,13 +486,13 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							submitRename.mutate();
 						}}
 					>
-						<Field label="New relative path">
+						<FormField label="New relative path">
 							<Input
 								required
 								value={renamePath}
 								onChange={(e) => setRenamePath(e.target.value)}
 							/>
-						</Field>
+						</FormField>
 						{renameTarget.sensitive && (
 							<label className="flex items-center gap-2 text-xs">
 								<Input

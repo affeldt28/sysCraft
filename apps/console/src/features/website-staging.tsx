@@ -5,11 +5,22 @@ import type {
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { useEffect, useState } from 'react';
+import {
+	Badge,
+	Card,
+	DataTable,
+	ErrorState,
+	FormField,
+	INPUT_CLASS,
+	LoadingState,
+	NavLink,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import { unwrap } from '@/lib/providers';
 import {
 	createStaging,
@@ -20,41 +31,6 @@ import {
 	updateStagingAccess,
 } from '@/lib/staging.functions';
 import { getWebsite, mutateWebsite } from '@/lib/websites.functions';
-
-const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
-
-function WebsiteTabs({ id }: { id: string }) {
-	return (
-		<Tabs
-			active={`/websites/${id}/staging`}
-			items={[
-				'overview',
-				'domains',
-				'wordpress',
-				'staging',
-				'maintenance',
-				'environments',
-				'files',
-				'security',
-				'settings',
-				'logs',
-				'activity',
-			].map((v) => ({
-				label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-				href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-			}))}
-		/>
-	);
-}
 
 const defaultSafety: StagingSafetyConfig = {
 	wpEnvironmentType: 'staging',
@@ -101,7 +77,7 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 					title={site.name}
 					description={`${site.primaryDomain} · Staging environment · ${site.observedState}`}
 				/>
-				<WebsiteTabs id={websiteId} />
+				<WebsiteTabs id={websiteId} siteType={site.type} active="staging" />
 				<Card title="Source production website">
 					<p className="mb-3 text-sm text-muted-foreground">
 						This website is a staging environment. Manage synchronization, access
@@ -141,9 +117,9 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 					) : null
 				}
 			/>
-			<WebsiteTabs id={websiteId} />
-			{listQ.error && <p role="alert">{listQ.error.message}</p>}
-			{refresh.error && <p role="alert">{refresh.error.message}</p>}
+			<WebsiteTabs id={websiteId} siteType={site.type} active="staging" />
+			{listQ.error && <ErrorState error={listQ.error} className="mb-4" />}
+			{refresh.error && <ErrorState error={refresh.error} className="mb-4" />}
 			{site.type !== 'wordpress' ? (
 				<Card title="Staging">
 					<p className="text-sm text-muted-foreground">
@@ -328,7 +304,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 					</Button>
 				}
 			/>
-			<WebsiteTabs id={websiteId} />
+			<WebsiteTabs id={websiteId} siteType={site.type} active="staging" />
 			<form
 				className="grid gap-5 lg:grid-cols-2"
 				onSubmit={(event) => {
@@ -338,24 +314,24 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 			>
 				<Card title="Environment & hostname">
 					<div className="space-y-4">
-						<Field label="Staging environment name">
+						<FormField label="Staging environment name">
 							<Input
-								className={inputClass}
+								className={INPUT_CLASS}
 								required
 								value={name}
 								onChange={(e) => setName(e.target.value)}
 							/>
-						</Field>
-						<Field label="Staging hostname">
+						</FormField>
+						<FormField label="Staging hostname">
 							<Input
-								className={inputClass}
+								className={INPUT_CLASS}
 								required
 								placeholder={`staging.${site.primaryDomain}`}
 								value={hostname}
 								onChange={(e) => setHostname(e.target.value)}
 							/>
-						</Field>
-						<Field label="Environment classification">
+						</FormField>
+						<FormField label="Environment classification">
 							<SearchableSelect
 								value={wpEnvironmentType}
 								onChange={(e) =>
@@ -367,13 +343,13 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 								<option value="staging">Staging</option>
 								<option value="development">Development</option>
 							</SearchableSelect>
-						</Field>
+						</FormField>
 					</div>
 				</Card>
 
 				<Card title="Access protection & safety controls">
 					<div className="space-y-4">
-						<Field label="Access restriction">
+						<FormField label="Access restriction">
 							<SearchableSelect
 								value={mode}
 								onChange={(e) =>
@@ -387,39 +363,39 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 								</option>
 								<option value="none">Publicly reachable (noindex header)</option>
 							</SearchableSelect>
-						</Field>
+						</FormField>
 						{needsAuth && (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<Field label="Basic Auth username">
+								<FormField label="Basic Auth username">
 									<Input
-										className={inputClass}
+										className={INPUT_CLASS}
 										required
 										value={basicAuthUsername}
 										onChange={(e) => setBasicAuthUsername(e.target.value)}
 									/>
-								</Field>
-								<Field label="Basic Auth password (12+ chars)">
+								</FormField>
+								<FormField label="Basic Auth password (12+ chars)">
 									<Input
-										className={inputClass}
+										className={INPUT_CLASS}
 										type="password"
 										required
 										minLength={12}
 										value={basicAuthPassword}
 										onChange={(e) => setBasicAuthPassword(e.target.value)}
 									/>
-								</Field>
+								</FormField>
 							</div>
 						)}
 						{needsIp && (
-							<Field label="Allowed IPs / CIDRs (comma-separated)">
+							<FormField label="Allowed IPs / CIDRs (comma-separated)">
 								<Input
-									className={inputClass}
+									className={INPUT_CLASS}
 									required
 									placeholder="203.0.113.0/24, 198.51.100.10"
 									value={cidrText}
 									onChange={(e) => setCidrText(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						)}
 						<div className="space-y-2 text-sm">
 							<label className="flex items-center gap-2">
@@ -612,7 +588,7 @@ export function StagingEnvironmentDetailPage({
 	});
 
 	if (detailQ.error) return <p role="alert">{detailQ.error.message}</p>;
-	if (!detail) return <p className="text-sm text-muted-foreground">Loading staging details...</p>;
+	if (!detail) return <LoadingState message="Loading staging details…" />;
 
 	const busy = ['Pending', 'Running'].includes(detail.provisioningStatus);
 	const needsProtectAuth = protectMode === 'basic_auth' || protectMode === 'basic_auth_and_ip';
@@ -644,7 +620,7 @@ export function StagingEnvironmentDetailPage({
 					</div>
 				}
 			/>
-			<WebsiteTabs id={websiteId} />
+			<WebsiteTabs id={websiteId} siteType="wordpress" active="staging" />
 
 			<div className="grid gap-5 lg:grid-cols-2">
 				<Card title="Environment summary">
@@ -691,7 +667,7 @@ export function StagingEnvironmentDetailPage({
 							environment while preserving isolated staging credentials and safety
 							rules.
 						</p>
-						<Field label="Synchronization scope">
+						<FormField label="Synchronization scope">
 							<SearchableSelect
 								value={refreshMode}
 								onChange={(e) => setRefreshMode(e.target.value as StagingSyncMode)}
@@ -700,7 +676,7 @@ export function StagingEnvironmentDetailPage({
 								<option value="files_only">WordPress files only</option>
 								<option value="database_only">Database only</option>
 							</SearchableSelect>
-						</Field>
+						</FormField>
 						<Button
 							type="button"
 							disabled={busy || refreshMut.isPending}
@@ -722,7 +698,7 @@ export function StagingEnvironmentDetailPage({
 							protectMut.mutate();
 						}}
 					>
-						<Field label="Access restriction">
+						<FormField label="Access restriction">
 							<SearchableSelect
 								value={protectMode}
 								onChange={(e) =>
@@ -738,38 +714,38 @@ export function StagingEnvironmentDetailPage({
 								</option>
 								<option value="none">No gateway restriction</option>
 							</SearchableSelect>
-						</Field>
+						</FormField>
 						{needsProtectAuth && (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<Field label="Username">
+								<FormField label="Username">
 									<Input
-										className={inputClass}
+										className={INPUT_CLASS}
 										required
 										value={protectUsername}
 										onChange={(e) => setProtectUsername(e.target.value)}
 									/>
-								</Field>
-								<Field label="New Basic Auth password (12+ chars)">
+								</FormField>
+								<FormField label="New Basic Auth password (12+ chars)">
 									<Input
-										className={inputClass}
+										className={INPUT_CLASS}
 										type="password"
 										required
 										minLength={12}
 										value={protectPassword}
 										onChange={(e) => setProtectPassword(e.target.value)}
 									/>
-								</Field>
+								</FormField>
 							</div>
 						)}
 						{needsProtectIp && (
-							<Field label="Allowed CIDRs">
+							<FormField label="Allowed CIDRs">
 								<Input
-									className={inputClass}
+									className={INPUT_CLASS}
 									required
 									value={protectCidrs}
 									onChange={(e) => setProtectCidrs(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						)}
 						<div className="space-y-2 text-sm">
 							<label className="flex items-center gap-2">
@@ -856,7 +832,7 @@ export function StagingEnvironmentDetailPage({
 								</strong>
 							)}
 						</p>
-						<Field label="Changes to push">
+						<FormField label="Changes to push">
 							<SearchableSelect
 								value={promoteMode}
 								onChange={(e) => setPromoteMode(e.target.value as StagingSyncMode)}
@@ -865,17 +841,17 @@ export function StagingEnvironmentDetailPage({
 								<option value="files_only">Push WordPress files only</option>
 								<option value="database_only">Push database only</option>
 							</SearchableSelect>
-						</Field>
-						<Field
+						</FormField>
+						<FormField
 							label={`Type ${detail.sourceWebsite.primaryDomain} to confirm overwrite`}
 						>
 							<Input
-								className={inputClass}
+								className={INPUT_CLASS}
 								required
 								value={confirmDomain}
 								onChange={(e) => setConfirmDomain(e.target.value)}
 							/>
-						</Field>
+						</FormField>
 						<label className="flex items-center gap-2 text-sm">
 							<Input
 								type="checkbox"
@@ -943,13 +919,13 @@ export function StagingEnvironmentDetailPage({
 							/>
 							Delete isolated staging files volume
 						</label>
-						<Field label={`Type ${detail.name} to confirm deletion`}>
+						<FormField label={`Type ${detail.name} to confirm deletion`}>
 							<Input
-								className={inputClass}
+								className={INPUT_CLASS}
 								value={deleteConfirm}
 								onChange={(e) => setDeleteConfirm(e.target.value)}
 							/>
-						</Field>
+						</FormField>
 						<Button
 							type="button"
 							variant="outline"

@@ -263,6 +263,187 @@ export function Tabs({
 		</nav>
 	);
 }
+
+export const INPUT_CLASS = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
+
+export function FormField({
+	label,
+	hint,
+	error,
+	htmlFor,
+	required,
+	className,
+	children,
+}: {
+	label: ReactNode;
+	hint?: ReactNode;
+	error?: ReactNode;
+	htmlFor?: string;
+	required?: boolean;
+	className?: string;
+	children: ReactNode;
+}) {
+	const labelContent = (
+		<span className="text-xs font-medium text-foreground">
+			{label}
+			{required && <span aria-hidden="true"> *</span>}
+		</span>
+	);
+	if (htmlFor) {
+		return (
+			<FieldGroup className={className}>
+				<label htmlFor={htmlFor} className="text-xs font-medium text-foreground">
+					{label}
+					{required && <span aria-hidden="true"> *</span>}
+				</label>
+				{children}
+				{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+				{error && <FieldError>{error}</FieldError>}
+			</FieldGroup>
+		);
+	}
+	return (
+		<FieldGroup className={className}>
+			<label className="flex flex-col gap-1.5 text-sm">
+				{labelContent}
+				{children}
+			</label>
+			{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+			{error && <FieldError>{error}</FieldError>}
+		</FieldGroup>
+	);
+}
+
+export function LoadingState({
+	message = 'Loading…',
+	className,
+}: {
+	message?: string;
+	className?: string;
+}) {
+	return (
+		<div
+			role="status"
+			className={cn(
+				'flex items-center gap-2 rounded-md border bg-card px-4 py-3 text-sm text-muted-foreground',
+				className,
+			)}
+		>
+			<LoaderCircle size={16} className="animate-spin shrink-0" aria-hidden="true" />
+			<span>{message}</span>
+		</div>
+	);
+}
+
+export function ErrorState({
+	error,
+	fallback = 'Unable to load data.',
+	onRetry,
+	className,
+}: {
+	error: unknown;
+	fallback?: string;
+	onRetry?: () => void;
+	className?: string;
+}) {
+	const message =
+		typeof error === 'string' ? error : error instanceof Error ? error.message : fallback;
+	return (
+		<div
+			role="alert"
+			className={cn(
+				'flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/25 bg-danger-surface px-3.5 py-2.5 text-sm text-destructive',
+				className,
+			)}
+		>
+			<div className="flex items-center gap-2">
+				<ShieldAlert size={16} className="shrink-0" aria-hidden="true" />
+				<span>{message}</span>
+			</div>
+			{onRetry && (
+				<Button type="button" size="default" variant="outline" onClick={onRetry}>
+					Retry
+				</Button>
+			)}
+		</div>
+	);
+}
+
+export function CopyButton({
+	value,
+	label = 'Copy',
+	copiedLabel,
+	text,
+	variant = 'outline',
+	size = 'default',
+	className,
+	onCopied,
+}: {
+	value: string;
+	label?: string;
+	copiedLabel?: string;
+	text?: string;
+	variant?: 'outline' | 'ghost' | 'default';
+	size?: 'default' | 'icon';
+	className?: string;
+	onCopied?: (copied: boolean) => void;
+}) {
+	const [copiedValue, setCopiedValue] = useState<string | null>(null);
+	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (timerRef.current) clearTimeout(timerRef.current);
+		},
+		[],
+	);
+	const copied = copiedValue === value;
+	const resolvedCopiedLabel = copiedLabel ?? `${label} copied`;
+	return (
+		<Button
+			type="button"
+			variant={variant}
+			size={size}
+			className={className}
+			aria-label={copied ? resolvedCopiedLabel : label}
+			title={copied ? resolvedCopiedLabel : label}
+			onClick={async () => {
+				if (timerRef.current) clearTimeout(timerRef.current);
+				try {
+					await navigator.clipboard?.writeText(value);
+					setCopiedValue(value);
+					onCopied?.(true);
+					timerRef.current = setTimeout(() => setCopiedValue(null), 2000);
+				} catch {
+					setCopiedValue(null);
+					onCopied?.(false);
+				}
+			}}
+		>
+			{copied ? (
+				<Check size={15} className="shrink-0 text-success" aria-hidden="true" />
+			) : (
+				<svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" aria-hidden="true">
+					<rect
+						x="9"
+						y="9"
+						width="11"
+						height="11"
+						rx="2"
+						stroke="currentColor"
+						strokeWidth="1.75"
+					/>
+					<path
+						d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"
+						stroke="currentColor"
+						strokeWidth="1.75"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)}
+			{text && <span>{copied ? 'Copied' : text}</span>}
+		</Button>
+	);
+}
 export type Option = string | { value: string; label: string };
 export interface FieldSpec {
 	name: string;

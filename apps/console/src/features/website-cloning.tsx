@@ -1,25 +1,23 @@
 import type { WebsiteEnvironmentKind } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Card, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { useEffect, useState } from 'react';
+import {
+	Card,
+	ErrorState,
+	FormField,
+	INPUT_CLASS,
+	LoadingState,
+	NavLink,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import { getCloneTargets, startWebsiteClone } from '@/lib/cloning.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite } from '@/lib/websites.functions';
-
-const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 
 export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 	const navigate = useNavigate();
@@ -80,9 +78,9 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 		},
 	});
 
-	if (siteQ.error) return <p role="alert">{siteQ.error.message}</p>;
+	if (siteQ.error) return <ErrorState error={siteQ.error} />;
 	if (!site || !targets) {
-		return <p className="text-sm text-muted-foreground">Loading website cloning targets...</p>;
+		return <LoadingState message="Loading website cloning targets…" />;
 	}
 
 	const crossServer = targetServerId !== '' && targetServerId !== site.serverId;
@@ -101,22 +99,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 					</Button>
 				}
 			/>
-			<Tabs
-				active={`/websites/${websiteId}`}
-				items={[
-					'overview',
-					'domains',
-					'wordpress',
-					'staging',
-					'security',
-					'settings',
-					'logs',
-					'activity',
-				].map((v) => ({
-					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-					href: `/websites/${websiteId}${v === 'overview' ? '' : `/${v}`}`,
-				}))}
-			/>
+			<WebsiteTabs id={websiteId} siteType={site.type} active="clone" />
 
 			{site.type !== 'wordpress' ? (
 				<Card title="Website cloning">
@@ -134,7 +117,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 				>
 					<Card title="Destination & domain">
 						<div className="space-y-4">
-							<Field label="Target server">
+							<FormField label="Target server">
 								<SearchableSelect
 									value={targetServerId}
 									onChange={(e) => setTargetServerId(e.target.value)}
@@ -146,42 +129,42 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 										</option>
 									))}
 								</SearchableSelect>
-							</Field>
+							</FormField>
 							{missingTargetDb && (
 								<p role="alert" className="text-sm text-destructive">
 									The selected target server does not have a ready MariaDB hosting
 									instance.
 								</p>
 							)}
-							<Field label="Cloned website name">
+							<FormField label="Cloned website name">
 								<Input
-									className={inputClass}
+									className={INPUT_CLASS}
 									required
 									value={name}
 									onChange={(e) => setName(e.target.value)}
 								/>
-							</Field>
-							<Field label="Cloned website title">
+							</FormField>
+							<FormField label="Cloned website title">
 								<Input
-									className={inputClass}
+									className={INPUT_CLASS}
 									value={title}
 									onChange={(e) => setTitle(e.target.value)}
 								/>
-							</Field>
-							<Field label="Target hostname">
+							</FormField>
+							<FormField label="Target hostname">
 								<Input
-									className={inputClass}
+									className={INPUT_CLASS}
 									required
 									value={hostname}
 									onChange={(e) => setHostname(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						</div>
 					</Card>
 
 					<Card title="Isolation & transfer method">
 						<div className="space-y-4">
-							<Field label="Target environment kind">
+							<FormField label="Target environment kind">
 								<SearchableSelect
 									value={environmentKind}
 									onChange={(e) =>
@@ -192,7 +175,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 									<option value="staging">Staging</option>
 									<option value="development">Development</option>
 								</SearchableSelect>
-							</Field>
+							</FormField>
 							<div className="rounded-md border p-3 text-sm text-muted-foreground">
 								{crossServer ? (
 									<p>
@@ -210,7 +193,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 								)}
 							</div>
 							{crossServer && (
-								<Field label="Portable S3 transfer repository">
+								<FormField label="Portable S3 transfer repository">
 									{missingS3Repo ? (
 										<p role="alert" className="text-sm text-destructive">
 											Cross-server cloning requires an initialized S3 backup
@@ -228,7 +211,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 											))}
 										</SearchableSelect>
 									)}
-								</Field>
+								</FormField>
 							)}
 						</div>
 					</Card>

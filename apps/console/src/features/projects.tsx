@@ -1,8 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScopedAccessCard } from '@/components/scoped-access-card';
-import { Badge, Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
+import {
+	Badge,
+	Card,
+	DataTable,
+	FormField,
+	INPUT_CLASS,
+	NavLink,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Box, Check, Globe, Plus, Server as ServerIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -19,17 +27,6 @@ import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 
 import { PhpDefault } from './php-management';
-
-const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 
 function serviceLabel(type: string): string {
 	switch (type) {
@@ -232,27 +229,27 @@ export function CreateProjectPage() {
 								description="Group websites, apps, and domains under a shared subscription workspace."
 							>
 								<div className="space-y-4">
-									<Field label="Project name">
+									<FormField label="Project name">
 										<Input
-											className={inputClass}
+											className={INPUT_CLASS}
 											required
 											value={name}
 											onChange={(e) => setName(e.target.value)}
 											placeholder="Acme Client Portal"
 										/>
-									</Field>
+									</FormField>
 
-									<Field label="Description (optional)">
+									<FormField label="Description (optional)">
 										<Input
-											className={inputClass}
+											className={INPUT_CLASS}
 											value={description}
 											onChange={(e) => setDescription(e.target.value)}
 											placeholder="Production & staging websites for Acme"
 										/>
-									</Field>
+									</FormField>
 
 									<div className="space-y-2">
-										<Field label="Default server">
+										<FormField label="Default server">
 											<SearchableSelect
 												aria-label="Default server"
 												value={effectiveServerId}
@@ -273,7 +270,7 @@ export function CreateProjectPage() {
 													</option>
 												))}
 											</SearchableSelect>
-										</Field>
+										</FormField>
 										{selectedServer && (
 											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 												<ServerIcon size={13} aria-hidden="true" />

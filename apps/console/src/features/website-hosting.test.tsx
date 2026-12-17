@@ -103,7 +103,8 @@ vi.mock('@tanstack/react-router', () => ({
 		return <a href={query ? `${to}?${query}` : to}>{children}</a>;
 	},
 }));
-vi.mock('@/components/shared/ui', () => ({
+vi.mock('@/components/shared/ui', async (original) => ({
+	...(await original<typeof import('@/components/shared/ui')>()),
 	Card: ({ title, children }: { title?: string; children: ReactNode }) => (
 		<section>
 			<h2>{title}</h2>

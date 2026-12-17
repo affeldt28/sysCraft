@@ -12,9 +12,11 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	Badge,
+	CopyButton,
 	DataTable,
 	FeedbackProvider,
 	FieldsForm,
+	FormField,
 	useFeedback,
 } from '@/components/shared/ui';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -182,5 +184,40 @@ describe('shared UI interactions', () => {
 		await user.click(screen.getByRole('button', { name: 'Reset' }));
 		expect(input.value).toBe('Updated from server');
 		expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+	});
+
+	it('associates implicit FormField labels and resets CopyButton when value changes', async () => {
+		const user = userEvent.setup();
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: { writeText },
+		});
+		const { rerender } = render(
+			<div>
+				<FormField label="Site domain" hint="Lowercase FQDN">
+					<input type="text" defaultValue="example.com" />
+				</FormField>
+				<CopyButton value="secret-1" label="Copy password" copiedLabel="Password copied" />
+			</div>,
+		);
+		expect((screen.getByLabelText('Site domain') as HTMLInputElement).value).toBe(
+			'example.com',
+		);
+		const copyBtn = screen.getByRole('button', { name: 'Copy password' });
+		await user.click(copyBtn);
+		expect(writeText).toHaveBeenCalledWith('secret-1');
+		expect(screen.getByRole('button', { name: 'Password copied' })).toBeTruthy();
+
+		// Changing value clears copied state automatically
+		rerender(
+			<div>
+				<FormField label="Site domain" hint="Lowercase FQDN">
+					<input type="text" defaultValue="example.com" />
+				</FormField>
+				<CopyButton value="secret-2" label="Copy password" copiedLabel="Password copied" />
+			</div>,
+		);
+		expect(screen.getByRole('button', { name: 'Copy password' })).toBeTruthy();
 	});
 });

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
+import { formatBytes } from '@/lib/format';
 import {
 	cancelDockerOperation,
 	getDockerInventory,
@@ -1151,7 +1152,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 						label: kind === 'images' ? 'Size' : 'Driver',
 						value: (r) =>
 							kind === 'images'
-								? `${((r.size ?? 0) / 1024 / 1024).toFixed(1)} MiB`
+								? formatBytes(r.size ?? 0, { unit: 'MiB' })
 								: (r.driver ?? 'Unknown'),
 					},
 					{

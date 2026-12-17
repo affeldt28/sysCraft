@@ -4,11 +4,12 @@ import type {
 	PublicEnvironmentVariable,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Badge, Card, DataTable, PageHeader, Tabs } from '@/components/shared/ui';
+import { useEffect, useState } from 'react';
+import { Badge, Card, DataTable, FormField, PageHeader } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import {
 	applyWebsiteEnvironment,
 	deleteEnvironmentVariable,
@@ -18,15 +19,6 @@ import {
 } from '@/lib/environments.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite } from '@/lib/websites.functions';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 
 export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	const cache = useQueryClient();
@@ -153,30 +145,6 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 
 	const site = siteQuery.data;
 	const isGit = Boolean(site?.runtime.git);
-	const tabNames = isGit
-		? [
-				'overview',
-				'domains',
-				'deployments',
-				'environments',
-				'files',
-				'settings',
-				'logs',
-				'activity',
-			]
-		: [
-				'overview',
-				'domains',
-				'wordpress',
-				'staging',
-				'maintenance',
-				'environments',
-				'files',
-				'security',
-				'settings',
-				'logs',
-				'activity',
-			];
 
 	return (
 		<>
@@ -202,13 +170,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 					</Button>
 				)}
 			</PageHeader>
-			<Tabs
-				active={`/websites/${id}/environments`}
-				items={tabNames.map((v) => ({
-					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-				}))}
-			/>
+			<WebsiteTabs id={id} siteType={site?.type} active="environments" />
 
 			{(siteQuery.error ||
 				envsQuery.error ||
@@ -253,7 +215,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Environment scope">
+							<FormField label="Environment scope">
 								<SearchableSelect
 									value={selectedName}
 									onChange={(e) =>
@@ -264,24 +226,24 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 									<option value="staging">Staging</option>
 									<option value="development">Development</option>
 								</SearchableSelect>
-							</Field>
-							<Field label="Display label">
+							</FormField>
+							<FormField label="Display label">
 								<Input
 									required
 									value={label}
 									onChange={(e) => setLabel(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						</div>
-						<Field label="Associated domains (comma-separated)">
+						<FormField label="Associated domains (comma-separated)">
 							<Input
 								value={domainsText}
 								onChange={(e) => setDomainsText(e.target.value)}
 								placeholder="app.example.com"
 							/>
-						</Field>
+						</FormField>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="CPU cores limit">
+							<FormField label="CPU cores limit">
 								<Input
 									type="number"
 									step="0.1"
@@ -290,8 +252,8 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 									value={cpuCores}
 									onChange={(e) => setCpuCores(e.target.value)}
 								/>
-							</Field>
-							<Field label="Memory limit (MiB)">
+							</FormField>
+							<FormField label="Memory limit (MiB)">
 								<Input
 									type="number"
 									min={256}
@@ -299,10 +261,10 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 									value={memoryMib}
 									onChange={(e) => setMemoryMib(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Access restriction">
+							<FormField label="Access restriction">
 								<SearchableSelect
 									value={accessMode}
 									onChange={(e) =>
@@ -316,23 +278,23 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 										Basic auth & IP allowlist
 									</option>
 								</SearchableSelect>
-							</Field>
-							<Field label="Allowed CIDRs">
+							</FormField>
+							<FormField label="Allowed CIDRs">
 								<Input
 									value={allowedCidrsText}
 									onChange={(e) => setAllowedCidrsText(e.target.value)}
 									placeholder="203.0.113.0/24"
 								/>
-							</Field>
+							</FormField>
 						</div>
 						{isGit && (
-							<Field label="Tracked deployment branch">
+							<FormField label="Tracked deployment branch">
 								<Input
 									value={autoDeployBranch}
 									onChange={(e) => setAutoDeployBranch(e.target.value)}
 									placeholder="main"
 								/>
-							</Field>
+							</FormField>
 						)}
 						<Button type="submit" disabled={saveEnv.isPending}>
 							{saveEnv.isPending ? 'Saving…' : 'Save environment settings'}
@@ -348,22 +310,22 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							saveVar.mutate();
 						}}
 					>
-						<Field label="Key (uppercase identifier)">
+						<FormField label="Key (uppercase identifier)">
 							<Input
 								required
 								value={varKey}
 								onChange={(e) => setVarKey(e.target.value)}
 								placeholder="DATABASE_URL"
 							/>
-						</Field>
-						<Field label="Value">
+						</FormField>
+						<FormField label="Value">
 							<Input
 								required
 								type={varIsSecret ? 'password' : 'text'}
 								value={varValue}
 								onChange={(e) => setVarValue(e.target.value)}
 							/>
-						</Field>
+						</FormField>
 						<label className="flex items-center gap-2 text-sm">
 							<Input
 								type="checkbox"

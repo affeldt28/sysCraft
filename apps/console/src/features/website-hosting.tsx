@@ -7,10 +7,19 @@ import {
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HostingTools } from '@/components/hosting-tools';
 import { ScopedAccessCard } from '@/components/scoped-access-card';
-import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import {
+	Badge,
+	Card,
+	CopyButton,
+	DataTable,
+	FormField,
+	INPUT_CLASS,
+	NavLink,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
 import {
@@ -23,7 +32,9 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import { getDatabaseInstances } from '@/lib/databases.functions';
+import { formatBytes } from '@/lib/format';
 import {
 	getInfrastructure,
 	getLiveContainer,
@@ -70,15 +81,6 @@ const defaults: WebsiteRuntime = {
 	memory_mib: 512,
 	restart_policy: 'unless-stopped',
 };
-const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
-	return (
-		<label className="block space-y-2 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 function RuntimeFields({
 	value,
 	onChange,
@@ -94,7 +96,7 @@ function RuntimeFields({
 }) {
 	return (
 		<div className="grid sm:grid-cols-2 gap-4">
-			<Field
+			<FormField
 				label={
 					<span className="inline-flex items-center gap-2">
 						PHP version
@@ -119,16 +121,16 @@ function RuntimeFields({
 						),
 					)}
 				</SearchableSelect>
-			</Field>
+			</FormField>
 			{(
 				[
 					{ key: 'memory_mib', label: 'Container memory (MiB)', min: 256, max: 16384 },
 					{ key: 'cpu_cores', label: 'CPU cores', min: 0.1, max: 16 },
 				] as const
 			).map((f) => (
-				<Field key={f.key} label={f.label}>
+				<FormField key={f.key} label={f.label}>
 					<Input
-						className={inputClass}
+						className={INPUT_CLASS}
 						type="number"
 						step={f.key === 'cpu_cores' ? 0.1 : 1}
 						min={f.min}
@@ -137,7 +139,7 @@ function RuntimeFields({
 						value={value[f.key]}
 						onChange={(e) => onChange({ ...value, [f.key]: Number(e.target.value) })}
 					/>
-				</Field>
+				</FormField>
 			))}
 			{(
 				[
@@ -151,9 +153,9 @@ function RuntimeFields({
 					},
 				] as const
 			).map((f) => (
-				<Field key={f.key} label={f.label}>
+				<FormField key={f.key} label={f.label}>
 					<Input
-						className={inputClass}
+						className={INPUT_CLASS}
 						type="number"
 						min={f.min}
 						max={f.max}
@@ -166,9 +168,9 @@ function RuntimeFields({
 							})
 						}
 					/>
-				</Field>
+				</FormField>
 			))}
-			<Field label="Restart policy">
+			<FormField label="Restart policy">
 				<SearchableSelect
 					value={value.restart_policy}
 					onChange={(e) =>
@@ -184,7 +186,7 @@ function RuntimeFields({
 						</option>
 					))}
 				</SearchableSelect>
-			</Field>
+			</FormField>
 			<label className="text-sm">
 				<Input
 					type="checkbox"
@@ -220,7 +222,7 @@ function WebsiteUsage({
 	const memory =
 		stats?.memory_used_bytes == null
 			? 'Unavailable'
-			: `${(stats.memory_used_bytes / 1024 / 1024).toFixed(1)} MiB`;
+			: formatBytes(stats.memory_used_bytes, { unit: 'MiB' });
 	return metric === 'cpu' ? (
 		<span>{cpu}</span>
 	) : metric === 'memory' ? (
@@ -444,28 +446,6 @@ function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
 	);
 }
 
-function ClipboardCopyIcon() {
-	return (
-		<svg viewBox="0 0 24 24" className="size-4" fill="none" aria-hidden="true">
-			<rect
-				x="9"
-				y="9"
-				width="11"
-				height="11"
-				rx="2"
-				stroke="currentColor"
-				strokeWidth="1.75"
-			/>
-			<path
-				d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"
-				stroke="currentColor"
-				strokeWidth="1.75"
-				strokeLinecap="round"
-			/>
-		</svg>
-	);
-}
-
 function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 	if (id === 'default-nginx') {
 		return (
@@ -672,7 +652,6 @@ export function CreateHostedWebsite({
 	const hostnameTouched = useRef(false);
 	const lastIdentityType = useRef<string | null>(null);
 	const [showPassword, setShowPassword] = useState(false);
-	const [copiedPassword, setCopiedPassword] = useState(false);
 	const [showAlias, setShowAlias] = useState(false);
 	const [showResources, setShowResources] = useState(false);
 	const hosts = useQuery({
@@ -857,9 +836,9 @@ export function CreateHostedWebsite({
 		placeholder?: string,
 		extraClassName?: string,
 	) => (
-		<Field label={label}>
+		<FormField label={label}>
 			<Input
-				className={`${inputClass}${extraClassName ? ` ${extraClassName}` : ''}`}
+				className={`${INPUT_CLASS}${extraClassName ? ` ${extraClassName}` : ''}`}
 				type={type}
 				required={required}
 				placeholder={placeholder}
@@ -871,11 +850,10 @@ export function CreateHostedWebsite({
 					const nextValue = e.target.value;
 					if (name === 'name' || name === 'title') identityTouched.current = true;
 					if (name === 'hostname') hostnameTouched.current = true;
-					if (name === 'adminPassword') setCopiedPassword(false);
 					setValues((prev) => ({ ...prev, [name]: nextValue }));
 				}}
 			/>
-		</Field>
+		</FormField>
 	);
 	const allWebsiteTypes = () =>
 		void navigate({
@@ -1055,7 +1033,7 @@ export function CreateHostedWebsite({
 											)}
 										</div>
 										<div className="grid gap-4 sm:grid-cols-2">
-											<Field label="Server">
+											<FormField label="Server">
 												<SearchableSelect
 													aria-label="Server"
 													value={effectiveServerId}
@@ -1075,7 +1053,7 @@ export function CreateHostedWebsite({
 														</option>
 													))}
 												</SearchableSelect>
-											</Field>
+											</FormField>
 											<DeploymentProjectPicker
 												value={values.projectId}
 												serverId={effectiveServerId}
@@ -1271,7 +1249,7 @@ export function CreateHostedWebsite({
 									</div>
 
 									<div className="space-y-2">
-										<Field label="Server">
+										<FormField label="Server">
 											<SearchableSelect
 												aria-label="Server"
 												value={effectiveServerId}
@@ -1295,7 +1273,7 @@ export function CreateHostedWebsite({
 													</option>
 												))}
 											</SearchableSelect>
-										</Field>
+										</FormField>
 										{selectedServer && (
 											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 												<ServerIcon size={13} aria-hidden="true" />
@@ -1319,7 +1297,7 @@ export function CreateHostedWebsite({
 
 									<div className="grid gap-4 sm:grid-cols-2">
 										<div className="space-y-1.5">
-											<Field label="Database instance">
+											<FormField label="Database instance">
 												<SearchableSelect
 													aria-label="Database instance"
 													value={effectiveDatabaseInstanceId}
@@ -1345,7 +1323,7 @@ export function CreateHostedWebsite({
 														</option>
 													))}
 												</SearchableSelect>
-											</Field>
+											</FormField>
 											{!dbInstances.isLoading &&
 												serverMariaDbInstances.length === 0 && (
 													<p className="text-xs text-muted-foreground">
@@ -1429,7 +1407,7 @@ export function CreateHostedWebsite({
 										{text('title', 'Site title')}
 									</div>
 									<div className="grid gap-4 sm:grid-cols-2">
-										<Field label="Site language">
+										<FormField label="Site language">
 											<SearchableSelect
 												aria-label="Site language"
 												value={values.language}
@@ -1454,7 +1432,7 @@ export function CreateHostedWebsite({
 													</option>
 												))}
 											</SearchableSelect>
-										</Field>
+										</FormField>
 										{text(
 											'description',
 											'Description',
@@ -1526,7 +1504,7 @@ export function CreateHostedWebsite({
 											>
 												<Input
 													id="wp-admin-password"
-													className={`${inputClass} pr-28 font-mono`}
+													className={`${INPUT_CLASS} pr-28 font-mono`}
 													type={showPassword ? 'text' : 'password'}
 													required
 													minLength={16}
@@ -1534,7 +1512,6 @@ export function CreateHostedWebsite({
 													autoComplete="new-password"
 													value={values.adminPassword}
 													onChange={(e) => {
-														setCopiedPassword(false);
 														setValues((prev) => ({
 															...prev,
 															adminPassword: e.target.value,
@@ -1565,42 +1542,14 @@ export function CreateHostedWebsite({
 															visible={showPassword}
 														/>
 													</Button>
-													<Button
-														type="button"
+													<CopyButton
+														value={values.adminPassword}
+														label="Copy password"
+														copiedLabel="Password copied"
 														variant="ghost"
 														size="icon"
-														aria-label={
-															copiedPassword
-																? 'Password copied'
-																: 'Copy password'
-														}
-														title={
-															copiedPassword
-																? 'Password copied'
-																: 'Copy password'
-														}
-														onClick={async () => {
-															try {
-																await navigator.clipboard?.writeText(
-																	values.adminPassword,
-																);
-																setCopiedPassword(true);
-															} catch {
-																setCopiedPassword(false);
-															}
-														}}
 														className="size-7 text-muted-foreground hover:text-foreground"
-													>
-														{copiedPassword ? (
-															<Check
-																size={15}
-																aria-hidden="true"
-																className="text-success"
-															/>
-														) : (
-															<ClipboardCopyIcon />
-														)}
-													</Button>
+													/>
 													<Button
 														type="button"
 														variant="ghost"
@@ -1608,7 +1557,6 @@ export function CreateHostedWebsite({
 														aria-label="Regenerate password"
 														title="Regenerate password"
 														onClick={() => {
-															setCopiedPassword(false);
 															setValues((prev) => ({
 																...prev,
 																adminPassword:
@@ -2065,41 +2013,6 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 	const isDefaultNginx = site.runtime.type === 'default-nginx';
 	const list = (kind: 'plugins' | 'themes') =>
 		Array.isArray(wp?.[kind]) ? (wp[kind] as Array<Record<string, string>>) : [];
-	const tabNames = gitConfig
-		? [
-				'overview',
-				'domains',
-				'deployments',
-				'environments',
-				'files',
-				'settings',
-				'logs',
-				'activity',
-			]
-		: isDefaultNginx
-			? [
-					'overview',
-					'domains',
-					'environments',
-					'files',
-					'security',
-					'settings',
-					'logs',
-					'activity',
-				]
-			: [
-					'overview',
-					'domains',
-					'wordpress',
-					'staging',
-					'maintenance',
-					'environments',
-					'files',
-					'security',
-					'settings',
-					'logs',
-					'activity',
-				];
 	return (
 		<>
 			<PageHeader
@@ -2143,13 +2056,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					</div>
 				}
 			/>
-			<Tabs
-				active={`/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`}
-				items={tabNames.map((v) => ({
-					label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-					href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-				}))}
-			/>
+			<WebsiteTabs id={id} siteType={site.type} active={tab} />
 			{site.environmentKind === 'staging' && site.sourceWebsiteId && (
 				<Card title="Staging environment">
 					<p className="mb-2 text-sm text-muted-foreground">
@@ -2189,7 +2096,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				)}
 			{tab === 'overview' && (
 				<div className="mb-5">
-					<HostingTools id={id} />
+					<HostingTools id={id} siteType={site.type} />
 					<WebsiteUsage
 						serverId={site.serverId}
 						containerId={observation?.container_id}
@@ -2310,14 +2217,14 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								});
 							}}
 						>
-							<Field label="Additional hostname">
+							<FormField label="Additional hostname">
 								<Input
 									value={alias}
 									required
 									maxLength={253}
 									onChange={(event) => setAlias(event.target.value)}
 								/>
-							</Field>
+							</FormField>
 							<Button type="submit" disabled={busy}>
 								Add alias
 							</Button>
@@ -2678,13 +2585,13 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								I understand this cannot be recovered automatically.
 							</label>
 						)}
-						<Field label={`Type ${site.name} to remove this website`}>
+						<FormField label={`Type ${site.name} to remove this website`}>
 							<Input
-								className={inputClass}
+								className={INPUT_CLASS}
 								value={confirmation}
 								onChange={(e) => setConfirmation(e.target.value)}
 							/>
-						</Field>
+						</FormField>
 						<Button
 							className="mt-4"
 							disabled={
@@ -2933,7 +2840,7 @@ function DomainDns({
 						onCrossSiteRedirect(destination, permanent);
 					}}
 				>
-					<Field label="Redirect destination website">
+					<FormField label="Redirect destination website">
 						<SearchableSelect
 							value={destination}
 							onChange={(event) => setDestination(event.target.value)}
@@ -2946,7 +2853,7 @@ function DomainDns({
 								</option>
 							))}
 						</SearchableSelect>
-					</Field>
+					</FormField>
 					<label className="flex items-center gap-2">
 						<Input
 							type="checkbox"
@@ -2965,7 +2872,7 @@ function DomainDns({
 				</form>
 			)}
 			{onPromote && (
-				<Field label="Former primary HTTP routing">
+				<FormField label="Former primary HTTP routing">
 					<SearchableSelect
 						value={formerPrimary}
 						onChange={(event) => setFormerPrimary(event.target.value)}
@@ -2974,7 +2881,7 @@ function DomainDns({
 						<option value="temporary">Redirect temporarily</option>
 						<option value="permanent">Redirect permanently</option>
 					</SearchableSelect>
-				</Field>
+				</FormField>
 			)}
 			{onPromote && (
 				<Button

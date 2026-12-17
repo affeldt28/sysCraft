@@ -1,4 +1,4 @@
-import { Activity, Globe, Settings, Shield, Terminal } from '@/components/ui/icons';
+import { Activity, ArrowUpRight, Globe, Settings, Shield, Terminal } from '@/components/ui/icons';
 import { NavLink } from './shared/ui';
 
 const tools = [
@@ -14,6 +14,12 @@ const tools = [
 		page: 'wordpress',
 		icon: Terminal,
 	},
+	{
+		label: 'Deployments',
+		description: 'Builds and revisions',
+		page: 'deployments',
+		icon: ArrowUpRight,
+	},
 	{ label: 'Security', description: 'Protection and access', page: 'security', icon: Shield },
 	{
 		label: 'Hosting settings',
@@ -24,13 +30,26 @@ const tools = [
 	{ label: 'Logs', description: 'Requests and diagnostics', page: 'logs', icon: Activity },
 ];
 
-export function HostingTools({ id }: { id: string }) {
+export function HostingTools({ id, siteType }: { id: string; siteType?: string }) {
+	const isGit = siteType === 'git-static' || siteType === 'git-docker';
+	const visibleTools = tools
+		.filter((tool) => {
+			if (tool.page === 'wordpress') return !siteType || siteType === 'wordpress';
+			if (tool.page === 'deployments') return isGit;
+			if (tool.page === 'security') return !isGit;
+			return true;
+		})
+		.map((tool) =>
+			tool.page === 'settings' && isGit
+				? { ...tool, description: 'Runtime and build settings' }
+				: tool,
+		);
 	return (
 		<section
 			className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] overflow-hidden rounded-lg border bg-card md:mb-6"
 			aria-label="Website management tools"
 		>
-			{tools.map((tool) => (
+			{visibleTools.map((tool) => (
 				<NavLink
 					key={tool.page}
 					href={`/websites/${id}/${tool.page}`}

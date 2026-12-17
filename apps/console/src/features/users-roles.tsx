@@ -6,11 +6,12 @@ import {
 	type PublicUserSummary,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
 	Badge,
 	Card,
 	DataTable,
+	FormField,
 	Modal,
 	PageHeader,
 	Tabs,
@@ -61,16 +62,6 @@ function slugifyRoleName(name: string): string {
 		.replace(/^[^a-z]+/, '')
 		.replace(/-+$/g, '')
 		.slice(0, 40);
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span className="font-medium text-foreground">{label}</span>
-			{children}
-			{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
-		</label>
-	);
 }
 
 function PermissionSelector({
@@ -699,15 +690,15 @@ export function UsersAndRolesPage() {
 						createUserMut.mutate();
 					}}
 				>
-					<Field label="Name">
+					<FormField label="Name">
 						<Input
 							required
 							value={newName}
 							onChange={(event) => setNewName(event.target.value)}
 							placeholder="Jane Webmaster"
 						/>
-					</Field>
-					<Field label="Email">
+					</FormField>
+					<FormField label="Email">
 						<Input
 							required
 							type="email"
@@ -715,8 +706,8 @@ export function UsersAndRolesPage() {
 							onChange={(event) => setNewEmail(event.target.value)}
 							placeholder="jane@example.com"
 						/>
-					</Field>
-					<Field label="Password" hint="Minimum 12 characters.">
+					</FormField>
+					<FormField label="Password" hint="Minimum 12 characters.">
 						<div className="flex gap-2">
 							<Input
 								required
@@ -734,8 +725,8 @@ export function UsersAndRolesPage() {
 								Generate
 							</Button>
 						</div>
-					</Field>
-					<Field
+					</FormField>
+					<FormField
 						label="Global role"
 						hint="Scoped User grants no global access; assign projects or websites after creation."
 					>
@@ -750,7 +741,7 @@ export function UsersAndRolesPage() {
 								</option>
 							))}
 						</SearchableSelect>
-					</Field>
+					</FormField>
 					{createUserMut.error && (
 						<p role="alert" className="text-xs text-destructive">
 							{createUserMut.error.message}
@@ -792,22 +783,22 @@ export function UsersAndRolesPage() {
 						});
 					}}
 				>
-					<Field label="Name">
+					<FormField label="Name">
 						<Input
 							required
 							value={editName}
 							onChange={(event) => setEditName(event.target.value)}
 						/>
-					</Field>
-					<Field label="Email">
+					</FormField>
+					<FormField label="Email">
 						<Input
 							required
 							type="email"
 							value={editEmail}
 							onChange={(event) => setEditEmail(event.target.value)}
 						/>
-					</Field>
-					<Field label="Global role">
+					</FormField>
+					<FormField label="Global role">
 						<SearchableSelect
 							aria-label="Edit global role"
 							value={editRole}
@@ -820,7 +811,7 @@ export function UsersAndRolesPage() {
 								</option>
 							))}
 						</SearchableSelect>
-					</Field>
+					</FormField>
 					{updateUserMut.error && (
 						<p role="alert" className="text-xs text-destructive">
 							{updateUserMut.error.message}
@@ -856,7 +847,7 @@ export function UsersAndRolesPage() {
 						resetPasswordMut.mutate();
 					}}
 				>
-					<Field label="New password" hint="Minimum 12 characters.">
+					<FormField label="New password" hint="Minimum 12 characters.">
 						<div className="flex gap-2">
 							<Input
 								required
@@ -874,7 +865,7 @@ export function UsersAndRolesPage() {
 								Generate
 							</Button>
 						</div>
-					</Field>
+					</FormField>
 					{resetPasswordMut.error && (
 						<p role="alert" className="text-xs text-destructive">
 							{resetPasswordMut.error.message}
@@ -977,7 +968,7 @@ export function UsersAndRolesPage() {
 							</Button>
 						</div>
 
-						<Field label={scopeType === 'project' ? 'Project' : 'Website'}>
+						<FormField label={scopeType === 'project' ? 'Project' : 'Website'}>
 							<SearchableSelect
 								aria-label="Assignment target"
 								value={targetId}
@@ -999,9 +990,9 @@ export function UsersAndRolesPage() {
 											</option>
 										))}
 							</SearchableSelect>
-						</Field>
+						</FormField>
 
-						<Field label="Assigned role">
+						<FormField label="Assigned role">
 							<SearchableSelect
 								aria-label="Assignment role"
 								value={scopedRoleId}
@@ -1014,7 +1005,7 @@ export function UsersAndRolesPage() {
 									</option>
 								))}
 							</SearchableSelect>
-						</Field>
+						</FormField>
 
 						{(assignScopeMut.error || removeAssignmentMut.error) && (
 							<p role="alert" className="text-xs text-destructive">
@@ -1058,7 +1049,7 @@ export function UsersAndRolesPage() {
 					}}
 				>
 					<div className="grid gap-3 sm:grid-cols-2">
-						<Field label="Role name">
+						<FormField label="Role name">
 							<Input
 								required
 								value={roleName}
@@ -1071,8 +1062,8 @@ export function UsersAndRolesPage() {
 								}}
 								placeholder="Content Editor"
 							/>
-						</Field>
-						<Field label="Role identifier">
+						</FormField>
+						<FormField label="Role identifier">
 							<Input
 								required
 								disabled={Boolean(editingRole)}
@@ -1083,15 +1074,15 @@ export function UsersAndRolesPage() {
 								}}
 								placeholder="content-editor"
 							/>
-						</Field>
+						</FormField>
 					</div>
-					<Field label="Description">
+					<FormField label="Description">
 						<Input
 							value={roleDescription}
 							onChange={(event) => setRoleDescription(event.target.value)}
 							placeholder="Can manage files and WordPress updates without deleting sites."
 						/>
-					</Field>
+					</FormField>
 
 					<PermissionSelector
 						selected={rolePermissions}

@@ -4,12 +4,23 @@ import type {
 	PublicGitCredential,
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+	Badge,
+	Card,
+	DataTable,
+	ErrorState,
+	FormField,
+	INPUT_CLASS,
+	Modal,
+	NavLink,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import {
 	createGitCredential,
 	createGitWebsite,
@@ -28,17 +39,6 @@ import { getWebsite } from '@/lib/websites.functions';
 
 import { DeploymentProjectPicker } from './deployment-project-picker';
 
-const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
-
 function parseEnvLines(raw: string): Record<string, string> {
 	const result: Record<string, string> = {};
 	for (const line of raw.split('\n')) {
@@ -51,27 +51,6 @@ function parseEnvLines(raw: string): Record<string, string> {
 		if (key) result[key] = value;
 	}
 	return result;
-}
-
-export function GitWebsiteTabs({ id, active }: { id: string; active: string }) {
-	return (
-		<Tabs
-			active={active}
-			items={[
-				'overview',
-				'domains',
-				'deployments',
-				'environments',
-				'files',
-				'settings',
-				'logs',
-				'activity',
-			].map((tab) => ({
-				label: tab[0]!.toUpperCase() + tab.slice(1),
-				href: `/websites/${id}${tab === 'overview' ? '' : `/${tab}`}`,
-			}))}
-		/>
-	);
 }
 
 function DeploymentLogModal({
@@ -289,15 +268,15 @@ export function GitDeploymentsConsole({
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Application name">
+							<FormField label="Application name">
 								<Input
 									required
 									value={appName}
 									onChange={(e) => setAppName(e.target.value)}
 									placeholder="docs-site"
 								/>
-							</Field>
-							<Field label="Domain">
+							</FormField>
+							<FormField label="Domain">
 								<Input
 									required
 									value={hostname}
@@ -309,10 +288,10 @@ export function GitDeploymentsConsole({
 										defaultDomain ? `app.${defaultDomain}` : 'docs.example.com'
 									}
 								/>
-							</Field>
+							</FormField>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Target server">
+							<FormField label="Target server">
 								<SearchableSelect
 									value={effectiveServerId}
 									onChange={(e) => {
@@ -328,13 +307,13 @@ export function GitDeploymentsConsole({
 										</option>
 									))}
 								</SearchableSelect>
-							</Field>
+							</FormField>
 							<DeploymentProjectPicker
 								value={projectId}
 								onChange={setProjectId}
 								serverId={effectiveServerId}
 							/>
-							<Field label="Build strategy">
+							<FormField label="Build strategy">
 								<SearchableSelect
 									value={buildStrategy}
 									onChange={(e) =>
@@ -344,32 +323,32 @@ export function GitDeploymentsConsole({
 									<option value="static">Static site build</option>
 									<option value="dockerfile">Dockerfile build</option>
 								</SearchableSelect>
-							</Field>
+							</FormField>
 						</div>
-						<Field label="Repository URL (HTTPS or SSH)">
+						<FormField label="Repository URL (HTTPS or SSH)">
 							<Input
 								required
 								value={repoUrl}
 								onChange={(e) => setRepoUrl(e.target.value)}
 								placeholder="https://git.example.org/org/app.git"
 							/>
-						</Field>
+						</FormField>
 						<div className="grid gap-3 sm:grid-cols-3">
-							<Field label="Branch">
+							<FormField label="Branch">
 								<Input
 									required
 									value={branch}
 									onChange={(e) => setBranch(e.target.value)}
 								/>
-							</Field>
-							<Field label="Tag (optional)">
+							</FormField>
+							<FormField label="Tag (optional)">
 								<Input
 									value={tag}
 									onChange={(e) => setTag(e.target.value)}
 									placeholder="v1.0.0"
 								/>
-							</Field>
-							<Field label="Repository credential">
+							</FormField>
+							<FormField label="Repository credential">
 								<SearchableSelect
 									value={credentialId}
 									onChange={(e) => setCredentialId(e.target.value)}
@@ -381,44 +360,44 @@ export function GitDeploymentsConsole({
 										</option>
 									))}
 								</SearchableSelect>
-							</Field>
+							</FormField>
 						</div>
 						{buildStrategy === 'static' ? (
 							<div className="grid gap-3 sm:grid-cols-3">
-								<Field label="Root directory">
+								<FormField label="Root directory">
 									<Input
 										value={rootDirectory}
 										onChange={(e) => setRootDirectory(e.target.value)}
 									/>
-								</Field>
-								<Field label="Build command">
+								</FormField>
+								<FormField label="Build command">
 									<Input
 										value={buildCommand}
 										onChange={(e) => setBuildCommand(e.target.value)}
 									/>
-								</Field>
-								<Field label="Output directory">
+								</FormField>
+								<FormField label="Output directory">
 									<Input
 										value={outputDirectory}
 										onChange={(e) => setOutputDirectory(e.target.value)}
 									/>
-								</Field>
+								</FormField>
 							</div>
 						) : (
 							<div className="grid gap-3 sm:grid-cols-3">
-								<Field label="Root directory">
+								<FormField label="Root directory">
 									<Input
 										value={rootDirectory}
 										onChange={(e) => setRootDirectory(e.target.value)}
 									/>
-								</Field>
-								<Field label="Dockerfile path">
+								</FormField>
+								<FormField label="Dockerfile path">
 									<Input
 										value={dockerfilePath}
 										onChange={(e) => setDockerfilePath(e.target.value)}
 									/>
-								</Field>
-								<Field label="Container port">
+								</FormField>
+								<FormField label="Container port">
 									<Input
 										type="number"
 										min={1}
@@ -426,25 +405,25 @@ export function GitDeploymentsConsole({
 										value={port}
 										onChange={(e) => setPort(e.target.value)}
 									/>
-								</Field>
+								</FormField>
 							</div>
 						)}
 						{buildStrategy === 'static' && (
-							<Field label="Builder container image">
+							<FormField label="Builder container image">
 								<Input
 									value={buildImage}
 									onChange={(e) => setBuildImage(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						)}
-						<Field label="Environment variables (KEY=value per line, encrypted at rest)">
+						<FormField label="Environment variables (KEY=value per line, encrypted at rest)">
 							<textarea
-								className={`${inputClass} min-h-20 font-mono text-xs`}
+								className={`${INPUT_CLASS} min-h-20 font-mono text-xs`}
 								value={envLines}
 								onChange={(e) => setEnvLines(e.target.value)}
 								placeholder="NODE_ENV=production"
 							/>
-						</Field>
+						</FormField>
 						<Button type="submit" disabled={deploySite.isPending || !effectiveServerId}>
 							{deploySite.isPending ? 'Queuing deployment…' : 'Create & deploy'}
 						</Button>
@@ -460,15 +439,15 @@ export function GitDeploymentsConsole({
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Credential name">
+							<FormField label="Credential name">
 								<Input
 									required
 									value={credName}
 									onChange={(e) => setCredName(e.target.value)}
 									placeholder="Private deploy token"
 								/>
-							</Field>
-							<Field label="Authentication type">
+							</FormField>
+							<FormField label="Authentication type">
 								<SearchableSelect
 									value={credAuthType}
 									onChange={(e) =>
@@ -478,43 +457,43 @@ export function GitDeploymentsConsole({
 									<option value="https_token">HTTPS token</option>
 									<option value="ssh_key">SSH private key</option>
 								</SearchableSelect>
-							</Field>
+							</FormField>
 						</div>
 						{credAuthType === 'https_token' ? (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<Field label="Username (optional)">
+								<FormField label="Username (optional)">
 									<Input
 										value={credUsername}
 										onChange={(e) => setCredUsername(e.target.value)}
 										placeholder="oauth2"
 									/>
-								</Field>
-								<Field label="Access token">
+								</FormField>
+								<FormField label="Access token">
 									<Input
 										required
 										type="password"
 										value={credToken}
 										onChange={(e) => setCredToken(e.target.value)}
 									/>
-								</Field>
+								</FormField>
 							</div>
 						) : (
 							<>
-								<Field label="SSH private key">
+								<FormField label="SSH private key">
 									<textarea
 										required
-										className={`${inputClass} min-h-24 font-mono text-xs`}
+										className={`${INPUT_CLASS} min-h-24 font-mono text-xs`}
 										value={credSshKey}
 										onChange={(e) => setCredSshKey(e.target.value)}
 									/>
-								</Field>
-								<Field label="SSH known_hosts entry (recommended)">
+								</FormField>
+								<FormField label="SSH known_hosts entry (recommended)">
 									<Input
 										value={credKnownHosts}
 										onChange={(e) => setCredKnownHosts(e.target.value)}
 										placeholder="git.example.org ssh-ed25519 AAAA..."
 									/>
-								</Field>
+								</FormField>
 							</>
 						)}
 						<Button type="submit" variant="outline" disabled={saveCredential.isPending}>
@@ -708,18 +687,13 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 						: undefined
 				}
 			/>
-			<GitWebsiteTabs id={id} active={`/websites/${id}/deployments`} />
+			<WebsiteTabs id={id} siteType={site?.type ?? 'git-docker'} active="deployments" />
 
 			{(siteQuery.error || historyQuery.error || trigger.error || rollback.error) && (
-				<p
-					className="mb-4 rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive"
-					role="alert"
-				>
-					{
-						(siteQuery.error ?? historyQuery.error ?? trigger.error ?? rollback.error)
-							?.message
-					}
-				</p>
+				<ErrorState
+					error={siteQuery.error ?? historyQuery.error ?? trigger.error ?? rollback.error}
+					className="mb-4"
+				/>
 			)}
 
 			{site?.runtime.git && (
@@ -731,27 +705,27 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 							trigger.mutate();
 						}}
 					>
-						<Field label="Branch">
+						<FormField label="Branch">
 							<Input
 								value={branch}
 								onChange={(e) => setBranch(e.target.value)}
 								placeholder={site.runtime.git.branch}
 							/>
-						</Field>
-						<Field label="Tag (optional)">
+						</FormField>
+						<FormField label="Tag (optional)">
 							<Input
 								value={tag}
 								onChange={(e) => setTag(e.target.value)}
 								placeholder="v1.0.1"
 							/>
-						</Field>
-						<Field label="Commit SHA (optional)">
+						</FormField>
+						<FormField label="Commit SHA (optional)">
 							<Input
 								value={commitSha}
 								onChange={(e) => setCommitSha(e.target.value)}
 								placeholder="abc1234"
 							/>
-						</Field>
+						</FormField>
 						<Button type="submit" disabled={trigger.isPending}>
 							{trigger.isPending ? 'Queuing…' : 'Deploy revision'}
 						</Button>

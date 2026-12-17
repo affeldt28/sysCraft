@@ -23,11 +23,11 @@ import {
 	runFleetOperation,
 	updateServerLabels,
 } from '@/lib/fleet.functions';
+import { formatBytes } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
 
 function formatGiB(bytes: number | null | undefined) {
-	if (bytes == null) return 'Unavailable';
-	return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GiB`;
+	return formatBytes(bytes, { unit: 'GiB' });
 }
 
 function parseLabelLines(raw: string): Record<string, string> {

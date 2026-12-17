@@ -1,10 +1,20 @@
 import type { MaintenanceUpdateMode } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Badge, Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { useEffect, useState } from 'react';
+import {
+	Badge,
+	Card,
+	DataTable,
+	ErrorState,
+	FormField,
+	NavLink,
+	PageHeader,
+	Tabs,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { WebsiteTabs } from '@/components/website-tabs';
 import {
 	getMaintenanceOverview,
 	getWebsiteMaintenance,
@@ -12,15 +22,6 @@ import {
 	upsertMaintenancePolicy,
 } from '@/lib/maintenance.functions';
 import { unwrap } from '@/lib/providers';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<label className="block space-y-1.5 text-sm">
-			<span>{label}</span>
-			{children}
-		</label>
-	);
-}
 
 function MaintenanceTabs({ tab }: { tab: 'overview' | 'schedules' | 'history' }) {
 	return (
@@ -31,30 +32,6 @@ function MaintenanceTabs({ tab }: { tab: 'overview' | 'schedules' | 'history' })
 				{ label: 'Schedules', href: '/maintenance/schedules' },
 				{ label: 'History', href: '/maintenance/history' },
 			]}
-		/>
-	);
-}
-
-function WordPressTabs({ id, active }: { id: string; active: string }) {
-	return (
-		<Tabs
-			active={active}
-			items={[
-				'overview',
-				'domains',
-				'wordpress',
-				'staging',
-				'maintenance',
-				'environments',
-				'files',
-				'security',
-				'settings',
-				'logs',
-				'activity',
-			].map((v) => ({
-				label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
-				href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
-			}))}
 		/>
 	);
 }
@@ -343,15 +320,17 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 					</Button>
 				</div>
 			</PageHeader>
-			<WordPressTabs id={id} active={`/websites/${id}/maintenance`} />
+			<WebsiteTabs
+				id={id}
+				siteType={query.data?.website.type ?? 'wordpress'}
+				active="maintenance"
+			/>
 
 			{(query.error || savePolicy.error || triggerRun.error) && (
-				<p
-					className="mb-4 rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive"
-					role="alert"
-				>
-					{(query.error ?? savePolicy.error ?? triggerRun.error)?.message}
-				</p>
+				<ErrorState
+					error={query.error ?? savePolicy.error ?? triggerRun.error}
+					className="mb-4"
+				/>
 			)}
 
 			<div className="mb-5 grid gap-5 lg:grid-cols-2">
@@ -373,22 +352,22 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 							Enable scheduled maintenance window
 						</label>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<Field label="Cron expression">
+							<FormField label="Cron expression">
 								<Input
 									required
 									value={scheduleCron}
 									onChange={(e) => setScheduleCron(e.target.value)}
 									placeholder="0 3 * * 0"
 								/>
-							</Field>
-							<Field label="Timezone">
+							</FormField>
+							<FormField label="Timezone">
 								<Input
 									required
 									value={timezone}
 									onChange={(e) => setTimezone(e.target.value)}
 									placeholder="UTC"
 								/>
-							</Field>
+							</FormField>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-3">
 							{(
@@ -398,7 +377,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 									['Themes', themeMode, setThemeMode],
 								] as const
 							).map(([label, val, setter]) => (
-								<Field key={label} label={label}>
+								<FormField key={label} label={label}>
 									<SearchableSelect
 										value={val}
 										onChange={(e) =>
@@ -409,7 +388,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 										<option value="notify">Notify on updates</option>
 										<option value="auto">Scheduled automatic</option>
 									</SearchableSelect>
-								</Field>
+								</FormField>
 							))}
 						</div>
 						<label className="flex items-center gap-2 text-sm">
@@ -436,7 +415,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 							Require recent completed backup before automatic updates
 						</label>
 						{requireBackup && (
-							<Field label="Maximum backup age (hours)">
+							<FormField label="Maximum backup age (hours)">
 								<Input
 									type="number"
 									min={1}
@@ -444,7 +423,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 									value={backupMaxAgeHours}
 									onChange={(e) => setBackupMaxAgeHours(e.target.value)}
 								/>
-							</Field>
+							</FormField>
 						)}
 						<Button type="submit" disabled={savePolicy.isPending}>
 							{savePolicy.isPending ? 'Saving…' : 'Save policy'}

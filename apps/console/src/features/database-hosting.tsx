@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
 	Card,
+	CopyButton,
 	DataTable,
 	Field,
 	FieldsForm,
@@ -27,6 +28,7 @@ import {
 	mutateDatabaseInstance,
 	revealDatabasePassword,
 } from '@/lib/databases.functions';
+import { formatBytes } from '@/lib/format';
 import { getDockerOwnership, getInfrastructure } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
@@ -282,9 +284,10 @@ export function DatabaseHosting({
 								? 'Unavailable'
 								: `${selected.observation.container_metrics.cpu_percent.toFixed(1)}%`}{' '}
 							· Memory:{' '}
-							{selected.observation?.container_metrics?.memory_used_bytes == null
-								? 'Unavailable'
-								: `${Math.round(selected.observation.container_metrics.memory_used_bytes / 1024 / 1024)} MiB`}
+							{formatBytes(
+								selected.observation?.container_metrics?.memory_used_bytes,
+								{ unit: 'MiB', decimals: 0 },
+							)}
 						</p>
 						<div className="flex gap-2 mt-4">
 							<Button
@@ -433,16 +436,11 @@ export function DatabaseHosting({
 									{selected.engine === 'mariadb' ? 3306 : 5432}
 								</p>
 								<p>Database: {logical.name} · Private Docker network</p>
-								<Button
-									variant="outline"
-									onClick={() =>
-										void navigator.clipboard.writeText(
-											`Host: ${selected.observation?.hostname ?? 'Unavailable'}\nPort: ${selected.engine === 'mariadb' ? 3306 : 5432}\nDatabase: ${logical.name}\nNetwork: private Docker`,
-										)
-									}
-								>
-									Copy connection details
-								</Button>
+								<CopyButton
+									text="Copy connection details"
+									label="Copy connection details"
+									value={`Host: ${selected.observation?.hostname ?? 'Unavailable'}\nPort: ${selected.engine === 'mariadb' ? 3306 : 5432}\nDatabase: ${logical.name}\nNetwork: private Docker`}
+								/>
 								<p className="text-sm">
 									Passwords are never included in database details. Connect an
 									application through an explicit deployment operation.
@@ -450,10 +448,11 @@ export function DatabaseHosting({
 							</Card>
 							<Card title="Database storage">
 								<p>
-									{catalog.data?.databases.find((d) => d.id === logical.id)
-										?.information?.bytes == null
-										? 'Unavailable'
-										: `${(catalog.data.databases.find((d) => d.id === logical.id)!.information!.bytes / 1024 / 1024).toFixed(1)} MiB`}{' '}
+									{formatBytes(
+										catalog.data?.databases.find((d) => d.id === logical.id)
+											?.information?.bytes,
+										{ unit: 'MiB' },
+									)}{' '}
 									· Connections:{' '}
 									{catalog.data?.databases.find((d) => d.id === logical.id)
 										?.information?.connections ?? 'Unavailable'}

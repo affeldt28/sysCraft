@@ -24,6 +24,7 @@ import {
 import { ThemeSelect } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import {
 	getInfrastructure,
 	getLiveServer,
@@ -47,8 +48,7 @@ import { HostPackages } from './host-packages';
 
 const pct = (value: number | null | undefined) =>
 	value == null ? 'Unavailable' : `${value.toFixed(1)}%`;
-const bytes = (value: number | null | undefined) =>
-	value == null ? 'Unavailable' : `${(value / 1024 / 1024).toFixed(1)} MiB`;
+const bytes = (value: number | null | undefined) => formatBytes(value, { unit: 'MiB' });
 function useOverview() {
 	return useQuery({
 		queryKey: keys.overview,
@@ -191,7 +191,7 @@ export function LiveDashboard() {
 							{row.error && (
 								<p role="alert">
 									Agent unavailable · {row.error.replaceAll('_', ' ')} · Last
-									success {row.server.lastConnectedAt ?? 'never'}
+									success {formatDateTime(row.server.lastConnectedAt, 'never')}
 								</p>
 							)}
 							<Metrics metrics={row.metrics} />
@@ -252,7 +252,7 @@ export function LiveServers() {
 						{
 							key: 'updated',
 							label: 'Last successful connection',
-							value: (row) => row.lastConnectedAt ?? 'Never',
+							value: (row) => formatDateTime(row.lastConnectedAt, 'Never'),
 						},
 					]}
 				/>
@@ -354,7 +354,7 @@ export function LiveServer({ id, tab }: { id: string; tab: string }) {
 					{data.error && (
 						<p role="alert">
 							Agent unavailable. Last successful connection:{' '}
-							{data.server.lastConnectedAt ?? 'Never'}
+							{formatDateTime(data.server.lastConnectedAt, 'Never')}
 						</p>
 					)}
 					{tab === 'settings' ? (

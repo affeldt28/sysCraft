@@ -12,6 +12,7 @@ import {
 	mutateBackupRepository,
 	saveBackupSchedule,
 } from '@/lib/backups.functions';
+import { formatBytes } from '@/lib/format';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
 import { OperationPanel } from './docker-management';
@@ -657,10 +658,7 @@ export function BackupHosting({
 						{
 							key: 'size',
 							label: 'Captured data',
-							value: (r) =>
-								r.bytes == null
-									? 'Unavailable'
-									: `${(r.bytes / 1048576).toFixed(1)} MiB`,
+							value: (r) => formatBytes(r.bytes, { unit: 'MiB' }),
 						},
 						{ key: 'error', label: 'Failure', value: (r) => r.errorCode ?? '—' },
 					]}
