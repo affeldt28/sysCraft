@@ -512,10 +512,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 	return (
 		<SidebarProvider collapsed={collapsed}>
-			<a
-				className="fixed -top-[100px] left-3 z-110 bg-card p-3 focus:top-3"
-				href="#main-content"
-			>
+			<a className="fixed -top-25 left-3 z-110 bg-card p-3 focus:top-3" href="#main-content">
 				Skip to content
 			</a>
 			<Sidebar collapsed={collapsed}>{sidebar(collapsed)}</Sidebar>
@@ -627,7 +624,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					id="main-content"
 					className="mx-auto w-full max-w-[1540px] flex-1 px-4 py-6 md:px-6 md:pt-7 md:pb-10 min-[68.8125rem]:px-8"
 				>
-					<div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:gap-6 [&>*]:my-0 [&>*]:min-w-0 [&>[data-slot=button]]:justify-self-start">
+					<div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:gap-6 *:my-0 *:min-w-0 *:data-[slot=button]:justify-self-start">
 						{children}
 					</div>
 				</main>
@@ -686,7 +683,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<div
 					role="listbox"
 					aria-label="Search results"
-					className="max-h-[350px] overflow-auto [&>a]:flex [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-md [&>a]:p-3 [&>a]:text-[13px] [&>a:hover]:bg-muted"
+					className="max-h-87.5 overflow-auto [&>a]:flex [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-md [&>a]:p-3 [&>a]:text-[13px] [&>a:hover]:bg-muted"
 				>
 					{sectionResults.map((item, idx) => (
 						<NavLink

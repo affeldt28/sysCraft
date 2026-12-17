@@ -227,7 +227,7 @@ function ScopedAccessCardContent({
 								assignMut.mutate();
 							}}
 						>
-							<label className="min-w-[200px] flex-1 space-y-1 text-xs">
+							<label className="min-w-50 flex-1 space-y-1 text-xs">
 								<span className="font-medium text-muted-foreground">User</span>
 								<SearchableSelect
 									aria-label="Team member"
@@ -242,7 +242,7 @@ function ScopedAccessCardContent({
 									))}
 								</SearchableSelect>
 							</label>
-							<label className="min-w-[180px] flex-1 space-y-1 text-xs">
+							<label className="min-w-45 flex-1 space-y-1 text-xs">
 								<span className="font-medium text-muted-foreground">
 									{scopeType === 'project' ? 'Project role' : 'Website role'}
 								</span>

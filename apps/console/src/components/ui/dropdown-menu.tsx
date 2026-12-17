@@ -15,7 +15,7 @@ export function DropdownMenuContent({
 			<DropdownMenuPrimitive.Content
 				data-slot="dropdown-menu-content"
 				className={cn(
-					'z-90 min-w-[180px] rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft',
+					'z-90 min-w-45 rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft',
 					className,
 				)}
 				sideOffset={sideOffset}

@@ -81,7 +81,7 @@ export function PageHeader({
 	children?: ReactNode;
 }) {
 	return (
-		<div className="mb-5 flex flex-col items-start justify-between gap-[18px] md:mb-6 md:flex-row md:items-center md:max-[68.8125rem]:flex-wrap max-md:[&>div]:min-w-0 max-md:[&>div]:max-w-full max-md:[&_h1]:wrap-anywhere max-md:[&_h1]:text-[1.45rem]">
+		<div className="mb-5 flex flex-col items-start justify-between gap-4.5 md:mb-6 md:flex-row md:items-center md:max-[68.8125rem]:flex-wrap max-md:[&>div]:min-w-0 max-md:[&>div]:max-w-full max-md:[&_h1]:wrap-anywhere max-md:[&_h1]:text-[1.45rem]">
 			<div>
 				<h1>{title}</h1>
 				{description && <p className="text-muted-foreground mt-2 text-sm">{description}</p>}
@@ -178,12 +178,12 @@ export function Badge({ status, tone }: { status: string; tone?: BadgeTone }) {
 }
 export function Usage({ value, label }: { value: number; label?: string }) {
 	return (
-		<div className="min-w-[85px] max-w-[180px]">
+		<div className="min-w-21.25 max-w-45">
 			<div className="flex justify-between gap-4 text-xs">
 				<span>{label}</span>
 				<span className="tabular-nums">{value}%</span>
 			</div>
-			<div className="mt-1.5 h-[3px] overflow-hidden rounded-sm bg-muted [&>div]:h-full [&>div]:rounded-sm [&>div]:bg-chart-1">
+			<div className="mt-1.5 h-0.75 overflow-hidden rounded-sm bg-muted [&>div]:h-full [&>div]:rounded-sm [&>div]:bg-chart-1">
 				<div style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
 			</div>
 		</div>
@@ -201,7 +201,7 @@ export function Metric({
 	icon?: ReactNode;
 }) {
 	return (
-		<div className="min-w-0 rounded-lg border bg-card px-5 py-[18px]">
+		<div className="min-w-0 rounded-lg border bg-card px-5 py-4.5">
 			<div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
 				<span>{label}</span>
 				{icon}
@@ -805,7 +805,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 			>
 				<AlertDialog.Portal>
 					<AlertDialog.Overlay className="fixed inset-0 z-80 bg-overlay" />
-					<AlertDialog.Content className="fixed top-1/2 left-1/2 z-81 max-h-[90dvh] w-[min(580px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-[22px] text-foreground shadow-dialog md:p-[26px] max-w-md">
+					<AlertDialog.Content className="fixed top-1/2 left-1/2 z-81 max-h-[90dvh] w-[min(580px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-5.5 text-foreground shadow-dialog md:p-6.5 max-w-md">
 						<AlertDialog.Title className="text-lg font-semibold">
 							{confirmation?.title}
 						</AlertDialog.Title>
@@ -948,7 +948,7 @@ export function DataTable<T extends { id: string }>({
 	}
 	return (
 		<div className="overflow-hidden rounded-lg border bg-card">
-			<div className="flex flex-wrap items-stretch justify-between gap-3 border-b px-4 py-[15px] md:items-center max-md:[&>[data-slot=input-group]]:w-full">
+			<div className="flex flex-wrap items-stretch justify-between gap-3 border-b px-4 py-3.75 md:items-center max-md:*:data-[slot=input-group]:w-full">
 				<InputGroup>
 					<Search size={15} />
 					<InputGroupInput
@@ -1098,7 +1098,7 @@ export function DataTable<T extends { id: string }>({
 							<ContextMenu.Root key={row.id} modal={false}>
 								<ContextMenu.Trigger asChild>{content}</ContextMenu.Trigger>
 								<ContextMenu.Portal>
-									<ContextMenu.Content className="z-90 min-w-[180px] rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft">
+									<ContextMenu.Content className="z-90 min-w-45 rounded-md border bg-popover p-1.25 text-popover-foreground shadow-soft">
 										{rowActions.map((action) => (
 											<ContextMenu.Item
 												key={action.label}
@@ -1129,12 +1129,12 @@ export function DataTable<T extends { id: string }>({
 				<p>
 					{ordered.length === 0
 						? '0 results'
-						: `${(currentPage - 1) * size + 1}–${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
+						: `${(currentPage - 1) * size + 1}-${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
 				</p>
 				<div className="flex gap-2 items-center">
 					<NativeSelect
 						aria-label="Rows per page"
-						className="h-8 w-auto min-w-[100px] text-xs"
+						className="h-8 w-auto min-w-25 text-xs"
 						value={String(size)}
 						onChange={(e) => {
 							setSize(Number(e.target.value));
