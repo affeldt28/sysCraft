@@ -1,7 +1,7 @@
 import { type SecurityCommand, securityPolicyPresets } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
+import { Card, ConfirmPhrasePanel, DataTable, FieldsForm } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -24,8 +24,6 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 	const [preset, setPreset] = useState<keyof typeof securityPolicyPresets | 'Custom'>('Custom');
 	const template = preset === 'Custom' ? null : securityPolicyPresets[preset];
 	const [proposal, setProposal] = useState<Proposal | null>(null);
-	const [confirmation, setConfirmation] = useState('');
-	const [acknowledge, setAcknowledge] = useState(false);
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
 	const selected = (hosts.data ?? []).find(
@@ -44,15 +42,13 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 		setExcluded(current?.exclusions ?? []);
 		setProposal(null);
 	}
-	async function apply() {
-		if (!proposal || !selected || confirmation !== selected.name || !acknowledge) return;
+	async function apply(typedPhrase: string) {
+		if (!proposal || !selected || typedPhrase !== selected.name) return;
 		setBusy(true);
 		setError('');
 		try {
 			unwrap(await mutateSecurity({ data: proposal }));
 			setProposal(null);
-			setConfirmation('');
-			setAcknowledge(false);
 			await Promise.all([
 				client.invalidateQueries({ queryKey: ['security-observation'] }),
 				client.invalidateQueries({ queryKey: ['security-websites'] }),
@@ -287,8 +283,6 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 								protectAll: values.all === 'true',
 								acknowledgeRestart: true,
 							});
-							setConfirmation('');
-							setAcknowledge(false);
 						}}
 					>
 						<div className="grid gap-2">
@@ -450,32 +444,15 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 									},
 								]}
 							/>
-							<label className="block">
-								Type {selected.name} to confirm
-								<Input
-									className="mt-2 block rounded border px-3 py-2"
-									value={confirmation}
-									onChange={(e) => setConfirmation(e.target.value)}
-								/>
-							</label>
-							<label className="block">
-								<Input
-									type="checkbox"
-									checked={acknowledge}
-									onChange={(e) => setAcknowledge(e.target.checked)}
-								/>{' '}
-								I approve service restarts and have recovery access outside
-								SysCraft.
-							</label>
-							<Button
-								disabled={busy || !acknowledge || confirmation !== selected.name}
-								onClick={() => void apply()}
-							>
-								Apply reviewed policy
-							</Button>
-							<Button variant="outline" onClick={() => setProposal(null)}>
-								Cancel
-							</Button>
+							<ConfirmPhrasePanel
+								phrase={selected.name}
+								acknowledgeLabel="I approve service restarts and have recovery access outside SysCraft."
+								confirmLabel="Apply reviewed policy"
+								cancelLabel="Cancel"
+								pending={busy}
+								onCancel={() => setProposal(null)}
+								onConfirm={apply}
+							/>
 						</div>
 					) : null}
 				</>

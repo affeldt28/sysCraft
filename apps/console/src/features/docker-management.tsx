@@ -1,7 +1,7 @@
 import { containerConfigSchema, type DockerAction } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Card, DataTable, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import { Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -961,15 +961,20 @@ export function ManagedContainerList() {
 					</div>
 				}
 			/>
-			{confirmation && (
-				<Card>
-					<div role="dialog" aria-modal="true" aria-label="Confirm lifecycle operation">
-						<h3>Confirm {confirmation.action.replaceAll('_', ' ')}</h3>
-						<p>
-							{confirmation.rows.length} SysCraft-managed resource(s). External
-							resources are excluded. Stop containers before deletion. Volumes are
-							preserved.
-						</p>
+			<Modal
+				open={Boolean(confirmation)}
+				onOpenChange={(open) => {
+					if (!open) setConfirmation(null);
+				}}
+				title={confirmation ? `Confirm ${confirmation.action.replaceAll('_', ' ')}` : ''}
+				description={
+					confirmation
+						? `${confirmation.rows.length} SysCraft-managed resource(s). External resources are excluded. Stop containers before deletion. Volumes are preserved.`
+						: undefined
+				}
+			>
+				{confirmation && (
+					<div className="flex gap-2">
 						<Button disabled={mutation.isPending} onClick={() => mutation.mutate()}>
 							Confirm operation
 						</Button>
@@ -977,8 +982,8 @@ export function ManagedContainerList() {
 							Cancel
 						</Button>
 					</div>
-				</Card>
-			)}
+				)}
+			</Modal>
 			{mutation.error && <p role="alert">{mutation.error.message}</p>}
 			<OperationPanel />
 		</>
@@ -1232,15 +1237,16 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 							)}
 						</Card>
 					))}
-			{confirmation && (
-				<Card>
-					<div role="dialog" aria-modal="true" aria-label="Confirm resource deletion">
-						<h3>Delete {confirmation.name}?</h3>
-						<p className="my-3">
-							This permanently removes this unused SysCraft-managed resource.
-							{kind === 'volumes' ? ' All data in the volume will be lost.' : ''} The
-							agent rechecks ownership and usage before deleting.
-						</p>
+			<Modal
+				open={Boolean(confirmation)}
+				onOpenChange={(open) => {
+					if (!open) setConfirmation(null);
+				}}
+				title={confirmation ? `Delete ${confirmation.name}?` : ''}
+				description={`This permanently removes this unused SysCraft-managed resource.${kind === 'volumes' ? ' All data in the volume will be lost.' : ''} The agent rechecks ownership and usage before deleting.`}
+			>
+				{confirmation && (
+					<div className="flex gap-2">
 						<Button disabled={deletion.isPending} onClick={() => deletion.mutate()}>
 							Confirm deletion
 						</Button>
@@ -1248,8 +1254,8 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 							Cancel
 						</Button>
 					</div>
-				</Card>
-			)}
+				)}
+			</Modal>
 			{deletion.error && <p role="alert">{deletion.error.message}</p>}
 			<OperationPanel serverId={serverId || undefined} />
 		</>

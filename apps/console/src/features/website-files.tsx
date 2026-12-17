@@ -1,7 +1,15 @@
 import { MAX_WEBSITE_BINARY_UPLOAD_BYTES, type WebsiteFileEntry } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, useState } from 'react';
-import { Badge, Card, DataTable, FormField, Modal, PageHeader } from '@/components/shared/ui';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import {
+	Badge,
+	Card,
+	DataTable,
+	ErrorState,
+	FormField,
+	Modal,
+	PageHeader,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WebsiteTabs } from '@/components/website-tabs';
@@ -40,14 +48,40 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 			unwrap(await getWebsiteFiles({ data: { websiteId: id, path: currentDir } })),
 	});
 
+	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const [folderName, setFolderName] = useState('');
 	const [uploadError, setUploadError] = useState('');
 	const [editorOpen, setEditorOpen] = useState(false);
 	const [editPath, setEditPath] = useState('');
+	const [editInitialPath, setEditInitialPath] = useState('');
 	const [editContent, setEditContent] = useState('');
+	const [editInitialContent, setEditInitialContent] = useState('');
 	const [editEtag, setEditEtag] = useState<string | undefined>(undefined);
 	const [editSensitive, setEditSensitive] = useState(false);
 	const [ackSensitiveEdit, setAckSensitiveEdit] = useState(false);
+	const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+
+	const isEditorDirty =
+		editorOpen && (editContent !== editInitialContent || editPath !== editInitialPath);
+
+	useEffect(() => {
+		if (!isEditorDirty) return;
+		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', handleBeforeUnload);
+		return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+	}, [isEditorDirty]);
+
+	function requestCloseEditor() {
+		if (isEditorDirty) {
+			setDiscardConfirmOpen(true);
+			return;
+		}
+		setDiscardConfirmOpen(false);
+		setEditorOpen(false);
+	}
 
 	const [renameTarget, setRenameTarget] = useState<WebsiteFileEntry | null>(null);
 	const [renamePath, setRenamePath] = useState('');
@@ -81,7 +115,9 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 			),
 		onSuccess: (file) => {
 			setEditPath(file.path);
+			setEditInitialPath(file.path);
 			setEditContent(file.content);
+			setEditInitialContent(file.content);
 			setEditEtag(file.etag);
 			setEditSensitive(
 				file.sensitive ||
@@ -90,6 +126,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 					),
 			);
 			setAckSensitiveEdit(false);
+			setDiscardConfirmOpen(false);
 			setEditorOpen(true);
 		},
 	});
@@ -109,6 +146,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				}),
 			),
 		onSuccess: () => {
+			setDiscardConfirmOpen(false);
 			setEditorOpen(false);
 			return cache.invalidateQueries({ queryKey: ['website-files', id, currentDir] });
 		},
@@ -231,20 +269,36 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						type="button"
 						variant="outline"
 						onClick={() => {
-							setEditPath(currentDir ? `${currentDir}/` : '');
+							const initialPath = currentDir ? `${currentDir}/` : '';
+							setEditPath(initialPath);
+							setEditInitialPath(initialPath);
 							setEditContent('');
+							setEditInitialContent('');
 							setEditEtag(undefined);
 							setEditSensitive(false);
 							setAckSensitiveEdit(false);
+							setDiscardConfirmOpen(false);
 							setEditorOpen(true);
 						}}
 					>
 						New file
 					</Button>
-					<label className="inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-muted">
-						<span>Upload file</span>
-						<input type="file" className="hidden" onChange={handleFileSelect} />
-					</label>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={uploadFile.isPending}
+						onClick={() => fileInputRef.current?.click()}
+					>
+						{uploadFile.isPending ? 'Uploading…' : 'Upload file'}
+					</Button>
+					<input
+						ref={fileInputRef}
+						type="file"
+						tabIndex={-1}
+						aria-hidden="true"
+						className="sr-only"
+						onChange={handleFileSelect}
+					/>
 				</div>
 			</PageHeader>
 			<WebsiteTabs id={id} siteType={site?.type} active="files" />
@@ -259,23 +313,21 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				submitRename.error ||
 				confirmDelete.error ||
 				uploadError) && (
-				<p
-					className="mb-4 rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive"
-					role="alert"
-				>
-					{uploadError ||
-						(
-							siteQuery.error ??
-							filesQuery.error ??
-							createDir.error ??
-							openEditor.error ??
-							saveText.error ??
-							uploadFile.error ??
-							downloadFile.error ??
-							submitRename.error ??
-							confirmDelete.error
-						)?.message}
-				</p>
+				<ErrorState
+					error={
+						uploadError ||
+						siteQuery.error ||
+						filesQuery.error ||
+						createDir.error ||
+						openEditor.error ||
+						saveText.error ||
+						uploadFile.error ||
+						downloadFile.error ||
+						submitRename.error ||
+						confirmDelete.error
+					}
+					className="mb-4"
+				/>
 			)}
 
 			<Card title="Managed website directory" className="mb-5">
@@ -408,7 +460,10 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 
 			<Modal
 				open={editorOpen}
-				onOpenChange={setEditorOpen}
+				onOpenChange={(open) => {
+					if (!open) requestCloseEditor();
+					else setEditorOpen(true);
+				}}
 				title={editEtag ? `Edit ${editPath}` : 'Create UTF-8 text file'}
 				description="Text edits are UTF-8 validated, capped at 512 KiB, and guarded against concurrent modification."
 			>
@@ -449,12 +504,34 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							</span>
 						</label>
 					)}
-					<div className="flex justify-end gap-2">
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => setEditorOpen(false)}
+					{discardConfirmOpen && (
+						<div
+							role="alert"
+							className="space-y-3 rounded-md border border-warning/30 bg-warning-surface p-3 text-xs"
 						>
+							<p>You have unsaved file edits. Discard unsaved changes and close?</p>
+							<div className="flex justify-end gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => setDiscardConfirmOpen(false)}
+								>
+									Keep editing
+								</Button>
+								<Button
+									type="button"
+									onClick={() => {
+										setDiscardConfirmOpen(false);
+										setEditorOpen(false);
+									}}
+								>
+									Discard unsaved changes
+								</Button>
+							</div>
+						</div>
+					)}
+					<div className="flex justify-end gap-2">
+						<Button type="button" variant="outline" onClick={requestCloseEditor}>
 							Cancel
 						</Button>
 						<Button

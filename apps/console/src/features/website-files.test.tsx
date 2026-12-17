@@ -161,4 +161,39 @@ describe('Restricted website files UI', () => {
 			});
 		});
 	});
+
+	it('provides keyboard upload button and guards unsaved editor changes before closing', async () => {
+		mocks.mutate.mockResolvedValue({ data: { ok: true }, error: null });
+		mocks.read.mockResolvedValue({
+			data: {
+				website_id: 'site-1',
+				path: 'wp-config.php',
+				encoding: 'utf-8',
+				content: 'initial',
+				size: 7,
+				etag: '7:1700000000:0',
+				sensitive: false,
+			},
+			error: null,
+		});
+
+		renderWithQuery(<WebsiteFilesTab id="site-1" />);
+		await screen.findByText('wp-config.php');
+
+		const uploadBtn = screen.getByRole('button', { name: 'Upload file' });
+		expect(uploadBtn.tagName).toBe('BUTTON');
+
+		fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		const editor = await screen.findByLabelText('File content (UTF-8)');
+		fireEvent.change(editor, { target: { value: 'edited content' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+		expect(await screen.findByRole('button', { name: 'Discard unsaved changes' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+		expect(screen.getByLabelText('File content (UTF-8)')).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Discard unsaved changes' }));
+		expect(screen.queryByLabelText('File content (UTF-8)')).toBeNull();
+	});
 });

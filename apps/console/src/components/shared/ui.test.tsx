@@ -12,6 +12,8 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	Badge,
+	ConfirmPhraseDialog,
+	ConfirmPhrasePanel,
 	CopyButton,
 	DataTable,
 	FeedbackProvider,
@@ -219,5 +221,49 @@ describe('shared UI interactions', () => {
 			</div>,
 		);
 		expect(screen.getByRole('button', { name: 'Copy password' })).toBeTruthy();
+	});
+
+	it('enforces phrase matching, optional mismatch errors, and Escape cancellation in ConfirmPhraseDialog', async () => {
+		const user = userEvent.setup();
+		const onConfirm = vi.fn();
+		const onMismatchConfirm = vi.fn();
+		const onOpenChange = vi.fn();
+		const { rerender } = render(
+			<ConfirmPhrasePanel
+				phrase="Shared PostgreSQL"
+				confirmLabel="Confirm operation"
+				mismatchMessage="Instance name does not match"
+				onConfirm={onMismatchConfirm}
+			/>,
+		);
+
+		const mismatchInput = screen.getByLabelText('Type Shared PostgreSQL to confirm');
+		await user.type(mismatchInput, 'wrong');
+		await user.click(screen.getByRole('button', { name: 'Confirm operation' }));
+		expect(screen.getByRole('alert').textContent).toContain('Instance name does not match');
+		expect(onMismatchConfirm).not.toHaveBeenCalled();
+
+		rerender(
+			<ConfirmPhraseDialog
+				open
+				onOpenChange={onOpenChange}
+				title="Remove site"
+				phrase="alpha-site"
+				acknowledgeLabel="I understand this is permanent"
+				confirmLabel="Delete site"
+				onConfirm={onConfirm}
+			/>,
+		);
+
+		const dialogBtn = screen.getByRole('button', { name: 'Delete site' }) as HTMLButtonElement;
+		expect(dialogBtn.disabled).toBe(true);
+		await user.click(screen.getByLabelText('I understand this is permanent'));
+		await user.type(screen.getByLabelText('Type alpha-site to confirm'), 'alpha-site');
+		expect(dialogBtn.disabled).toBe(false);
+		await user.click(dialogBtn);
+		expect(onConfirm).toHaveBeenCalledWith('alpha-site');
+
+		await user.keyboard('{Escape}');
+		expect(onOpenChange).toHaveBeenCalledWith(false);
 	});
 });

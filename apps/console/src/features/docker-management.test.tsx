@@ -17,7 +17,8 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 	getDockerInventory: async () => ({ data: { items: [] }, error: null }),
 	getInfrastructure: async () => ({ data: { servers: [] }, error: null }),
 }));
-vi.mock('@/components/shared/ui', () => ({
+vi.mock('@/components/shared/ui', async (original) => ({
+	...(await original<typeof import('@/components/shared/ui')>()),
 	Card: ({ title, children }: { title?: string; children: React.ReactNode }) => (
 		<section>
 			<h2>{title}</h2>

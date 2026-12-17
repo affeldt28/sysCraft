@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import {
 	Badge,
 	Card,
+	ConfirmPhrasePanel,
 	DataTable,
 	ErrorState,
 	FormField,
@@ -470,7 +471,6 @@ export function StagingEnvironmentDetailPage({
 	const [promoteMode, setPromoteMode] = useState<StagingSyncMode>('files_and_database');
 	const [confirmDomain, setConfirmDomain] = useState('');
 	const [ackOverwrite, setAckOverwrite] = useState(false);
-	const [deleteConfirm, setDeleteConfirm] = useState('');
 	const [purgeData, setPurgeData] = useState(true);
 
 	const [protectMode, setProtectMode] = useState<StagingAccessProtection['mode']>('none');
@@ -911,29 +911,24 @@ export function StagingEnvironmentDetailPage({
 							Removes this staging container and its Traefik route without touching{' '}
 							<strong>{detail.sourceWebsite.primaryDomain}</strong>.
 						</p>
-						<label className="flex items-center gap-2">
-							<Input
-								type="checkbox"
-								checked={purgeData}
-								onChange={(e) => setPurgeData(e.target.checked)}
-							/>
-							Delete isolated staging files volume
-						</label>
-						<FormField label={`Type ${detail.name} to confirm deletion`}>
-							<Input
-								className={INPUT_CLASS}
-								value={deleteConfirm}
-								onChange={(e) => setDeleteConfirm(e.target.value)}
-							/>
-						</FormField>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={busy || lifecycle.isPending || deleteConfirm !== detail.name}
-							onClick={() => lifecycle.mutate('delete')}
+						<ConfirmPhrasePanel
+							phrase={detail.name}
+							inputLabel={`Type ${detail.name} to confirm deletion`}
+							confirmLabel="Delete staging environment"
+							confirmVariant="outline"
+							disabled={busy}
+							pending={lifecycle.isPending}
+							onConfirm={() => lifecycle.mutate('delete')}
 						>
-							Delete staging environment
-						</Button>
+							<label className="flex items-center gap-2">
+								<Input
+									type="checkbox"
+									checked={purgeData}
+									onChange={(e) => setPurgeData(e.target.checked)}
+								/>
+								Delete isolated staging files volume
+							</label>
+						</ConfirmPhrasePanel>
 					</div>
 				</Card>
 			</div>

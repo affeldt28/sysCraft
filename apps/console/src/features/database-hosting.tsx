@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
 	Card,
+	ConfirmPhrasePanel,
 	CopyButton,
 	DataTable,
 	Field,
@@ -815,22 +816,29 @@ export function DatabaseHosting({
 								This operation changes database service or data. Review dependencies
 								before continuing.
 							</p>
-							<FieldsForm
-								key={confirmation}
-								fields={[
-									{
-										name: 'name',
-										label: `Type ${confirmation === 'database' ? logical?.name : confirmation.startsWith('user:') ? selected.users.find((u) => u.id === confirmation.slice(5))?.username : selected.name} to confirm`,
-										required: true,
-									},
-								]}
-								initial={{ name: '' }}
-								submit="Confirm operation"
-								successMessage="Operation queued."
-								onSave={async (v) => {
+							<ConfirmPhrasePanel
+								phrase={
+									confirmation === 'database'
+										? (logical?.name ?? '')
+										: confirmation.startsWith('user:')
+											? (selected.users.find(
+													(u) => u.id === confirmation.slice(5),
+												)?.username ?? '')
+											: selected.name
+								}
+								mismatchMessage={
+									confirmation === 'database'
+										? 'Database name does not match'
+										: confirmation.startsWith('user:')
+											? 'Username does not match'
+											: 'Instance name does not match'
+								}
+								confirmLabel="Confirm operation"
+								cancelLabel="Cancel"
+								pending={busy}
+								onCancel={() => setConfirmation('')}
+								onConfirm={async (typedName) => {
 									if (confirmation === 'database' && logical) {
-										if (v.name !== logical.name)
-											throw Error('Database name does not match');
 										unwrap(
 											await mutateDatabase({
 												data: {
@@ -838,16 +846,13 @@ export function DatabaseHosting({
 													instanceId: selected.id,
 													idempotencyKey: crypto.randomUUID(),
 													databaseId: logical.id,
-													confirmName: v.name,
+													confirmName: typedName,
 													acknowledgeNoBackup: true,
 												},
 											}),
 										);
 									} else if (confirmation.startsWith('user:')) {
-										const id = confirmation.slice(5),
-											account = selected.users.find((u) => u.id === id);
-										if (v.name !== account?.username)
-											throw Error('Username does not match');
+										const id = confirmation.slice(5);
 										unwrap(
 											await mutateDatabase({
 												data: {
@@ -855,13 +860,11 @@ export function DatabaseHosting({
 													instanceId: selected.id,
 													idempotencyKey: crypto.randomUUID(),
 													userId: id,
-													confirmName: v.name!,
+													confirmName: typedName,
 												},
 											}),
 										);
 									} else if (confirmation.startsWith('reveal:')) {
-										if (v.name !== selected.name)
-											throw Error('Instance name does not match');
 										const result = unwrap(
 											await revealDatabasePassword({
 												data: {
@@ -872,8 +875,6 @@ export function DatabaseHosting({
 										);
 										setRevealed(result.password);
 									} else if (confirmation.startsWith('rotate:')) {
-										if (v.name !== selected.name)
-											throw Error('Instance name does not match');
 										unwrap(
 											await mutateDatabase({
 												data: {
@@ -886,8 +887,6 @@ export function DatabaseHosting({
 											}),
 										);
 									} else {
-										if (v.name !== selected.name)
-											throw Error('Instance name does not match');
 										if (
 											!(await command(
 												confirmation as 'stop' | 'restart' | 'delete',
@@ -899,12 +898,9 @@ export function DatabaseHosting({
 											);
 									}
 									setConfirmation('');
-									await client.invalidateQueries({ queryKey: key });
+									await refreshResources();
 								}}
 							/>
-							<Button variant="outline" onClick={() => setConfirmation('')}>
-								Cancel
-							</Button>
 						</Card>
 					)}
 					<OperationPanel

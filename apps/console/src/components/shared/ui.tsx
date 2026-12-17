@@ -1169,3 +1169,173 @@ export function DataTable<T extends { id: string }>({
 		</div>
 	);
 }
+
+export function ConfirmPhrasePanel({
+	phrase,
+	inputLabel,
+	acknowledgeLabel,
+	confirmLabel = 'Confirm',
+	cancelLabel = 'Cancel',
+	mismatchMessage,
+	pending = false,
+	disabled = false,
+	error,
+	confirmVariant = 'default',
+	children,
+	onConfirm,
+	onCancel,
+}: {
+	phrase: string;
+	inputLabel?: string;
+	acknowledgeLabel?: string;
+	confirmLabel?: string;
+	cancelLabel?: string;
+	mismatchMessage?: string;
+	pending?: boolean;
+	disabled?: boolean;
+	error?: unknown;
+	confirmVariant?: 'default' | 'outline';
+	children?: ReactNode;
+	onConfirm: (typedPhrase: string) => void | Promise<void>;
+	onCancel?: () => void;
+}) {
+	const [typed, setTyped] = useState('');
+	const [acknowledged, setAcknowledged] = useState(false);
+	const [validationError, setValidationError] = useState('');
+	const [busy, setBusy] = useState(false);
+	const resolvedLabel = inputLabel ?? `Type ${phrase} to confirm`;
+
+	useEffect(() => {
+		setTyped('');
+		setAcknowledged(false);
+		setValidationError('');
+	}, [phrase, resolvedLabel]);
+
+	useEffect(() => {
+		if (!acknowledgeLabel) setAcknowledged(false);
+	}, [acknowledgeLabel]);
+
+	const activeError = validationError || error;
+	const requiresPhraseBeforeClick = !mismatchMessage;
+	const isSubmitDisabled =
+		disabled ||
+		pending ||
+		busy ||
+		(requiresPhraseBeforeClick && typed !== phrase) ||
+		(Boolean(acknowledgeLabel) && !acknowledged);
+
+	async function handleSubmit(event: FormEvent) {
+		event.preventDefault();
+		if (mismatchMessage && typed !== phrase) {
+			setValidationError(mismatchMessage);
+			return;
+		}
+		if (typed !== phrase) return;
+		if (acknowledgeLabel && !acknowledged) return;
+		setValidationError('');
+		setBusy(true);
+		try {
+			await onConfirm(typed);
+		} catch (err) {
+			setValidationError(err instanceof Error ? err.message : 'Operation unavailable');
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+			{children}
+			{acknowledgeLabel && (
+				<label className="flex items-start gap-2 text-sm">
+					<Input
+						type="checkbox"
+						className="mt-0.5 h-4 w-4"
+						checked={acknowledged}
+						onChange={(e) => setAcknowledged(e.target.checked)}
+					/>
+					<span>{acknowledgeLabel}</span>
+				</label>
+			)}
+			<FormField label={resolvedLabel}>
+				<Input
+					className={INPUT_CLASS}
+					required={Boolean(mismatchMessage)}
+					value={typed}
+					onChange={(e) => {
+						setTyped(e.target.value);
+						if (validationError) setValidationError('');
+					}}
+				/>
+			</FormField>
+			{activeError ? <ErrorState error={activeError} /> : null}
+			<div className="flex flex-wrap gap-2">
+				<Button type="submit" variant={confirmVariant} disabled={isSubmitDisabled}>
+					{confirmLabel}
+				</Button>
+				{onCancel && (
+					<Button type="button" variant="outline" onClick={onCancel}>
+						{cancelLabel}
+					</Button>
+				)}
+			</div>
+		</form>
+	);
+}
+
+export function ConfirmPhraseDialog({
+	open,
+	onOpenChange,
+	title,
+	description,
+	phrase,
+	inputLabel,
+	acknowledgeLabel,
+	confirmLabel,
+	cancelLabel,
+	mismatchMessage,
+	pending,
+	disabled,
+	error,
+	confirmVariant,
+	children,
+	onConfirm,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	title: string;
+	description?: string;
+	phrase: string;
+	inputLabel?: string;
+	acknowledgeLabel?: string;
+	confirmLabel?: string;
+	cancelLabel?: string;
+	mismatchMessage?: string;
+	pending?: boolean;
+	disabled?: boolean;
+	error?: unknown;
+	confirmVariant?: 'default' | 'outline';
+	children?: ReactNode;
+	onConfirm: (typedPhrase: string) => void | Promise<void>;
+}) {
+	return (
+		<Modal open={open} onOpenChange={onOpenChange} title={title} description={description}>
+			<ConfirmPhrasePanel
+				phrase={open ? phrase : ''}
+				inputLabel={inputLabel}
+				acknowledgeLabel={acknowledgeLabel}
+				confirmLabel={confirmLabel}
+				cancelLabel={cancelLabel}
+				mismatchMessage={mismatchMessage}
+				pending={pending}
+				disabled={disabled}
+				error={error}
+				confirmVariant={confirmVariant}
+				onCancel={() => onOpenChange(false)}
+				onConfirm={onConfirm}
+			>
+				{children}
+			</ConfirmPhrasePanel>
+		</Modal>
+	);
+}
