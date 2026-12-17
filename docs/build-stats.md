@@ -2,11 +2,11 @@
 
 Reproducible lines-of-code, contributor, and AI model usage report for **SysCraft**.
 
-- **Commits:** `231` (`+175,739` / `-55,832` lines across attributed history, excl. lockfiles)
+- **Commits:** `234` (`+175,764` / `-55,855` lines across attributed history, excl. lockfiles)
 - **Source code:** `104,454` lines (`101,115` non-blank across `479` files)
 - **Production vs. test files:** `84,459` production lines (`374` files) · `19,995` test/verification lines (`105` files, plus inline Rust `#[cfg(test)]` modules)
-- **All tracked text (excl. lockfiles & binaries):** `119,907` lines (`618` files)
-- **Recorded token volume:** `1,277,886,006` tokens (~1.28B) across `19` sessions and `230` turns
+- **All tracked text (excl. lockfiles & binaries):** `119,909` lines (`618` files)
+- **Recorded token volume:** `1,279,915,966` tokens (~1.28B) across `19` sessions and `230` turns
 
 ## Lines of Code by Language
 
@@ -21,22 +21,22 @@ Lockfiles (`Cargo.lock`, `bun.lock`), generated files (`routeTree.gen.ts`, `buil
 | Shell | 12 | 1,033 | 983 |
 | CSS | 2 | 264 | 261 |
 | Config & Infra | 49 | 11,236 | 10,978 |
-| Markdown Docs | 33 | 3,852 | 3,085 |
+| Markdown Docs | 33 | 3,854 | 3,087 |
 | SVG Brand Assets | 57 | 365 | 365 |
 | **Source Code Total** | **479** | **104,454** | **101,115** |
-| **All Tracked Text** | **618** | **119,907** | **115,543** |
+| **All Tracked Text** | **618** | **119,909** | **115,545** |
 
 ## Contributors
 
 | Contributor | Commits | Lines Added | Lines Removed |
 | --- | ---: | ---: | ---: |
-| [affeldt28](https://github.com/affeldt28) | 231 | +175,739 | -55,832 |
+| [affeldt28](https://github.com/affeldt28) | 234 | +175,764 | -55,855 |
 
 ## Models Used
 
 | Model | Agent | Commits | Lines Added | Lines Removed | Sessions | Turns | Recorded Tokens |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 100 | +56,053 | -10,126 | 8 | 43 | 191.5M (191,474,680) |
+| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 103 | +56,078 | -10,149 | 8 | 43 | 193.5M (193,504,640) |
 | **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 81 | +20,351 | -9,123 | 6 | 106 | 613.6M (613,598,070) |
 | **GPT-6.1-Sol** (`gpt-6.1-sol`) | OpenAI Codex | 41 | +96,899 | -36,429 | 4 | 73 | 470.7M (470,686,249) |
 | **GPT 6.3 Astra** (`gpt-6.3-astra`) | OpenAI Codex | 2 | +152 | -56 | 1 | 8 | 2.1M (2,127,007) |
