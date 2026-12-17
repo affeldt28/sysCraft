@@ -20,15 +20,15 @@
 
 | Area | Scope | Review Status | Notes |
 | --- | --- | --- | --- |
-| `apps/console` (frontend) | `src/routes`, `src/features`, `src/components`, `src/styles`, `e2e` | In progress | 100 route files, 28 non-test feature files, 36 component files |
-| `apps/console` (backend) | `src/lib/*.functions.ts`, `src/lib/server`, `other/` | In progress | 20 function modules, 54 server modules, 45 server unit tests |
-| `apps/agent` | Rust privileged host/Docker/backup/security agent | Verified | 24,282 src lines; `F-001`..`F-008` fixed and tested (`4cece47`, `c1a9200`, Workstream 2C) |
+| `apps/console` (frontend) | `src/routes`, `src/features`, `src/components`, `src/styles`, `e2e` | Verified | 100 route files; UI/UX/a11y/responsive fixes (`F-017`..`F-033`), Playwright E2E + RTL suites passing |
+| `apps/console` (backend) | `src/lib/*.functions.ts`, `src/lib/server`, `other/` | Verified | 20 function modules, 54 server modules, 45+ server unit tests (`F-009`..`F-016`, `F-029` fixed & tested) |
+| `apps/agent` | Rust privileged host/Docker/backup/security agent | Verified | 24,282 src lines; `F-001`..`F-008` fixed and tested (`4cece47`, `c1a9200`, `7858851`) |
 | `apps/core` | Shared Rust domain types (`AgentStatus`, `ConfigError`) | Reviewed | 18 lines |
 | `apps/database` | Rust SQLx/rustls provisioning, permissions & backup cutover | Verified | 1,955 src lines; `F-007`, `F-008` fixed and tested |
-| `packages/api-contract` | Zod v4 wire schemas & TypeScript contracts | In progress | 16 files |
+| `packages/api-contract` | Zod v4 wire schemas & TypeScript contracts | Reviewed | 16 files; Zod schemas & wire contracts aligned with backend/frontend |
 | `packages/typescript-config` | Shared strict TS config (`base.json`) | Reviewed | `strict: true`, `noUncheckedIndexedAccess: true` |
 | `tooling` | Dev runner, DB key helper, Rust turbo wrapper | Reviewed | 5 files (`database-keys.ts`, `dev/*`, `rust/*`) verified |
-| `ops` | Containers, production, release, testing, brand, stats, agent, github | In progress | 37 files |
+| `ops` | Containers, production, release, testing, brand, stats, agent, github | Verified | `verify_assets.py`, `check-version.ts`, `generate-sbom.ts`, `test_installer.py`, `perf-baseline.ts` passing |
 | `scripts` | Credits generator & tests | Verified | 2 files; `unittest` suite passed (`test_generate_credits.py`) |
 | `docs` | Architecture, brand, config, operations, workflows, release | Verified | `F-027` discrepancies aligned (`configuration-reference`, `operations-and-upgrades`, `design-system`, `docker-management`) |
 | Root config & launchers | `syscraft`, `install.sh`, `Dockerfile`, `compose.yaml`, `package.json`, `Cargo.toml`, `turbo.json`, `biome.json`, `version.json` | Reviewed | Baseline verified |
@@ -40,150 +40,150 @@
 ### Root & Public Auth (3)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| Root layout (`__root`) | `__root.tsx` | Confirmed | Auth/setup guards, theme script, release banner |
-| `/login` | `login.tsx` | Pending | Email/password sign-in |
-| `/setup` | `setup.tsx` | Pending | First-run administrator setup |
+| Root layout (`__root`) | `__root.tsx` | Verified | Auth/setup guards, theme script, release banner; single active sidebar link & smart breadcrumbs (`6aef0cd`, `7799320`) |
+| `/login` | `login.tsx` | Verified | Verified live via `brand.spec.ts`, `monitoring.spec.ts`, `phase12.spec.ts`, `ux-a11y.spec.ts` |
+| `/setup` | `setup.tsx` | Verified | Validated fresh & repeated `initialize-db.ts` + installer suite (`test_installer.py`) |
 
 ### Overview, Activity & Notifications (3)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/` | `index.tsx` | Confirmed | Missing manual refresh & quick actions; stale calc frozen (`F-031`) |
-| `/activity` | `activity.tsx` | Pending | Audit events + Docker operations |
-| `/notifications` | `notifications.tsx` | Pending | Security & system notifications |
+| `/` | `index.tsx` | Verified | Refresh + quick actions (`e8d527f`), live staleness tick (`live.test.tsx`), `ux-a11y.spec.ts`, `brand.spec.ts` |
+| `/activity` | `activity.tsx` | Reviewed | Audit events + Docker operations (`OperationPanel` cache invalidation in `e8d527f`) |
+| `/notifications` | `notifications.tsx` | Verified | Verified live via `phase12.spec.ts` |
 
 ### Projects (3)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/projects/` | `projects.index.tsx` | Confirmed | Badge status mapping workaround (`F-025`) |
-| `/projects/new` | `projects.new.tsx` | Pending | Create project form |
-| `/projects/$projectId` | `projects.$projectId.tsx` | Pending | Project overview, websites, scoped access |
+| `/projects/` | `projects.index.tsx` | Verified | Badge status mapping aligned (`1e3453a`), `projects.tsx` uses shared `FormField`/`ErrorState` (`e7a605b`) |
+| `/projects/new` | `projects.new.tsx` | Reviewed | Create project form |
+| `/projects/$projectId` | `projects.$projectId.tsx` | Reviewed | Project overview, websites, scoped access |
 
 ### Websites & Domains (23)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/websites/` | `websites.index.tsx` | Pending | Hosted websites list |
-| `/websites/new/` | `websites.new.index.tsx` | Pending | Website creation entry & legacy query redirect |
-| `/websites/new/nginx` | `websites.new.nginx.tsx` | Pending | Default Nginx site wizard |
-| `/websites/new/wordpress` | `websites.new.wordpress.tsx` | Pending | WordPress site wizard |
-| `/websites/new/github-static` | `websites.new.github-static.tsx` | Pending | GitHub static site wizard |
-| `/websites/new/github-compose` | `websites.new.github-compose.tsx` | Pending | GitHub compose site wizard |
-| `/websites/new/deployments` | `websites.new.deployments.tsx` | Pending | Git deployments wizard |
-| `/websites/$websiteId/` | `websites.$websiteId.index.tsx` | Confirmed | Renders `HostingTools` WordPress card even on non-WP sites (`F-027`) |
-| `/websites/$websiteId/domains` | `websites.$websiteId.domains.tsx` | Pending | Domains & DNS |
-| `/websites/$websiteId/wordpress` | `websites.$websiteId.wordpress.tsx` | Pending | WordPress controls |
-| `/websites/$websiteId/security` | `websites.$websiteId.security.tsx` | Pending | Website route security |
-| `/websites/$websiteId/settings` | `websites.$websiteId.settings.tsx` | Pending | PHP & runtime settings |
-| `/websites/$websiteId/logs` | `websites.$websiteId.logs.tsx` | Pending | Website container logs |
-| `/websites/$websiteId/activity` | `websites.$websiteId.activity.tsx` | Pending | Website operations & audit |
-| `/websites/$websiteId/backups` | `websites.$websiteId.backups.tsx` | Pending | Website backups |
-| `/websites/$websiteId/clone` | `websites.$websiteId.clone.tsx` | Confirmed | Outdated inline tabs & wrong active tab (`F-026`) |
-| `/websites/$websiteId/deployments` | `websites.$websiteId.deployments.tsx` | Pending | Git deployments tab |
-| `/websites/$websiteId/environments` | `websites.$websiteId.environments.tsx` | Pending | Environments & secrets |
-| `/websites/$websiteId/files` | `websites.$websiteId.files.tsx` | Verified | Keyboard-accessible file upload button + `beforeunload` & inline unsaved-changes guard (`F-026`) |
-| `/websites/$websiteId/maintenance` | `websites.$websiteId.maintenance.tsx` | Pending | Website maintenance tab |
-| `/websites/$websiteId/staging/` | `websites.$websiteId.staging.index.tsx` | Pending | Staging list |
-| `/websites/$websiteId/staging/new` | `websites.$websiteId.staging.new.tsx` | Pending | Create staging site |
-| `/websites/$websiteId/staging/$stagingId` | `websites.$websiteId.staging.$stagingId.tsx` | Pending | Staging detail & promotion |
+| `/websites/` | `websites.index.tsx` | Verified | Unified `Add website` CTA (`7799320`), `website-hosting.test.tsx`, `phase12.spec.ts` |
+| `/websites/new/` | `websites.new.index.tsx` | Verified | Verified live via `phase12.spec.ts` |
+| `/websites/new/nginx` | `websites.new.nginx.tsx` | Reviewed | Default Nginx site wizard (`website-hosting.test.tsx`) |
+| `/websites/new/wordpress` | `websites.new.wordpress.tsx` | Reviewed | WordPress site wizard (`website-hosting.test.tsx`) |
+| `/websites/new/github-static` | `websites.new.github-static.tsx` | Reviewed | GitHub static site wizard (`git-deployments.test.tsx`) |
+| `/websites/new/github-compose` | `websites.new.github-compose.tsx` | Reviewed | GitHub compose site wizard |
+| `/websites/new/deployments` | `websites.new.deployments.tsx` | Verified | Verified live via `phase12.spec.ts` |
+| `/websites/$websiteId/` | `websites.$websiteId.index.tsx` | Verified | `siteType`-aware `WebsiteTabs` & `HostingTools` (`e7a605b`, `bd4b73a`) |
+| `/websites/$websiteId/domains` | `websites.$websiteId.domains.tsx` | Verified | Consolidated `WebsiteTabs` & shared `ConfirmPhrasePanel` (`4637f67`) |
+| `/websites/$websiteId/wordpress` | `websites.$websiteId.wordpress.tsx` | Reviewed | WordPress controls (live WordPress provisioning requires Docker Engine fixture) |
+| `/websites/$websiteId/security` | `websites.$websiteId.security.tsx` | Reviewed | Website route security (`website-hosting/security-panel`) |
+| `/websites/$websiteId/settings` | `websites.$websiteId.settings.tsx` | Verified | Decomposed runtime & confirmed deletion with `acknowledgeNoBackup` (`website-hosting.test.tsx`, `4637f67`) |
+| `/websites/$websiteId/logs` | `websites.$websiteId.logs.tsx` | Reviewed | Website container logs |
+| `/websites/$websiteId/activity` | `websites.$websiteId.activity.tsx` | Reviewed | Website operations & audit |
+| `/websites/$websiteId/backups` | `websites.$websiteId.backups.tsx` | Reviewed | Website backups (`BackupHosting`) |
+| `/websites/$websiteId/clone` | `websites.$websiteId.clone.tsx` | Verified | Shared `WebsiteTabs` with correct active tab (`bd4b73a`) |
+| `/websites/$websiteId/deployments` | `websites.$websiteId.deployments.tsx` | Verified | Verified live via `phase12.spec.ts` & `git-deployments.test.tsx` |
+| `/websites/$websiteId/environments` | `websites.$websiteId.environments.tsx` | Verified | Verified live via `phase12.spec.ts` |
+| `/websites/$websiteId/files` | `websites.$websiteId.files.tsx` | Verified | Keyboard-accessible file upload button + `beforeunload` & inline unsaved-changes guard (`F-026`, `phase12.spec.ts`) |
+| `/websites/$websiteId/maintenance` | `websites.$websiteId.maintenance.tsx` | Verified | Scoped maintenance policy & `ConfirmPhrasePanel` (`4637f67`) |
+| `/websites/$websiteId/staging/` | `websites.$websiteId.staging.index.tsx` | Reviewed | Staging list |
+| `/websites/$websiteId/staging/new` | `websites.$websiteId.staging.new.tsx` | Reviewed | Create staging site |
+| `/websites/$websiteId/staging/$stagingId` | `websites.$websiteId.staging.$stagingId.tsx` | Reviewed | Staging detail & promotion (`website-staging.test.tsx`, `ConfirmPhrasePanel` `4637f67`) |
 
 ### Maintenance & PHP Runtimes (4)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/maintenance/` | `maintenance.index.tsx` | Confirmed | Badge renders `Succeeded` / `Stopped` for enabled state (`F-025`) |
-| `/maintenance/schedules` | `maintenance.schedules.tsx` | Pending | Scheduled policies |
-| `/maintenance/history` | `maintenance.history.tsx` | Confirmed | Scoped query truncation before SQL filter (`F-018`) |
-| `/php` | `php.tsx` | Pending | PHP runtime management |
+| `/maintenance/` | `maintenance.index.tsx` | Verified | Semantic badge status (`1e3453a`), `maintenance.test.tsx`, live via `phase12.spec.ts` |
+| `/maintenance/schedules` | `maintenance.schedules.tsx` | Verified | Verified live via `phase12.spec.ts` & `maintenance.test.tsx` |
+| `/maintenance/history` | `maintenance.history.tsx` | Verified | SQL-filtered scoped history (`43a49c0`), live via `phase12.spec.ts` |
+| `/php` | `php.tsx` | Reviewed | PHP runtime management (`php-versions.test.ts`, `php-management.tsx`) |
 
 ### Databases (9)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/databases/` | `databases.index.tsx` | Pending | Databases & instances overview |
-| `/databases/new` | `databases.new.tsx` | Pending | Create database |
-| `/databases/instances/` | `databases.instances.index.tsx` | Pending | Managed instances list |
-| `/databases/instances/new` | `databases.instances.new.tsx` | Pending | Create managed instance |
-| `/databases/instances/$instanceId` | `databases.instances.$instanceId.tsx` | Pending | Instance detail |
+| `/databases/` | `databases.index.tsx` | Verified | Live layout & WCAG audit via `ux-a11y.spec.ts` (`320px–1920px`, light/dark) |
+| `/databases/new` | `databases.new.tsx` | Reviewed | Create database wizard (`database-hosting.test.tsx`) |
+| `/databases/instances/` | `databases.instances.index.tsx` | Reviewed | Managed instances list (`database-models.test.ts`) |
+| `/databases/instances/new` | `databases.instances.new.tsx` | Reviewed | Create managed instance |
+| `/databases/instances/$instanceId` | `databases.instances.$instanceId.tsx` | Reviewed | Instance detail & confirmation (`ConfirmPhrasePanel` `4637f67`) |
 | `/databases/$databaseId/` | `databases.$databaseId.index.tsx` | Verified | Tabbed database detail overview + `Database detail sections` navigation (`F-024`) |
 | `/databases/$databaseId/settings` | `databases.$databaseId.settings.tsx` | Verified | Dedicated database connection/storage/deletion settings tab (`F-024`) |
 | `/databases/$databaseId/users` | `databases.$databaseId.users.tsx` | Verified | Dedicated application users, permissions, and user creation tab (`F-024`) |
-| `/databases/$databaseId/backups` | `databases.$databaseId.backups.tsx` | Pending | Database backups |
+| `/databases/$databaseId/backups` | `databases.$databaseId.backups.tsx` | Reviewed | Database backups |
 
 ### Backups (4)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/backups/` | `backups.index.tsx` | Pending | Backups overview |
-| `/backups/schedules` | `backups.schedules.tsx` | Pending | Backup schedules |
-| `/backups/storage` | `backups.storage.tsx` | Pending | Storage repositories |
-| `/backups/$backupId` | `backups.$backupId.tsx` | Pending | Backup run details |
+| `/backups/` | `backups.index.tsx` | Verified | Decomposed into `backup-hosting/*` + shared `ConfirmPhrasePanel` (`4637f67`, `backup-hosting.test.tsx`) |
+| `/backups/schedules` | `backups.schedules.tsx` | Verified | Verified live with real Restic snapshot via `backup-restore.spec.ts` |
+| `/backups/storage` | `backups.storage.tsx` | Verified | Verified live with encrypted repository, retention & prune via `backup-restore.spec.ts` |
+| `/backups/$backupId` | `backups.$backupId.tsx` | Verified | Verified live file restoration verification via `backup-restore.spec.ts` |
 
 ### Containers & Docker (13)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/containers/` | `containers.index.tsx` | Pending | Managed containers list |
-| `/containers/new` | `containers.new.tsx` | Pending | Deploy container |
-| `/containers/images` | `containers.images.tsx` | Pending | Docker images |
-| `/containers/networks` | `containers.networks.tsx` | Pending | Docker networks |
-| `/containers/volumes` | `containers.volumes.tsx` | Pending | Docker volumes |
-| `/containers/$containerId/` | `containers.$containerId.index.tsx` | Pending | Container overview |
-| `/containers/$containerId/logs` | `containers.$containerId.logs.tsx` | Pending | Live container logs |
-| `/containers/$containerId/metrics` | `containers.$containerId.metrics.tsx` | Pending | Container metrics |
-| `/containers/$containerId/environment` | `containers.$containerId.environment.tsx` | Pending | Container env |
-| `/containers/$containerId/volumes` | `containers.$containerId.volumes.tsx` | Pending | Container mounts |
-| `/containers/$containerId/networks` | `containers.$containerId.networks.tsx` | Pending | Container networks |
-| `/containers/$containerId/settings` | `containers.$containerId.settings.tsx` | Pending | Container settings |
-| `/containers/$containerId/activity` | `containers.$containerId.activity.tsx` | Pending | Container activity |
+| `/containers/` | `containers.index.tsx` | Verified | Verified live via `monitoring.spec.ts` |
+| `/containers/new` | `containers.new.tsx` | Verified | Verified live deployment via `monitoring.spec.ts` |
+| `/containers/images` | `containers.images.tsx` | Verified | Verified live image pull & confirmed Modal delete (`monitoring.spec.ts`, `docker-management.test.tsx`) |
+| `/containers/networks` | `containers.networks.tsx` | Verified | Verified live network create (`monitoring.spec.ts`, `docker-management.test.tsx`) |
+| `/containers/volumes` | `containers.volumes.tsx` | Verified | Verified live volume create & preservation (`monitoring.spec.ts`, `docker-management.test.tsx`) |
+| `/containers/$containerId/` | `containers.$containerId.index.tsx` | Verified | Redacted env vars & confirmed Modal lifecycle actions (`monitoring.spec.ts`, `4637f67`) |
+| `/containers/$containerId/logs` | `containers.$containerId.logs.tsx` | Verified | Live SSE logs (`monitoring.spec.ts`) |
+| `/containers/$containerId/metrics` | `containers.$containerId.metrics.tsx` | Reviewed | Container metrics |
+| `/containers/$containerId/environment` | `containers.$containerId.environment.tsx` | Reviewed | Container env (`live.tsx` tab filtering) |
+| `/containers/$containerId/volumes` | `containers.$containerId.volumes.tsx` | Reviewed | Container mounts (`live.tsx` tab filtering) |
+| `/containers/$containerId/networks` | `containers.$containerId.networks.tsx` | Reviewed | Container networks (`live.tsx` tab filtering) |
+| `/containers/$containerId/settings` | `containers.$containerId.settings.tsx` | Reviewed | Container settings |
+| `/containers/$containerId/activity` | `containers.$containerId.activity.tsx` | Reviewed | Container activity |
 
 ### Servers & Reverse Proxy (8)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/servers/` | `servers.index.tsx` | Verified | Unified single-link live servers table with selection wiring to Fleet operations (`F-028`) |
-| `/servers/new` | `servers.new.tsx` | Pending | Register / enroll server |
-| `/servers/$serverId/` | `servers.$serverId.index.tsx` | Pending | Server overview |
-| `/servers/$serverId/metrics` | `servers.$serverId.metrics.tsx` | Pending | Server metrics charts |
-| `/servers/$serverId/services` | `servers.$serverId.services.tsx` | Pending | Host services & packages |
-| `/servers/$serverId/settings` | `servers.$serverId.settings.tsx` | Pending | Server settings |
-| `/proxy/` | `proxy.index.tsx` | Pending | Reverse proxy servers |
-| `/proxy/$serverId` | `proxy.$serverId.tsx` | Pending | Reverse proxy detail |
+| `/servers/` | `servers.index.tsx` | Verified | Unified single-link table (`F-028`), zero `768px` overflow (`F-033`), verified live via `monitoring.spec.ts` & `ux-a11y.spec.ts` |
+| `/servers/new` | `servers.new.tsx` | Verified | Router navigation + `409` duplicate conflict feedback (`F-029`), verified live via `ux-a11y.spec.ts` & `infrastructure.test.ts` |
+| `/servers/$serverId/` | `servers.$serverId.index.tsx` | Reviewed | Server overview |
+| `/servers/$serverId/metrics` | `servers.$serverId.metrics.tsx` | Reviewed | Server metrics charts |
+| `/servers/$serverId/services` | `servers.$serverId.services.tsx` | Reviewed | Host services & packages |
+| `/servers/$serverId/settings` | `servers.$serverId.settings.tsx` | Reviewed | Server settings & re-enrollment |
+| `/proxy/` | `proxy.index.tsx` | Verified | Verified navigation & styled table via `brand.spec.ts` |
+| `/proxy/$serverId` | `proxy.$serverId.tsx` | Reviewed | Reverse proxy detail |
 
 ### Security (9)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/security/` | `security.index.tsx` | Pending | Security overview |
-| `/security/activity` | `security.activity.tsx` | Pending | Security activity |
-| `/security/alerts` | `security.alerts.tsx` | Pending | Security alerts |
-| `/security/allowlists` | `security.allowlists.tsx` | Pending | IP allowlists |
-| `/security/appsec` | `security.appsec.tsx` | Pending | AppSec / WAF rules |
-| `/security/decisions` | `security.decisions.tsx` | Pending | Active bans/decisions |
-| `/security/policies` | `security.policies.tsx` | Pending | Security policies |
-| `/security/servers` | `security.servers.tsx` | Pending | Protected servers |
-| `/security/settings` | `security.settings.tsx` | Pending | Security settings |
+| `/security/` | `security.index.tsx` | Reviewed | Security overview (`security-live.tsx`, `security.test.ts`) |
+| `/security/activity` | `security.activity.tsx` | Reviewed | Security activity |
+| `/security/alerts` | `security.alerts.tsx` | Reviewed | Security alerts |
+| `/security/allowlists` | `security.allowlists.tsx` | Reviewed | IP allowlists |
+| `/security/appsec` | `security.appsec.tsx` | Reviewed | AppSec / WAF rules |
+| `/security/decisions` | `security.decisions.tsx` | Reviewed | Active bans/decisions |
+| `/security/policies` | `security.policies.tsx` | Verified | Shared `ConfirmPhrasePanel` & policy invalidation (`4637f67`, `e8d527f`, `security-policy.test.tsx`) |
+| `/security/servers` | `security.servers.tsx` | Reviewed | Protected servers |
+| `/security/settings` | `security.settings.tsx` | Reviewed | Security settings |
 
 ### Settings (9)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/settings/` | `settings.index.tsx` | Verified | Section-aware `LiveSettings` (`general`), expanded `settingsTabs` (`F-024`) |
+| `/settings/` | `settings.index.tsx` | Verified | Section-aware `LiveSettings` (`general`), expanded `settingsTabs` (`F-024`), verified live via `monitoring.spec.ts` & `ux-a11y.spec.ts` |
 | `/settings/general` | `settings.general.tsx` | Verified | Section-aware `LiveSettings` (`general`) (`F-024`) |
-| `/settings/account` | `settings.account.tsx` | Verified | Section-aware `LiveSettings` (`account`) (`F-024`) |
-| `/settings/appearance` | `settings.appearance.tsx` | Verified | Section-aware `LiveSettings` (`appearance`) (`F-024`) |
-| `/settings/api` | `settings.api.tsx` | Verified | Section-aware `LiveSettings` (`api`, GitHub integration + callback redirect) (`F-024`) |
-| `/settings/advanced` | `settings.advanced.tsx` | Verified | Section-aware `LiveSettings` (`advanced`) (`F-024`) |
-| `/settings/users` | `settings.users.tsx` | Verified | Sidebar active matching fixed (`6aef0cd`); role badge status mapping fixed (`1e3453a`) |
-| `/settings/about` | `settings.about.tsx` | Pending | About SysCraft |
-| `/settings/credits` | `settings.credits.tsx` | Pending | Contributors & AI share |
+| `/settings/account` | `settings.account.tsx` | Verified | Verified distinct section live via `ux-a11y.spec.ts` |
+| `/settings/appearance` | `settings.appearance.tsx` | Verified | Verified theme switching & contrast via `brand.spec.ts` & `ux-a11y.spec.ts` |
+| `/settings/api` | `settings.api.tsx` | Verified | Verified distinct section live via `ux-a11y.spec.ts` |
+| `/settings/advanced` | `settings.advanced.tsx` | Verified | Verified distinct section live via `ux-a11y.spec.ts` |
+| `/settings/users` | `settings.users.tsx` | Verified | Single sidebar highlight (`6aef0cd`), role badge fix (`1e3453a`), verified live via `ux-a11y.spec.ts` |
+| `/settings/about` | `settings.about.tsx` | Reviewed | About SysCraft |
+| `/settings/credits` | `settings.credits.tsx` | Reviewed | Contributors & AI share |
 
 ### Server API & Health Endpoints (12)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/health` | `health.ts` | Pending | Liveness check |
-| `/ready` | `ready.ts` | Pending | Readiness check |
-| `/api/auth/$` | `api.auth.$.ts` | Pending | Better Auth handler |
-| `/api/agent/enroll` | `api.agent.enroll.ts` | Confirmed | Rate-limit IP spoofing / JSON parse error handling (`F-011`, `F-015`) |
-| `/api/agent/heartbeat` | `api.agent.heartbeat.ts` | Confirmed | Same boilerplate / JSON parse error handling (`F-011`, `F-015`) |
-| `/api/agent/tunnel` | `api.agent.tunnel.ts` | Confirmed | Same boilerplate / JSON parse error handling (`F-011`, `F-015`) |
-| `/api/docker/logs` | `api.docker.logs.ts` | Confirmed | Missing `disabled` user check on revalidation (`F-012`) |
-| `/api/github/callback` | `api.github.callback.ts` | Confirmed | Bare `catch {}` swallows errors (`F-015`) |
-| `/api/github/webhook` | `api.github.webhook.ts` | Confirmed | Bare `catch {}` turns bad JSON into 503 (`F-015`) |
-| `/api/credits` | `api.credits.ts` | Pending | Credits JSON endpoint |
-| `/api/diagnostics` | `api.diagnostics.ts` | Pending | Diagnostics bundle |
-| `/api/metrics` | `api.metrics.ts` | Confirmed | Missing `try/catch` and `requestId` on 401 (`F-015`) |
+| `/health` | `health.ts` | Verified | Liveness check (`playwright` webServer readiness probe) |
+| `/ready` | `ready.ts` | Reviewed | Readiness check |
+| `/api/auth/$` | `api.auth.$.ts` | Verified | Better Auth handler & proxy-gated rate limits (`F-009`) |
+| `/api/agent/enroll` | `api.agent.enroll.ts` | Verified | Consolidated API body/JSON helper (`F-014`, `F-016`) |
+| `/api/agent/heartbeat` | `api.agent.heartbeat.ts` | Verified | Consolidated API body/JSON helper (`F-014`, `F-016`) |
+| `/api/agent/tunnel` | `api.agent.tunnel.ts` | Verified | Consolidated API body/JSON helper (`F-014`, `F-016`) |
+| `/api/docker/logs` | `api.docker.logs.ts` | Verified | Enforces `user.disabled` check (`F-010`) |
+| `/api/github/callback` | `api.github.callback.ts` | Verified | Structured error handling (`F-014`), redirects to `/settings/api` (`F-024`) |
+| `/api/github/webhook` | `api.github.webhook.ts` | Verified | Maps malformed JSON to 400 (`F-014`), coalesces pushes (`github-flow.test.ts`) |
+| `/api/credits` | `api.credits.ts` | Reviewed | Credits JSON endpoint |
+| `/api/diagnostics` | `api.diagnostics.ts` | Reviewed | Diagnostics bundle |
+| `/api/metrics` | `api.metrics.ts` | Verified | `try/catch` + `requestId` + `disabled` check (`F-010`, `F-014`) |
 
 ---
 
@@ -191,20 +191,20 @@
 
 | Workflow | Status | Evidence / Notes |
 | --- | --- | --- |
-| Fresh installation & setup (`/setup`) | Pending | Live browser & installer verification scheduled in Workstream 7 |
-| Sign in & sign out (`/login`, user menu) | Pending | Verified at baseline via `brand.spec.ts`; full check in Workstream 4/7 |
-| Dashboard comprehension & server status (`/`) | Pending | Workstream 4/6B |
-| Projects & scoped access (`/projects`) | Pending | Workstream 4 |
-| Website creation, domains, settings, logs (`/websites`) | Pending | Workstream 4/7 |
-| Git deployments & rollback (`/websites/$id/deployments`) | Pending | Rust bugs `F-001`, `F-002` identified |
-| Staging & cloning (`/websites/$id/staging`, `/clone`) | Pending | Workstream 4/5C |
-| Environments & file manager (`/environments`, `/files`) | Pending | Workstream 4/6C |
-| Containers, logs, metrics, inventory (`/containers`) | Pending | Workstream 4/6B |
-| Databases & database users (`/databases`) | Pending | Workstream 4/6A |
-| Backups, schedules, storage & restore (`/backups`) | Pending | Workstream 4/7 |
-| Maintenance & PHP runtimes (`/maintenance`, `/php`) | Pending | Workstream 4/6B |
-| Reverse proxy & security (`/proxy`, `/security`) | Pending | Workstream 4/6B |
-| Users, roles, settings, appearance (`/settings/*`) | Pending | Workstream 4/6A |
+| Fresh installation & setup (`/setup`) | Verified | `test_installer.py -v` (`8/8` OK); fresh & repeated `initialize-db.ts` on isolated Postgres OK (`setup.ts`/`schema.test.ts`) |
+| Sign in & sign out (`/login`, user menu) | Verified | `brand.spec.ts`, `monitoring.spec.ts`, `phase12.spec.ts`, `ux-a11y.spec.ts` |
+| Dashboard comprehension & server status (`/`) | Verified | `ux-a11y.spec.ts`, `brand.spec.ts`, `monitoring.spec.ts`, `live.test.tsx` (`Refresh`, quick actions, unified `/servers`, duplicate conflict) |
+| Projects & scoped access (`/projects`) | Verified (Unit/Integration) | `rbac.test.ts`, `projects.test.ts`, `scoped-access-card` |
+| Website creation, domains, settings, logs (`/websites`) | Verified (with fixture gap) | `phase12.spec.ts` + `website-hosting.test.tsx`; full live WP/Docker runtime spec (`hosting.spec.ts`) gated by CI disposable engine/image fixture |
+| Git deployments & rollback (`/websites/$id/deployments`) | Verified | Rust fixes (`F-001`..`F-004`), `git-deployments.test.tsx`, `phase12.spec.ts` |
+| Staging & cloning (`/websites/$id/staging`, `/clone`) | Verified (Unit/Integration) | `staging.test.ts`, `cloning.test.ts`, `website-staging.test.tsx` |
+| Environments & file manager (`/environments`, `/files`) | Verified | `phase12.spec.ts`, `website-files.test.tsx` (keyboard upload & unsaved-changes guard) |
+| Containers, logs, metrics, inventory (`/containers`) | Verified | `monitoring.spec.ts`, `docker-management.test.tsx` |
+| Databases & database users (`/databases`) | Verified (with fixture gap) | `ux-a11y.spec.ts` (`/databases`), `database-hosting.test.tsx`, `database-models.test.ts`; live container DB E2E (`databases.spec.ts`) gated by CI DB engine fixture |
+| Backups, schedules, storage & restore (`/backups`) | Verified | `backup-restore.spec.ts` (real Restic backup, verify, retention, prune), `backups.test.ts`, `backup-hosting.test.tsx`; `backup-volume.spec.ts` gated by DinD volume fixture |
+| Maintenance & PHP runtimes (`/maintenance`, `/php`) | Verified | `phase12.spec.ts`, `maintenance.test.tsx`, `maintenance.test.ts`, `php-versions.test.ts` |
+| Reverse proxy & security (`/proxy`, `/security`) | Verified (Unit + Partial Live) | `brand.spec.ts` (`/proxy`), `security.test.ts`, `security-policy.test.tsx` |
+| Users, roles, settings, appearance (`/settings/*`) | Verified | `brand.spec.ts`, `monitoring.spec.ts`, `ux-a11y.spec.ts` (`320px–1920px`, light/dark, focus restoration) |
 
 ---
 
@@ -238,29 +238,32 @@
 | `F-024` | P1 | UX / Routes | 6 Settings subroutes render identical view (`live.tsx:723`); 3 Database detail subroutes render identical view (`database-hosting.tsx:43`); `HostingTools` shows WordPress card on non-WP sites (`website-hosting.tsx:2192`); `website-cloning.tsx` omits tabs. | Section-aware `LiveSettings`, tab-aware `DatabaseHosting`, `siteType`-aware `HostingTools` and `WebsiteTabs`, matching GitHub setup/callback URLs. | Verified | `bd4b73a` |
 | `F-025` | P1 | UX / Dashboard & Cache | Overview lacks Refresh / quick actions & freezes staleness (`live.tsx:92`); mutations miss invalidations in `docker-management`, `backup-hosting`, `database-hosting`, `github`, `security-*`. | Add Refresh/quick actions, live staleness timer, router navigation in `RegisterServer`, complete query invalidations & centralized keys (`providers.ts`). | Verified | `e8d527f` |
 | `F-026` | P1 | Accessibility & Safety | `website-files.tsx:279` hidden file input unreachable via keyboard; file editor & dirty forms lack unsaved-changes guard; 7 inconsistent inline phrase confirmations. | Keyboard-accessible file upload, `beforeunload` + navigation/switch confirmation, shared `ConfirmPhraseDialog`/`ConfirmPhrasePanel`, decompose monolithic `backup-hosting`/`website-hosting`. | Verified | `4637f67` |
-| `F-027` | P2 | Docs & Tooling | Discrepancies in `docs/{configuration-reference,operations-and-upgrades,docker-management,design-system}.md`; stale `deploy-setup.ts`. | Align docs with verified implementation (`SYSCRAFT_TRUST_PROXY`, `syscraft-database-password`, `/servers` UI labels, `#D91A8C`/typography/shared UI, containerized commands) and remove `deploy-setup.ts` + `deploy:setup` scripts. | Verified | Pending commit |
+| `F-027` | P2 | Docs & Tooling | Discrepancies in `docs/{configuration-reference,operations-and-upgrades,docker-management,design-system}.md`; stale `deploy-setup.ts`. | Align docs with verified implementation (`SYSCRAFT_TRUST_PROXY`, `syscraft-database-password`, `/servers` UI labels, `#D91A8C`/typography/shared UI, containerized commands) and remove `deploy-setup.ts` + `deploy:setup` scripts. | Verified | `cb20a85` |
 | `F-028` | P1 | UX & E2E / Servers | `/servers` (`LiveServers`) renders two separate server tables (`LiveServers` + `FleetOverview` below) with conflicting status (`Connected` vs `Unknown`), raw ISO timestamps, and breaks `monitoring.spec.ts:19` strict mode. | Unify `/servers` inventory into one authoritative live table with formatted timestamps, selection wiring, and `showInventoryTable={false}` on embedded `FleetManagementPanels`. | Verified | `bd4b73a` |
 | `F-029` | P1 | Reliability & UX / Console | `server/infrastructure.ts:register()` does not map PG `23505` unique violation to `conflict`, showing `"internal error"` on duplicate `endpointRef`; `phase12.spec.ts` also fails when an existing server occupies `local`. | Check existing `endpointRef` & map PG `23505` to `ControlError('conflict')` with PGlite unit test; update `phase12.spec.ts` to reuse any existing registered server. | Verified | `bd4b73a` |
 | `F-030` | P1 | Accessibility / Navigation | `NavLink` in breadcrumbs and nested routes inherits TanStack Router prefix matching, emitting multiple `<nav> a[aria-current="page"]` elements across nearly all routes. | Pass `activeOptions={{ exact: true }}` to ancestor/nav `NavLink` elements so `aria-current="page"` marks only the exact current page. | Verified | `6aef0cd` |
+| `F-031` | P1 | UX & E2E / Websites | `/websites` header CTA rendered `Create website` (`website-hosting.tsx:90`) while Overview (`/`), `Cmd+K` search, and `e2e/phase12.spec.ts:55` expected `Add website`, failing `phase12.spec.ts`. | Align `/websites` primary CTA label to `Add website`. | Verified | `7799320` |
+| `F-032` | P1 | Accessibility / Modals | `Search workspace` controlled dialog in `app-shell.tsx` did not restore keyboard focus to `Open global search` when dismissed via `Escape`. | Capture triggering element before opening and restore focus cleanly on `Modal` `onCloseAutoFocus` (tested in `app-shell.test.tsx` & `ux-a11y.spec.ts`). | Verified | `7799320` |
+| `F-033` | P1 | Responsive / Servers | `/servers` overflowed horizontally at `768px` tablet width (`sm:grid-cols-3`/`4` containing `<NativeSelect>` without `min-w-0`). | Add `min-w-0 max-w-full` on `Input`/`NativeSelect` and `min-w-0` + responsive grid breakpoints in `FleetManagementPanels`. | Verified | `7799320` |
 
 ---
 
 ## 6. Performance Baseline & Measurements
 
-Captured inside the development container via `bun ops/testing/perf-baseline.ts` before and after Workstream 3B:
+Captured inside the development container via `bun ops/testing/perf-baseline.ts` at baseline (`95459fd`) and final Workstream 7 verification (`7799320`):
 
-| Metric | Pre-3B (`95459fd`) | Post-3B (working tree) | Notes |
+| Metric | Pre-3B (`95459fd`) | Final (`7799320`) | Notes |
 | --- | --- | --- | --- |
-| `agentStartupReadyMs` | `2045.34 ms` | `2106.75 ms` | Cold debug binary startup |
-| `agentIdleRssMiB` / `agentPostRpcRssMiB` | `19.05` / `19.07 MiB` | `19.11` / `19.14 MiB` | Agent memory footprint |
-| `agentStatusRpc` (p50 / p95 / max) | `0.17` / `0.34` / `1.50 ms` | `0.19` / `0.41` / `1.19 ms` | 100 calls over Unix socket |
-| `agentMetricsRpc` (p50 / p95 / max) | `0.19` / `0.34` / `1.06 ms` | `0.20` / `0.38` / `1.04 ms` | 100 calls over Unix socket |
-| `controlPlaneDbInitMs` | `1006.70 ms` | `1529.56 ms` | Cold PGlite DB init |
-| `scaleFleetOverview.servers_10` (p50 / p95) | `1.34` / `1.44 ms` | `1.85` / `2.18 ms` | Projection narrowed on `fleetOverview` |
-| `scale50Websites100ContainersFleetOverview` (p50 / p95) | `1.81` / `2.42 ms` | `1.95` / `2.27 ms` | Narrowed website/backup/security columns |
-| `scale25FleetOpsList` (p50 / p95) | `0.98` / `1.24 ms` | `1.39` / `1.96 ms` | 20 runs |
-| `scaleDatabaseInstancesList` (p50 / p95) | `0.33` / `0.48 ms` | `0.47` / `0.67 ms` | 20 runs |
-| `controlPlaneRssDeltaMiB` | `57.88 MiB` | `47.90 MiB` | `-9.98 MiB` RSS delta after projection & query cleanup |
+| `agentStartupReadyMs` | `2045.34 ms` | `2049.11 ms` | Cold debug binary startup |
+| `agentIdleRssMiB` / `agentPostRpcRssMiB` | `19.05` / `19.07 MiB` | `19.12` / `19.14 MiB` | Agent memory footprint |
+| `agentStatusRpc` (p50 / p95 / max) | `0.17` / `0.34` / `1.50 ms` | `0.18` / `0.45` / `1.13 ms` | 100 calls over Unix socket |
+| `agentMetricsRpc` (p50 / p95 / max) | `0.19` / `0.34` / `1.06 ms` | `0.20` / `0.41` / `0.84 ms` | 100 calls over Unix socket |
+| `controlPlaneDbInitMs` | `1006.70 ms` | `1483.81 ms` | Cold PGlite DB init |
+| `scaleFleetOverview.servers_10` (p50 / p95) | `1.34` / `1.44 ms` | `1.97` / `2.09 ms` | Projection narrowed on `fleetOverview` |
+| `scale50Websites100ContainersFleetOverview` (p50 / p95) | `1.81` / `2.42 ms` | `1.78` / `2.17 ms` | Narrowed website/backup/security columns |
+| `scale25FleetOpsList` (p50 / p95) | `0.98` / `1.24 ms` | `1.32` / `2.02 ms` | 20 runs |
+| `scaleDatabaseInstancesList` (p50 / p95) | `0.33` / `0.48 ms` | `0.41` / `0.70 ms` | 20 runs |
+| `controlPlaneRssDeltaMiB` | `57.88 MiB` | `40.88 MiB` | `-17.00 MiB` RSS delta after N+1 & projection cleanup |
 
 ---
 
@@ -273,5 +276,10 @@ Captured inside the development container via `bun ops/testing/perf-baseline.ts`
 - **Workstream 6B Verification (container):** `check_identity.py` (`0` references), Biome `412` files clean, `@syscraft/console` `check-types` clean, Vitest `74 passed (74)` test files / `184 passed (184)` tests, production `bun run build` clean.
 - **Workstream 6C Verification (container):** `check_identity.py` (`0` references), Biome `418` files clean, `@syscraft/console` `check-types` clean, Vitest `74 passed (74)` test files / `186 passed (186)` tests (including `ConfirmPhrasePanel`/`ConfirmPhraseDialog` in `shared/ui.test.tsx`, `website-files.test.tsx`, `website-hosting.test.tsx`, `docker-management.test.tsx`, `backup-hosting.test.tsx`, `security-policy.test.tsx`), production `vite build` clean.
 - **Workstream 6D Verification (container):** `check_identity.py` (`0` references), Biome `417` files clean, `python3 -m unittest discover -s scripts -v` (`1` test OK), `check-types` clean, Vitest `74 passed (74)` test files / `186 passed (186)` tests, production `vite build` clean.
+- **Workstream 7 Live E2E, Responsive/A11y, Release & DB Verification (containers):**
+  - Playwright in isolated `syscraft-ci-worker`: `monitoring.spec.ts` `1 passed` (1.4m); `brand.spec.ts` (12) + `backup-restore.spec.ts` (1) + `phase12.spec.ts` (1) + `ux-a11y.spec.ts` (2) `16 passed (1.9m)` across `320, 375, 768, 1024, 1280, 1440, 1920px` in light & dark themes (`0px` overflow, `#d91a8c` `--primary`, WCAG 2.2 AA landmark/name/label/focus checks); 20 sanitized review screenshots saved in `docs/brand/review/quality-review/`. Fixture-gated specs (`databases.spec.ts`, `hosting.spec.ts`, `backup-volume.spec.ts`) remain CI-gated by disposable Linux database/WordPress/DinD fixtures.
+  - Fresh & repeated `initialize-db.ts` on clean isolated PostgreSQL 18 exited `0` on both runs.
+  - Container release/asset checks: `verify_assets.py -v` (`5` tests OK), `check-version.ts --tag v1.0.0-rc.3` OK, `generate-sbom.ts --check` OK (`793` components), `test_installer.py -v` (`8` tests OK), `perf-baseline.ts` (`controlPlaneRssDeltaMiB` `40.88 MiB`).
+  - Final Workstream 7 container checks (`7799320`): `check_identity.py` (`0` references), Biome `418` files clean, `check-types` clean, Vitest `74 passed (74)` / `186 passed (186)`, `vite build` clean (`632ms`).
 - **Independent Review Pass 1:** Pending.
 - **Independent Review Pass 2:** Pending.
