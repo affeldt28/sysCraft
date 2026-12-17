@@ -222,26 +222,48 @@ impl Store {
     }
     pub async fn open(token: String, identity: String, path: PathBuf) -> Result<Self, ApiError> {
         use std::os::unix::fs::PermissionsExt;
-        let parent = path.parent().ok_or(ApiError::Internal)?;
+        let parent = path.parent().ok_or_else(|| {
+            tracing::error!(path = %path.display(), "agent state path has no parent directory");
+            ApiError::Internal
+        })?;
         tokio::fs::create_dir_all(parent)
             .await
-            .map_err(|_| ApiError::Internal)?;
+            .map_err(|error| {
+                tracing::error!(path = %parent.display(), error = %error, "failed to create agent state directory");
+                ApiError::Internal
+            })?;
         tokio::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
             .await
-            .map_err(|_| ApiError::Internal)?;
+            .map_err(|error| {
+                tracing::error!(path = %parent.display(), error = %error, "failed to set permissions on agent state directory");
+                ApiError::Internal
+            })?;
         use std::os::unix::fs::OpenOptionsExt;
+        let lock_path = path.with_extension("lock");
         let lock = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(false)
             .mode(0o600)
-            .open(path.with_extension("lock"))
-            .map_err(|_| ApiError::Internal)?;
-        lock.try_lock().map_err(|_| ApiError::Conflict)?;
+            .open(&lock_path)
+            .map_err(|error| {
+                tracing::error!(path = %lock_path.display(), error = %error, "failed to open agent state lock file");
+                ApiError::Internal
+            })?;
+        lock.try_lock().map_err(|error| {
+            tracing::error!(path = %lock_path.display(), error = %error, "failed to lock agent state file");
+            ApiError::Conflict
+        })?;
         let mut journal: Journal = match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ApiError::Internal)?,
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+                tracing::error!(path = %path.display(), error = %error, "failed to parse agent operations journal");
+                ApiError::Internal
+            })?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
-            Err(_) => return Err(ApiError::Internal),
+            Err(error) => {
+                tracing::error!(path = %path.display(), error = %error, "failed to read agent operations journal");
+                return Err(ApiError::Internal);
+            }
         };
         for receipt in journal.operations.values_mut() {
             if receipt.status == "Running" {
@@ -284,7 +306,11 @@ impl Store {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         let path = self.path.clone().ok_or(ApiError::Forbidden)?;
-        let bytes = serde_json::to_vec(journal).map_err(|_| ApiError::Internal)?;
+        let path_display = path.display().to_string();
+        let bytes = serde_json::to_vec(journal).map_err(|error| {
+            tracing::error!(path = %path_display, error = %error, "failed to serialize agent operations journal");
+            ApiError::Internal
+        })?;
         tokio::task::spawn_blocking(move || {
             let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
             if std::fs::symlink_metadata(parent)?.file_type().is_symlink() {
@@ -307,8 +333,14 @@ impl Store {
             std::fs::File::open(parent)?.sync_all()
         })
         .await
-        .map_err(|_| ApiError::Internal)?
-        .map_err(|_| ApiError::Internal)
+        .map_err(|error| {
+            tracing::error!(path = %path_display, error = %error, "agent state save task failed");
+            ApiError::Internal
+        })?
+        .map_err(|error| {
+            tracing::error!(path = %path_display, error = %error, "failed to save agent operations journal");
+            ApiError::Internal
+        })
     }
     pub fn verify(&self, expires: &str, signature: &str, body: &[u8]) -> Result<(), ApiError> {
         let expires_at: u64 = expires.parse().map_err(|_| ApiError::Forbidden)?;

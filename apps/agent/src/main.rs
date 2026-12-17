@@ -57,7 +57,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.identity.clone(),
         state_path.clone(),
     )
-    .await?
+    .await
+    .map_err(|error| {
+        format!(
+            "failed to open agent state store at {} ({error:?}); set SYSCRAFT_AGENT_STATE to a writable private path",
+            state_path.display()
+        )
+    })?
     .with_previous_token(config.previous_token);
     // The persistent journal lock is held before inspecting/removing a stale socket.
     // A live listener, non-socket file, or differently owned socket is never removed.

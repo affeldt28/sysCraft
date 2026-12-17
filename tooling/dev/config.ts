@@ -7,6 +7,16 @@ export const directory = resolve(
 	process.env.SYSCRAFT_DEV_DIRECTORY ?? resolve(root, '.sysCraft/console/development'),
 );
 export const runtimeFile = resolve(directory, 'runtime.json');
+function resolvePrivatePath(envName: string, rawValue: string | undefined, defaultPath: string) {
+	const configured = rawValue?.trim();
+	const resolved = configured ? resolve(configured) : defaultPath;
+	if (
+		configured &&
+		(!isAbsolute(configured) || dirname(resolved) === resolved || dirname(resolved) === '/')
+	)
+		throw new Error(`${envName} must be an absolute path inside a private directory`);
+	return resolved;
+}
 export async function prepareDevelopment(
 	sourceEnv: Record<string, string | undefined> = process.env,
 	outputDirectory = directory,
@@ -41,17 +51,16 @@ export async function prepareDevelopment(
 	const port = Number(sourceEnv.SYSCRAFT_DEV_PORT ?? 3000);
 	if (!Number.isInteger(port) || port < 1024 || port > 65535)
 		throw new Error('SYSCRAFT_DEV_PORT must be between 1024 and 65535');
-	const configuredSocket = sourceEnv.SYSCRAFT_AGENT_SOCKET?.trim();
-	const socket = configuredSocket
-		? resolve(configuredSocket)
-		: resolve(outputDirectory, 'agent.sock');
-	if (
-		configuredSocket &&
-		(!isAbsolute(configuredSocket) || dirname(socket) === socket || dirname(socket) === '/')
-	)
-		throw new Error(
-			'SYSCRAFT_AGENT_SOCKET must be an absolute path inside a private directory',
-		);
+	const socket = resolvePrivatePath(
+		'SYSCRAFT_AGENT_SOCKET',
+		sourceEnv.SYSCRAFT_AGENT_SOCKET,
+		resolve(outputDirectory, 'agent.sock'),
+	);
+	const agentState = resolvePrivatePath(
+		'SYSCRAFT_AGENT_STATE',
+		sourceEnv.SYSCRAFT_AGENT_STATE,
+		resolve(outputDirectory, 'agent/operations.json'),
+	);
 	const env = {
 		NODE_ENV: 'development',
 		SYSCRAFT_DEV_MANAGED: '1',
@@ -63,6 +72,7 @@ export async function prepareDevelopment(
 		SYSCRAFT_AGENT_TOKEN: secrets.agent,
 		SYSCRAFT_AGENT_ID: 'syscraft-development',
 		SYSCRAFT_AGENT_SOCKET: socket,
+		SYSCRAFT_AGENT_STATE: agentState,
 		SYSCRAFT_AGENTS: JSON.stringify({
 			local: {
 				transport: 'unix',

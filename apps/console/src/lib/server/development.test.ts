@@ -23,6 +23,18 @@ it('prepares persistent private dev secrets without external database configurat
 		expect(managedDevelopment(first.env)).toBe(true);
 		expect(first.env.BETTER_AUTH_URL).toBe('http://127.0.0.1:3014');
 		expect(first.env.SYSCRAFT_AGENT_SOCKET).toBe(join(directory, 'agent.sock'));
+		expect(first.env.SYSCRAFT_AGENT_STATE).toBe(join(directory, 'agent', 'operations.json'));
+		const customState = await prepareDevelopment(
+			{ SYSCRAFT_AGENT_STATE: '/var/lib/syscraft/agent/custom.json' },
+			directory,
+		);
+		expect(customState.env.SYSCRAFT_AGENT_STATE).toBe('/var/lib/syscraft/agent/custom.json');
+		await expect(
+			prepareDevelopment({ SYSCRAFT_AGENT_STATE: 'relative/operations.json' }, directory),
+		).rejects.toThrow('SYSCRAFT_AGENT_STATE');
+		await expect(
+			prepareDevelopment({ SYSCRAFT_AGENT_STATE: '/operations.json' }, directory),
+		).rejects.toThrow('SYSCRAFT_AGENT_STATE');
 		const customSocket = await prepareDevelopment(
 			{ SYSCRAFT_AGENT_SOCKET: '/run/syscraft/agent.sock' },
 			directory,
