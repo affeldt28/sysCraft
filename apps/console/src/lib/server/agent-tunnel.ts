@@ -86,7 +86,24 @@ export function verifyTunnelSignature(
 	return left.length === right.length && timingSafeEqual(left, right);
 }
 
+const SESSION_EVICT_IDLE_MS = 15 * 60_000;
+
+function evictIdleAgentSessions(now = Date.now()): void {
+	const store = sessions();
+	for (const [serverId, session] of store) {
+		if (
+			now - session.lastSeenAt > SESSION_EVICT_IDLE_MS &&
+			!session.waiter &&
+			session.queue.length === 0 &&
+			session.inflight.size === 0
+		) {
+			store.delete(serverId);
+		}
+	}
+}
+
 export function registerAgentSession(serverId: string, identity: string) {
+	evictIdleAgentSessions();
 	const store = sessions();
 	const existing = store.get(serverId);
 	if (existing && existing.identity === identity) {
@@ -142,6 +159,7 @@ export function isAgentConnected(serverId: string, maxIdleMs = 90_000): boolean 
 
 export function connectedAgentIds(maxIdleMs = 90_000): string[] {
 	const now = Date.now();
+	evictIdleAgentSessions(now);
 	return [...sessions().values()]
 		.filter((session) => now - session.lastSeenAt <= maxIdleMs)
 		.map((session) => session.serverId);

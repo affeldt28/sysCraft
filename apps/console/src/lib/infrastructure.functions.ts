@@ -90,9 +90,13 @@ export const getLiveLogs = createServerFn({ method: 'POST' })
 		),
 	);
 export const getPreferences = createServerFn({ method: 'GET' }).handler(() =>
-	runAuthenticated('settings.read', async () =>
-		(await import('./server/infrastructure')).preferences(),
-	),
+	runAuthenticated('settings.read', async (actor) => {
+		const { hasPermission } = await import('./server/rbac');
+		const includeEndpoints =
+			(await hasPermission(actor, 'infrastructure.manage')) ||
+			(await hasPermission(actor, 'settings.manage'));
+		return (await import('./server/infrastructure')).preferences(includeEndpoints);
+	}),
 );
 const defaultDomainSchema = z.union([z.literal(''), websiteHostnameSchema]);
 

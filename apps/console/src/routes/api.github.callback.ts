@@ -21,10 +21,23 @@ export const Route = createFileRoute('/api/github/callback')({
 							'cache-control': 'no-store',
 						},
 					});
-				} catch {
+				} catch (error) {
+					const { ControlError, failure, statuses } = await import('@/lib/server/errors');
+					const { logEvent } = await import('@/lib/server/logger');
+					const requestId = crypto.randomUUID();
+					const body = failure(error, requestId);
+					logEvent('warn', 'syscraft-web', 'github_callback_failed', {
+						requestId,
+						errorCode: body.error.code,
+					});
+					const status =
+						error instanceof ControlError &&
+						['unauthorized', 'forbidden'].includes(error.code)
+							? statuses[error.code]
+							: 400;
 					return new Response(
 						'GitHub App setup failed. Start again from application settings.',
-						{ status: 400, headers: { 'cache-control': 'no-store' } },
+						{ status, headers: { 'cache-control': 'no-store' } },
 					);
 				}
 			},

@@ -1,8 +1,9 @@
 import '@tanstack/react-start/server-only';
+import { agentIdentitySchema } from '@syscraft/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { packageJobRequest } from '../host-packages.functions';
-import { requestAgent } from './agent';
+import { agentQuery, requestAgent } from './agent';
 import { database } from './db';
 import { auditEvents, servers, settings } from './db/schema';
 import { ControlError } from './errors';
@@ -80,9 +81,7 @@ export async function listPackageJobs() {
 }
 export async function inventory(id: string, requestId: string) {
 	const host = await server(id);
-	return inventorySchema.parse(
-		await requestAgent(host.endpointRef, '/api/v1/system/packages', requestId),
-	);
+	return agentQuery(host.endpointRef, '/api/v1/system/packages', inventorySchema, requestId);
 }
 
 export async function queueJobs(request: Request, actor: string) {
@@ -185,11 +184,12 @@ export function scheduleHostPackages() {
 }
 
 async function processJobs() {
-	await database().db.transaction(async (tx) => {
+	// Phase 1: short lock to expire stale queued jobs and claim or select the next active job.
+	const targetJob = await database().db.transaction(async (tx) => {
 		const acquired = await tx.execute<{ locked: boolean }>(
 			sql`SELECT pg_try_advisory_xact_lock(4711864) AS locked`,
 		);
-		if (!acquired.rows[0]?.locked) return;
+		if (!acquired.rows[0]?.locked) return null;
 		const jobs = await readJobs(tx);
 		const now = Date.now();
 		let changed = false;
@@ -203,16 +203,38 @@ async function processJobs() {
 			({ status }) =>
 				status === 'dispatching' || status === 'submitting' || status === 'running',
 		);
-		const job = active ?? jobs.find((item) => item.status === 'queued' && item.start <= now);
-		if (job && !active) {
-			job.status = 'dispatching';
-			job.lastAttempt = now;
-			changed = true;
-		} else if (active) {
-			await advanceJob(active, now);
+		if (active) {
+			if (changed) await writeJobs(tx, jobs);
+			return { ...active };
+		}
+		const queued = jobs.find((item) => item.status === 'queued' && item.start <= now);
+		if (queued) {
+			queued.status = 'dispatching';
+			queued.lastAttempt = now;
 			changed = true;
 		}
 		if (changed) await writeJobs(tx, jobs);
+		return null;
+	});
+
+	if (!targetJob) return;
+
+	// Phase 2: execute agent RPCs outside the DB transaction and advisory lock.
+	const updated: Job = { ...targetJob };
+	await advanceJob(updated, Date.now());
+
+	// Phase 3: persist updated job state under a fresh short lock.
+	await database().db.transaction(async (tx) => {
+		const acquired = await tx.execute<{ locked: boolean }>(
+			sql`SELECT pg_try_advisory_xact_lock(4711864) AS locked`,
+		);
+		if (!acquired.rows[0]?.locked) return;
+		const jobs = await readJobs(tx);
+		const current = jobs.find((item) => item.id === updated.id);
+		if (!current || current.status === 'cancelled') return;
+		current.status = updated.status;
+		current.detail = updated.detail;
+		await writeJobs(tx, jobs);
 	});
 }
 
@@ -220,19 +242,26 @@ async function advanceJob(job: Job, now: number) {
 	try {
 		const host = await server(job.serverId);
 		const id = crypto.randomUUID();
-		const current = agentStatus.parse(
-			await requestAgent(host.endpointRef, `/api/v1/system/package-jobs/${job.id}`, id),
+		const current = (
+			await agentQuery(
+				host.endpointRef,
+				`/api/v1/system/package-jobs/${job.id}`,
+				agentStatus,
+				id,
+			)
 		).status;
 		if (current !== 'unknown') job.status = current;
 		else if (job.status === 'running') job.status = 'interrupted';
 		else if (now >= job.end) job.status = 'expired';
 		else if (job.status === 'dispatching') job.status = 'submitting';
 		else {
+			const submitId = crypto.randomUUID();
+			await agentQuery(host.endpointRef, '/api/v1/status', agentIdentitySchema, submitId);
 			const result = agentStatus.parse(
 				await requestAgent(
 					host.endpointRef,
 					'/api/v1/system/packages',
-					crypto.randomUUID(),
+					submitId,
 					process.env,
 					12_000,
 					{

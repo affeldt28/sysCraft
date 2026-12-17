@@ -54,6 +54,7 @@ async function executeWithAuth<T>(
 			operation,
 			durationMs,
 			result: result.error.code,
+			...(result.error.code === 'internal_error' ? { error } : {}),
 		});
 		return { data: null, ...result };
 	}

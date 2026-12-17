@@ -14,8 +14,7 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 					'@/lib/server/agent-credentials'
 				);
 				const { pollTunnelRequest } = await import('@/lib/server/agent-tunnel');
-				const { failure, statuses } = await import('@/lib/server/errors');
-				const { logEvent } = await import('@/lib/server/logger');
+				const { agentErrorResponse } = await import('@/lib/server/agent-http');
 				try {
 					const agent = await authenticateOutboundAgent(
 						request.headers,
@@ -39,16 +38,7 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 						headers: { 'cache-control': 'no-store' },
 					});
 				} catch (error) {
-					const body = failure(error, requestId);
-					logEvent('warn', 'syscraft-web', 'agent_tunnel_poll', {
-						requestId,
-						errorCode: body.error.code,
-						result: 'rejected',
-					});
-					return Response.json(body, {
-						status: statuses[body.error.code],
-						headers: { 'cache-control': 'no-store' },
-					});
+					return agentErrorResponse(error, requestId, 'agent_tunnel_poll');
 				}
 			},
 			POST: async ({ request }) => {
@@ -62,23 +52,12 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 					'@/lib/server/agent-credentials'
 				);
 				const { submitTunnelReply } = await import('@/lib/server/agent-tunnel');
-				const { failure, statuses } = await import('@/lib/server/errors');
-				const { logEvent } = await import('@/lib/server/logger');
+				const { agentErrorResponse, parseJsonBody, readBoundedText } = await import(
+					'@/lib/server/agent-http'
+				);
 				const { z } = await import('zod');
 				try {
-					const raw = await request.text();
-					if (Buffer.byteLength(raw, 'utf8') > 2 * 1024 * 1024) {
-						return Response.json(
-							{
-								error: {
-									code: 'validation_error',
-									message: 'reply too large',
-									requestId,
-								},
-							},
-							{ status: 400, headers: { 'cache-control': 'no-store' } },
-						);
-					}
+					const raw = await readBoundedText(request, 2 * 1024 * 1024, requestId);
 					const agent = await authenticateOutboundAgent(
 						request.headers,
 						'POST',
@@ -92,23 +71,14 @@ export const Route = createFileRoute('/api/agent/tunnel')({
 							body: z.string(),
 						})
 						.strict()
-						.parse(JSON.parse(raw));
+						.parse(parseJsonBody(raw, requestId));
 					const accepted = submitTunnelReply(agent.serverId, agent.agentIdentity, reply);
 					return Response.json(
 						{ accepted },
 						{ status: accepted ? 200 : 404, headers: { 'cache-control': 'no-store' } },
 					);
 				} catch (error) {
-					const body = failure(error, requestId);
-					logEvent('warn', 'syscraft-web', 'agent_tunnel_reply', {
-						requestId,
-						errorCode: body.error.code,
-						result: 'rejected',
-					});
-					return Response.json(body, {
-						status: statuses[body.error.code],
-						headers: { 'cache-control': 'no-store' },
-					});
+					return agentErrorResponse(error, requestId, 'agent_tunnel_reply');
 				}
 			},
 		},

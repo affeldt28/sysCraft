@@ -11,23 +11,13 @@ export const Route = createFileRoute('/api/agent/enroll')({
 				const limit = agentRateLimit('enroll', request.headers);
 				if (!limit.allowed) return rateLimitedResponse(requestId, limit.retryAfterSeconds);
 				const { completeAgentEnrollment } = await import('@/lib/server/fleet');
-				const { failure, statuses } = await import('@/lib/server/errors');
+				const { agentErrorResponse, parseJsonBody, readBoundedText } = await import(
+					'@/lib/server/agent-http'
+				);
 				const { logEvent } = await import('@/lib/server/logger');
 				try {
-					const raw = await request.text();
-					if (Buffer.byteLength(raw, 'utf8') > 16384) {
-						return Response.json(
-							{
-								error: {
-									code: 'validation_error',
-									message: 'payload too large',
-									requestId,
-								},
-							},
-							{ status: 400, headers: { 'cache-control': 'no-store' } },
-						);
-					}
-					const result = await completeAgentEnrollment(JSON.parse(raw));
+					const raw = await readBoundedText(request, 16384, requestId);
+					const result = await completeAgentEnrollment(parseJsonBody(raw, requestId));
 					logEvent('info', 'syscraft-web', 'agent_enroll', {
 						requestId,
 						serverId: result.serverId,
@@ -38,16 +28,7 @@ export const Route = createFileRoute('/api/agent/enroll')({
 						headers: { 'cache-control': 'no-store' },
 					});
 				} catch (error) {
-					const body = failure(error, requestId);
-					logEvent('warn', 'syscraft-web', 'agent_enroll', {
-						requestId,
-						errorCode: body.error.code,
-						result: 'rejected',
-					});
-					return Response.json(body, {
-						status: statuses[body.error.code],
-						headers: { 'cache-control': 'no-store' },
-					});
+					return agentErrorResponse(error, requestId, 'agent_enroll');
 				}
 			},
 		},

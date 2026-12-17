@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { createHash, createHmac, createSign, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { githubDeploymentSchema } from '@syscraft/api-contract';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { database } from './db';
 import { operations, settings, websites } from './db/schema';
@@ -48,7 +48,20 @@ export function appJwt(value: Pick<App, 'id' | 'pem'>) {
 	const data = `${header}.${payload}`;
 	return `${data}.${createSign('RSA-SHA256').update(data).sign(value.pem, 'base64url')}`;
 }
+async function pruneExpiredGithubStates() {
+	const db = database().db;
+	const rows = await db
+		.select({ key: settings.key, value: settings.value })
+		.from(settings)
+		.where(like(settings.key, 'github-state:%'));
+	const now = Date.now();
+	const expired = rows.filter((row) => !(Number(row.value.expires) >= now)).map((row) => row.key);
+	if (expired.length > 0) {
+		await db.delete(settings).where(inArray(settings.key, expired));
+	}
+}
 async function pending(actor: string, kind: 'manifest' | 'install') {
+	await pruneExpiredGithubStates();
 	const state = randomBytes(32).toString('hex');
 	await database()
 		.db.insert(settings)
@@ -64,6 +77,7 @@ async function consume(state: string, actor: string, kind: string) {
 		.db.delete(settings)
 		.where(eq(settings.key, `github-state:${state}`))
 		.returning();
+	await pruneExpiredGithubStates();
 	if (
 		!row ||
 		row.value.actor !== actor ||

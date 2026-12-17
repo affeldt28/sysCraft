@@ -64,7 +64,7 @@ const PLACEMENT_RESERVATION_TTL_MS = 10 * 60 * 1000;
 
 async function requireAdminActor(actor: string) {
 	const [row] = await database().db.select().from(user).where(eq(user.id, actor));
-	if (!row || row.role !== 'admin') throw new ControlError('forbidden');
+	if (!row || row.disabled || row.role !== 'admin') throw new ControlError('forbidden');
 	return row;
 }
 

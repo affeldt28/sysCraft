@@ -73,7 +73,10 @@ export async function initializeDatabase() {
 				endpointRef: 'local',
 			})
 			.onConflictDoNothing();
-	})();
+	})().catch((error) => {
+		value.ready = undefined;
+		throw error;
+	});
 	await value.ready;
 }
 

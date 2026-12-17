@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@tanstack/react-start/server-only', () => ({}));
 
 import { generateSbom } from '../../../../../ops/release/generate-sbom';
+import { parseJsonBody, readBoundedText } from './agent-http';
 import { verifySignedAgentRelease } from './fleet';
-import { FixedWindowRateLimiter } from './rate-limit';
+import { agentRateLimit, FixedWindowRateLimiter } from './rate-limit';
 
 describe('step 4 security hardening', () => {
 	it('enforces bounded fixed-window rate limits with retry-after calculation', () => {
@@ -76,5 +77,47 @@ describe('step 4 security hardening', () => {
 		expect(first).toEqual(second);
 		expect(first.components.some((c) => c.purl.startsWith('pkg:npm/'))).toBe(true);
 		expect(first.components.some((c) => c.purl.startsWith('pkg:cargo/'))).toBe(true);
+	});
+
+	it('ignores untrusted x-real-ip spoofing in agentRateLimit when SYSCRAFT_TRUST_PROXY is unset', () => {
+		const previousTrustProxy = process.env.SYSCRAFT_TRUST_PROXY;
+		delete process.env.SYSCRAFT_TRUST_PROXY;
+		try {
+			const agentId = `agent-spoof-${crypto.randomUUID().slice(0, 8)}`;
+			for (let i = 0; i < 10; i++) {
+				const res = agentRateLimit(
+					'enroll',
+					new Headers({
+						'x-syscraft-agent-id': agentId,
+						'x-real-ip': `198.51.100.${i}`,
+					}),
+				);
+				expect(res.allowed).toBe(true);
+			}
+			// 11th request with a different spoofed x-real-ip still hits the same agentId bucket.
+			const blocked = agentRateLimit(
+				'enroll',
+				new Headers({
+					'x-syscraft-agent-id': agentId,
+					'x-real-ip': '203.0.113.99',
+				}),
+			);
+			expect(blocked.allowed).toBe(false);
+		} finally {
+			if (previousTrustProxy === undefined) delete process.env.SYSCRAFT_TRUST_PROXY;
+			else process.env.SYSCRAFT_TRUST_PROXY = previousTrustProxy;
+		}
+	});
+
+	it('rejects oversized payloads before reading and maps malformed JSON to validation_error', async () => {
+		const oversized = new Request('http://127.0.0.1/api/agent/enroll', {
+			method: 'POST',
+			headers: { 'content-length': '99999' },
+			body: '{}',
+		});
+		await expect(readBoundedText(oversized, 1024, 'req-1')).rejects.toMatchObject({
+			code: 'validation_error',
+		});
+		expect(() => parseJsonBody('{not-json', 'req-2')).toThrow('validation error');
 	});
 });

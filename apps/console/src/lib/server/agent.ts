@@ -138,7 +138,7 @@ async function requestAgentInner(
 					})()
 				: {}),
 		},
-		signal: AbortSignal.timeout(Math.min(10000, Math.max(1, timeoutMs))),
+		signal: AbortSignal.timeout(Math.min(120_000, Math.max(1, timeoutMs))),
 	};
 	if (config.transport === 'unix') options.socketPath = config.socket;
 	const tls =

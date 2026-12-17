@@ -37,9 +37,25 @@ export const Route = createFileRoute('/api/docker/logs')({
 					const timer = setInterval(() => {
 						void auth()
 							.api.getSession({ headers: request.headers })
-							.then((session) => {
-								if (session?.user.id !== actor.id || session?.user.role !== 'admin')
+							.then(async (session) => {
+								if (
+									session?.user.id !== actor.id ||
+									session?.user.role !== 'admin'
+								) {
 									controller.abort();
+									return;
+								}
+								const { eq } = await import('drizzle-orm');
+								const { database } = await import('@/lib/server/db');
+								const { user } = await import('@/lib/server/db/schema');
+								const [row] = await database()
+									.db.select({ role: user.role, disabled: user.disabled })
+									.from(user)
+									.where(eq(user.id, actor.id))
+									.limit(1);
+								if (!row || row.disabled || row.role !== 'admin') {
+									controller.abort();
+								}
 							})
 							.catch(() => controller.abort());
 					}, 30000);

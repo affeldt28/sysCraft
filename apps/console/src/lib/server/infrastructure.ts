@@ -377,7 +377,7 @@ export async function saveSettings(
 	});
 	return savedValue;
 }
-export async function preferences() {
+export async function preferences(includeEndpoints = false) {
 	const [row] = await database().db.select().from(settings).where(eq(settings.key, 'general'));
 	return {
 		appName: typeof row?.value.appName === 'string' ? row.value.appName : 'SysCraft',
@@ -385,6 +385,6 @@ export async function preferences() {
 			phpVersionSchema.safeParse(row?.value.defaultPhpVersion).data ?? defaultPhpVersion,
 		defaultDomain: typeof row?.value.defaultDomain === 'string' ? row.value.defaultDomain : '',
 		phpVersions: await listPhpVersions(),
-		endpoints: Object.keys(enrollments(process.env)),
+		endpoints: includeEndpoints ? Object.keys(enrollments(process.env)) : [],
 	};
 }

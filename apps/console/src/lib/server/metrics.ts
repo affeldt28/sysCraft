@@ -1,10 +1,11 @@
 import '@tanstack/react-start/server-only';
 import { timingSafeEqual } from 'node:crypto';
 import { SYSCRAFT_CHANNEL, SYSCRAFT_VERSION } from '@syscraft/api-contract';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { isAdministrator } from '../runtime';
 import { auth } from './auth';
 import { database } from './db';
-import { backupRuns, operations, securityInstallations, servers } from './db/schema';
+import { backupRuns, operations, securityInstallations, servers, user } from './db/schema';
 
 interface MetricState {
 	requestsTotal: Map<string, number>;
@@ -65,7 +66,13 @@ export async function authorizeMetricsRequest(
 	}
 	try {
 		const session = await auth().api.getSession({ headers });
-		return session?.user.role === 'admin';
+		if (!session) return false;
+		const [row] = await database()
+			.db.select({ role: user.role, disabled: user.disabled })
+			.from(user)
+			.where(eq(user.id, session.user.id))
+			.limit(1);
+		return Boolean(row && !row.disabled && isAdministrator({ user: { role: row.role } }));
 	} catch {
 		return false;
 	}

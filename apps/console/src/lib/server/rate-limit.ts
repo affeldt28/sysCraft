@@ -58,11 +58,12 @@ export function agentRateLimit(
 		tunnel: new FixedWindowRateLimiter(600, 60_000),
 	};
 	const agentId = headers.get('x-syscraft-agent-id')?.slice(0, 64) ?? '';
-	const forwarded =
-		process.env.SYSCRAFT_TRUST_PROXY === '1'
-			? (headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
-			: '';
-	const clientKey = forwarded || headers.get('x-real-ip') || agentId || 'default';
+	const trustProxy = process.env.SYSCRAFT_TRUST_PROXY === '1';
+	const forwarded = trustProxy
+		? (headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
+		: '';
+	const realIp = trustProxy ? (headers.get('x-real-ip')?.trim() ?? '') : '';
+	const clientKey = forwarded || realIp || agentId || 'default';
 	return globals.__sysCraftRateLimiters[scope]!.check(`${scope}:${clientKey}`);
 }
 

@@ -14,23 +14,13 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 					'@/lib/server/agent-credentials'
 				);
 				const { recordAgentHeartbeat } = await import('@/lib/server/fleet');
-				const { failure, statuses } = await import('@/lib/server/errors');
+				const { agentErrorResponse, parseJsonBody, readBoundedText } = await import(
+					'@/lib/server/agent-http'
+				);
 				const { logEvent } = await import('@/lib/server/logger');
 				let serverId: string | undefined;
 				try {
-					const body = await request.text();
-					if (Buffer.byteLength(body, 'utf8') > 32768) {
-						return Response.json(
-							{
-								error: {
-									code: 'validation_error',
-									message: 'payload too large',
-									requestId,
-								},
-							},
-							{ status: 400, headers: { 'cache-control': 'no-store' } },
-						);
-					}
+					const body = await readBoundedText(request, 32768, requestId);
 					const agent = await authenticateOutboundAgent(
 						request.headers,
 						'POST',
@@ -41,7 +31,7 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 					const response = await recordAgentHeartbeat(
 						agent.serverId,
 						agent.agentIdentity,
-						JSON.parse(body),
+						parseJsonBody(body, requestId),
 						agent.rotating && agent.usedPreviousToken
 							? { pendingToken: agent.activeToken, expiresAt: agent.expiresAt }
 							: undefined,
@@ -58,17 +48,12 @@ export const Route = createFileRoute('/api/agent/heartbeat')({
 						headers: { 'cache-control': 'no-store' },
 					});
 				} catch (error) {
-					const body = failure(error, requestId);
-					logEvent('warn', 'syscraft-web', 'agent_heartbeat', {
+					return agentErrorResponse(
+						error,
 						requestId,
-						serverId,
-						errorCode: body.error.code,
-						result: 'rejected',
-					});
-					return Response.json(body, {
-						status: statuses[body.error.code],
-						headers: { 'cache-control': 'no-store' },
-					});
+						'agent_heartbeat',
+						serverId ? { serverId } : undefined,
+					);
 				}
 			},
 		},

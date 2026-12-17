@@ -7,6 +7,7 @@ vi.mock('@tanstack/react-start/server-only', () => ({}));
 
 import { closeDatabase, initializeDatabase } from './db';
 import { collectOperationalDiagnostics } from './diagnostics';
+import { preferences } from './infrastructure';
 import { formatStructuredLog, redactLogValue } from './logger';
 import {
 	authorizeMetricsRequest,
@@ -89,6 +90,11 @@ describe('observability: structured logging, metrics, and diagnostics', () => {
 			const serialized = JSON.stringify(diagnostics);
 			expect(serialized).not.toContain('0123456789abcdef0123456789abcdef');
 			expect(serialized).not.toContain('a'.repeat(64));
+
+			const limitedPrefs = await preferences(false);
+			expect(limitedPrefs.endpoints).toEqual([]);
+			const adminPrefs = await preferences(true);
+			expect(adminPrefs.endpoints).toContain('local');
 		} finally {
 			await closeDatabase();
 			process.env = previous;
