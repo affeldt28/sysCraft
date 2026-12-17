@@ -575,18 +575,26 @@ async fn website_files_read(
     axum::extract::Path(id): axum::extract::Path<String>,
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let op = query.get("op").map(String::as_str).unwrap_or("list");
-    let path = query.get("path").map(String::as_str).unwrap_or("");
+    let op = query.get("op").cloned().unwrap_or_else(|| "list".into());
+    let path = query.get("path").cloned().unwrap_or_default();
     let root = crate::files::resolve_website_storage_root(&state.operations, &id).await?;
-    match op {
+    match op.as_str() {
         "list" | "stat" => {
-            let listed = crate::files::list_dir(&root, &id, path)?;
+            let listed =
+                tokio::task::spawn_blocking(move || crate::files::list_dir(&root, &id, &path))
+                    .await
+                    .map_err(|_| ApiError::Internal)??;
             Ok(Json(
                 serde_json::to_value(listed).map_err(|_| ApiError::Internal)?,
             ))
         }
         "read" | "download" => {
-            let content = crate::files::read_file_content(&root, &id, path, op == "download")?;
+            let download = op == "download";
+            let content = tokio::task::spawn_blocking(move || {
+                crate::files::read_file_content(&root, &id, &path, download)
+            })
+            .await
+            .map_err(|_| ApiError::Internal)??;
             Ok(Json(
                 serde_json::to_value(content).map_err(|_| ApiError::Internal)?,
             ))
@@ -616,6 +624,8 @@ async fn website_files_mutate(
     let req: crate::files::FileMutationRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::Validation)?;
     let root = crate::files::resolve_website_storage_root(&state.operations, &id).await?;
-    let entry = crate::files::apply_mutation(&root, &req)?;
+    let entry = tokio::task::spawn_blocking(move || crate::files::apply_mutation(&root, &req))
+        .await
+        .map_err(|_| ApiError::Internal)??;
     Ok(Json(entry))
 }

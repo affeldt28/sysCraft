@@ -529,7 +529,17 @@ pub async fn run_outbound_loop(
         }
     };
 
-    let existing = PersistedCredentials::load(&config.credentials_path).unwrap_or(None);
+    let existing = match PersistedCredentials::load(&config.credentials_path) {
+        Ok(creds) => creds,
+        Err(err) => {
+            tracing::warn!(
+                error = %err,
+                path = %config.credentials_path.display(),
+                "failed loading persisted remote credentials"
+            );
+            None
+        }
+    };
     let initial_creds = if let Some(creds) = existing.filter(|_| !config.re_enroll) {
         creds
     } else if let Some(enroll_token) = &config.enrollment_token {
@@ -695,39 +705,53 @@ pub async fn run_outbound_loop(
             }
             Ok(resp) if resp.status().is_success() => {
                 attempt = 0;
-                if let Ok(envelope) = resp.json::<TunnelRequestEnvelope>().await {
-                    let call_id = envelope.call_id.clone();
-                    let active_router = router.read().await.clone();
-                    let reply = dispatch_local_request(active_router, envelope).await;
-                    if let Ok(reply_text) = serde_json::to_string(&reply) {
-                        let reply_ts = unix_timestamp_secs().to_string();
-                        let reply_sig = sign_request(
-                            &snapshot.token,
-                            &snapshot.identity,
-                            "POST",
-                            path,
-                            &reply_ts,
-                            &reply_text,
-                        );
-                        match client
-                            .post(endpoint)
-                            .header("authorization", format!("Bearer {}", snapshot.token))
-                            .header("x-syscraft-agent-id", &snapshot.identity)
-                            .header("x-syscraft-timestamp", &reply_ts)
-                            .header("x-syscraft-signature", &reply_sig)
-                            .header("content-type", "application/json")
-                            .body(reply_text)
-                            .send()
-                            .await
-                        {
-                            Ok(r) if r.status().is_success() => {}
-                            Ok(r) => {
-                                tracing::warn!(call_id = %call_id, status = r.status().as_u16(), "tunnel reply rejected by control plane");
+                match resp.json::<TunnelRequestEnvelope>().await {
+                    Ok(envelope) => {
+                        let call_id = envelope.call_id.clone();
+                        let active_router = router.read().await.clone();
+                        let reply = dispatch_local_request(active_router, envelope).await;
+                        match serde_json::to_string(&reply) {
+                            Ok(reply_text) => {
+                                let reply_creds = creds.read().await.clone();
+                                let reply_ts = unix_timestamp_secs().to_string();
+                                let reply_sig = sign_request(
+                                    &reply_creds.token,
+                                    &reply_creds.identity,
+                                    "POST",
+                                    path,
+                                    &reply_ts,
+                                    &reply_text,
+                                );
+                                match client
+                                    .post(endpoint)
+                                    .header(
+                                        "authorization",
+                                        format!("Bearer {}", reply_creds.token),
+                                    )
+                                    .header("x-syscraft-agent-id", &reply_creds.identity)
+                                    .header("x-syscraft-timestamp", &reply_ts)
+                                    .header("x-syscraft-signature", &reply_sig)
+                                    .header("content-type", "application/json")
+                                    .body(reply_text)
+                                    .send()
+                                    .await
+                                {
+                                    Ok(r) if r.status().is_success() => {}
+                                    Ok(r) => {
+                                        tracing::warn!(call_id = %call_id, status = r.status().as_u16(), "tunnel reply rejected by control plane");
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(call_id = %call_id, error = %err, "failed delivering tunnel reply");
+                                    }
+                                }
                             }
                             Err(err) => {
-                                tracing::warn!(call_id = %call_id, error = %err, "failed delivering tunnel reply");
+                                tracing::warn!(call_id = %call_id, error = %err, "failed serializing tunnel reply");
                             }
                         }
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "received malformed tunnel request envelope");
                     }
                 }
             }

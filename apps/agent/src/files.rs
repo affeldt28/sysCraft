@@ -528,7 +528,7 @@ pub fn apply_mutation(root: &Path, req: &FileMutationRequest) -> Result<FileEntr
             let mut file = open_nofollow_write(&target)?;
             file.write_all(content.as_bytes())
                 .map_err(|_| ApiError::Internal)?;
-            file.sync_all().ok();
+            file.sync_all().map_err(|_| ApiError::Internal)?;
             preserve_parent_owner_if_wp(&parent, &target);
             let meta = std::fs::symlink_metadata(&target).map_err(|_| ApiError::Internal)?;
             Ok(FileEntry {
@@ -563,7 +563,7 @@ pub fn apply_mutation(root: &Path, req: &FileMutationRequest) -> Result<FileEntr
             }
             let mut file = open_nofollow_write(&target)?;
             file.write_all(&decoded).map_err(|_| ApiError::Internal)?;
-            file.sync_all().ok();
+            file.sync_all().map_err(|_| ApiError::Internal)?;
             preserve_parent_owner_if_wp(&parent, &target);
             let meta = std::fs::symlink_metadata(&target).map_err(|_| ApiError::Internal)?;
             Ok(FileEntry {
@@ -634,14 +634,25 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, ApiError> {
         }
     };
     let mut out = Vec::with_capacity(clean.len() / 4 * 3);
-    for &[c0, c1, c2, c3] in clean.as_chunks::<4>().0 {
+    let chunks = clean.as_chunks::<4>().0;
+    let last_index = chunks.len().saturating_sub(1);
+    for (idx, &[c0, c1, c2, c3]) in chunks.iter().enumerate() {
         let a = val(c0)?;
         let b = val(c1)?;
         let pad2 = c2 == b'=';
         let pad3 = c3 == b'=';
+        if (pad2 || pad3) && idx != last_index {
+            return Err(ApiError::Validation);
+        }
+        if pad2 && !pad3 {
+            return Err(ApiError::Validation);
+        }
         let c = if pad2 { 0 } else { val(c2)? };
         let d = if pad3 { 0 } else { val(c3)? };
-        if pad2 && !pad3 {
+        if pad2 && (b & 0x0f) != 0 {
+            return Err(ApiError::Validation);
+        }
+        if !pad2 && pad3 && (c & 0x03) != 0 {
             return Err(ApiError::Validation);
         }
         out.push((a << 2) | (b >> 4));
@@ -837,5 +848,26 @@ mod tests {
         assert!(list_dir(&base, "site-a", "").unwrap().entries.is_empty());
 
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn base64_decode_rejects_midstream_padding_and_nonzero_pad_bits() {
+        assert_eq!(base64_decode("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(base64_decode("YQ==").unwrap(), b"a");
+        // Mid-stream padding must fail
+        assert!(matches!(
+            base64_decode("YQ==YQ=="),
+            Err(ApiError::Validation)
+        ));
+        assert!(matches!(
+            base64_decode("SGVsbG=A"),
+            Err(ApiError::Validation)
+        ));
+        // Non-zero trailing pad bits must fail (e.g. 'YB==' has low 4 bits of 'B' = 1)
+        assert!(matches!(base64_decode("YB=="), Err(ApiError::Validation)));
+        assert!(matches!(
+            base64_decode("SGVsbGz="),
+            Err(ApiError::Validation)
+        ));
     }
 }

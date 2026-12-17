@@ -24,7 +24,14 @@ impl Client {
                     let rows = sqlx::query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime','Threads_connected','Slow_queries')")
                         .fetch_all(&mut **c).await.map_err(DatabaseError::from)?;
                     let mut values = std::collections::BTreeMap::new();
-                    for row in rows { values.insert(row.get::<String,_>(0), row.get::<String,_>(1).parse::<i64>().map_err(|_| DatabaseError::Unavailable)?); }
+                    for row in rows {
+                        let key: String = row.try_get(0).map_err(DatabaseError::from)?;
+                        let val: String = row.try_get(1).map_err(DatabaseError::from)?;
+                        values.insert(
+                            key,
+                            val.parse::<i64>().map_err(|_| DatabaseError::Unavailable)?,
+                        );
+                    }
                     let maximum: i64 = sqlx::query_scalar("SELECT CAST(@@max_connections AS SIGNED)").fetch_one(&mut **c).await.map_err(DatabaseError::from)?;
                     Ok(Metrics { uptime_seconds: values.get("Uptime").map(|v| *v as f64), active_connections: *values.get("Threads_connected").ok_or(DatabaseError::Unavailable)?, maximum_connections: maximum, database_bytes: None, transactions: None, slow_queries: values.get("Slow_queries").copied() })
                 }

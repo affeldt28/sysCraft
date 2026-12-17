@@ -133,9 +133,9 @@ pub async fn apply_update(
         .map_err(|_| ApiError::Internal)?;
 
     let staged_path = staging_dir.join(format!("syscraft-agent-{}.staged", uuid::Uuid::new_v4()));
+    let _staged_guard = TempFileGuard(Some(staged_path.clone()));
     let actual_sha = download_and_hash(&url, &staged_path).await?;
     if actual_sha != req.sha256 {
-        let _ = std::fs::remove_file(&staged_path);
         return Err(ApiError::Conflict);
     }
 
@@ -154,13 +154,11 @@ pub async fn apply_update(
     .map_err(|_| ApiError::Timeout)?
     .map_err(|_| ApiError::Conflict)?;
     if !version_out.status.success() {
-        let _ = std::fs::remove_file(&staged_path);
         return Err(ApiError::Conflict);
     }
     let version_stdout = String::from_utf8_lossy(&version_out.stdout);
     let expected_prefix = format!("syscraft-agent {} ", req.version);
     if !version_stdout.starts_with(&expected_prefix) {
-        let _ = std::fs::remove_file(&staged_path);
         return Err(ApiError::Conflict);
     }
 
@@ -172,11 +170,12 @@ pub async fn apply_update(
     }
 
     let install_tmp = binary_parent.join(format!(".syscraft-agent.next.{}", std::process::id()));
+    let mut install_guard = TempFileGuard(Some(install_tmp.clone()));
     std::fs::copy(&staged_path, &install_tmp).map_err(|_| ApiError::Internal)?;
     std::fs::set_permissions(&install_tmp, std::fs::Permissions::from_mode(0o755))
         .map_err(|_| ApiError::Internal)?;
     std::fs::rename(&install_tmp, &binary_path).map_err(|_| ApiError::Internal)?;
-    let _ = std::fs::remove_file(&staged_path);
+    install_guard.disarm();
 
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -293,12 +292,31 @@ async fn download_and_hash(url: &Url, dest: &Path) -> Result<String, ApiError> {
         .collect::<String>())
 }
 
+struct TempFileGuard(Option<PathBuf>);
+
+impl TempFileGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn rejects_unconfigured_binary_path_and_checksum_mismatch() {
+        let _guard = ENV_LOCK.lock().await;
         let dir =
             std::env::temp_dir().join(format!("syscraft-updater-test-{}", uuid::Uuid::new_v4()));
         let state = dir.join("operations.json");
@@ -322,6 +340,49 @@ mod tests {
         )
         .await;
         assert!(matches!(res, Err(ApiError::Forbidden)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cleans_up_staged_file_on_checksum_mismatch() {
+        let _guard = ENV_LOCK.lock().await;
+        let dir =
+            std::env::temp_dir().join(format!("syscraft-updater-clean-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("operations.json");
+        let target_bin = dir.join("syscraft-agent");
+        std::fs::write(&target_bin, b"existing").unwrap();
+        let source_bin = dir.join("candidate-agent");
+        std::fs::write(&source_bin, b"new-binary-payload").unwrap();
+        let store = Store::open("a".repeat(64), "id-upd2".into(), state)
+            .await
+            .unwrap();
+        unsafe {
+            std::env::set_var("SYSCRAFT_AGENT_BINARY_PATH", &target_bin);
+            std::env::set_var("SYSCRAFT_AGENT_UPDATE_ALLOW_LOCAL", "1");
+        }
+        let res = apply_update(
+            &store,
+            AgentUpdateRequest {
+                release_tag: "v1.0.0-rc.3".into(),
+                version: "1.0.0-rc.3".into(),
+                protocol_version: crate::remote::PROTOCOL_VERSION.into(),
+                architecture: std::env::consts::ARCH.into(),
+                sha256: "0".repeat(64),
+                download_url: Some(format!("file://{}", source_bin.display())),
+            },
+        )
+        .await;
+        unsafe {
+            std::env::remove_var("SYSCRAFT_AGENT_BINARY_PATH");
+            std::env::remove_var("SYSCRAFT_AGENT_UPDATE_ALLOW_LOCAL");
+        }
+        assert!(matches!(res, Err(ApiError::Conflict)));
+        let staging_entries: Vec<_> = std::fs::read_dir(dir.join("updates")).unwrap().collect();
+        assert!(
+            staging_entries.is_empty(),
+            "expected staged files to be removed on failure"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

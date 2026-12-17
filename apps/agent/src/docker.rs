@@ -217,32 +217,101 @@ pub async fn logs(id: &str, tail: u16) -> Result<Value, ApiError> {
 pub async fn inventory(kind: &str) -> Result<Value, ApiError> {
     use bollard::query_parameters::{ListImagesOptions, ListNetworksOptions, ListVolumesOptions};
     let docker = connect()?;
-    let containers = docker
-        .list_containers(Some(ListContainersOptions {
-            all: true,
-            ..Default::default()
-        }))
-        .await
-        .map_err(docker_error)?;
-    let items:Vec<Value>=match kind{
- "images"=>docker.list_images(None::<ListImagesOptions>).await.map_err(docker_error)?.into_iter().take(1000).map(|i|{
- let used:Vec<_>=containers.iter().filter(|c|c.image_id.as_ref()==Some(&i.id)).filter_map(|c|c.id.clone()).collect();
- json!({"id":i.id,"name":i.repo_tags.first().cloned().unwrap_or_else(||"untagged".into()),"kind":"image","tags":i.repo_tags,"size":i.size,"created":i.created.to_string(),"driver":null,"mountpoint":null,"subnets":[],"containers":used,"labels":{}})
- }).collect(),
- "volumes"=>docker.list_volumes(None::<ListVolumesOptions>).await.map_err(docker_error)?.volumes.unwrap_or_default().into_iter().take(1000).map(|v|{
- let used:Vec<_>=containers.iter().filter(|c|c.mounts.as_ref().is_some_and(|ms|ms.iter().any(|m|m.name.as_ref()==Some(&v.name)))).filter_map(|c|c.id.clone()).collect();
- json!({"id":v.name,"name":v.name,"kind":"volume","tags":[],"size":null,"created":v.created_at,"driver":v.driver,"mountpoint":v.mountpoint,"subnets":[],"containers":used,"labels":safe_labels(&json!(v.labels))})
- }).collect(),
- "networks"=>{
- let mut values=Vec::new();
- for network in docker.list_networks(None::<ListNetworksOptions>).await.map_err(docker_error)?.into_iter().take(1000){
- let id=network.id.ok_or(ApiError::Internal)?;
- let net=docker.inspect_network(&id,None::<bollard::query_parameters::InspectNetworkOptions>).await.map_err(docker_error)?;
- let used:Vec<String>=net.containers.unwrap_or_default().into_keys().collect();
- let subnets:Vec<String>=net.ipam.and_then(|i|i.config).unwrap_or_default().into_iter().filter_map(|c|c.subnet).collect();
- values.push(json!({"id":id,"name":net.name.unwrap_or_default(),"kind":"network","tags":[],"size":null,"created":net.created,"driver":net.driver,"mountpoint":null,"subnets":subnets,"containers":used,"labels":safe_labels(&json!(net.labels))}));
- }values
- },_=>return Err(ApiError::Validation)};
+    let items: Vec<Value> = match kind {
+        "images" => {
+            let containers = docker
+                .list_containers(Some(ListContainersOptions {
+                    all: true,
+                    ..Default::default()
+                }))
+                .await
+                .map_err(docker_error)?;
+            docker
+                .list_images(None::<ListImagesOptions>)
+                .await
+                .map_err(docker_error)?
+                .into_iter()
+                .take(1000)
+                .map(|i| {
+                    let used: Vec<_> = containers
+                        .iter()
+                        .filter(|c| c.image_id.as_ref() == Some(&i.id))
+                        .filter_map(|c| c.id.clone())
+                        .collect();
+                    json!({"id":i.id,"name":i.repo_tags.first().cloned().unwrap_or_else(||"untagged".into()),"kind":"image","tags":i.repo_tags,"size":i.size,"created":i.created.to_string(),"driver":null,"mountpoint":null,"subnets":[],"containers":used,"labels":{}})
+                })
+                .collect()
+        }
+        "volumes" => {
+            let containers = docker
+                .list_containers(Some(ListContainersOptions {
+                    all: true,
+                    ..Default::default()
+                }))
+                .await
+                .map_err(docker_error)?;
+            docker
+                .list_volumes(None::<ListVolumesOptions>)
+                .await
+                .map_err(docker_error)?
+                .volumes
+                .unwrap_or_default()
+                .into_iter()
+                .take(1000)
+                .map(|v| {
+                    let used: Vec<_> = containers
+                        .iter()
+                        .filter(|c| {
+                            c.mounts
+                                .as_ref()
+                                .is_some_and(|ms| ms.iter().any(|m| m.name.as_ref() == Some(&v.name)))
+                        })
+                        .filter_map(|c| c.id.clone())
+                        .collect();
+                    json!({"id":v.name,"name":v.name,"kind":"volume","tags":[],"size":null,"created":v.created_at,"driver":v.driver,"mountpoint":v.mountpoint,"subnets":[],"containers":used,"labels":safe_labels(&json!(v.labels))})
+                })
+                .collect()
+        }
+        "networks" => {
+            let networks = docker
+                .list_networks(None::<ListNetworksOptions>)
+                .await
+                .map_err(docker_error)?;
+            let ids: Vec<String> = networks
+                .into_iter()
+                .take(1000)
+                .map(|network| network.id.ok_or(ApiError::Internal))
+                .collect::<Result<_, _>>()?;
+            let mut stream = futures_util::stream::iter(ids.into_iter().map(|id| {
+                let docker = &docker;
+                async move {
+                    let net = docker
+                        .inspect_network(
+                            &id,
+                            None::<bollard::query_parameters::InspectNetworkOptions>,
+                        )
+                        .await
+                        .map_err(docker_error)?;
+                    let used: Vec<String> = net.containers.unwrap_or_default().into_keys().collect();
+                    let subnets: Vec<String> = net
+                        .ipam
+                        .and_then(|i| i.config)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|c| c.subnet)
+                        .collect();
+                    Ok::<Value, ApiError>(json!({"id":id,"name":net.name.unwrap_or_default(),"kind":"network","tags":[],"size":null,"created":net.created,"driver":net.driver,"mountpoint":null,"subnets":subnets,"containers":used,"labels":safe_labels(&json!(net.labels))}))
+                }
+            }))
+            .buffer_unordered(16);
+            let mut values = Vec::new();
+            while let Some(item) = stream.next().await {
+                values.push(item?);
+            }
+            values
+        }
+        _ => return Err(ApiError::Validation),
+    };
     Ok(json!({"items":items}))
 }
 

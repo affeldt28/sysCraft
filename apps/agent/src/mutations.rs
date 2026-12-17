@@ -911,15 +911,7 @@ pub async fn submit(store: Store, body: &[u8]) -> Result<Receipt, ApiError> {
                 }
                 Ok(Err(e)) => {
                     receipt.status = "Failed".into();
-                    let code_str = match e {
-                        ApiError::Backup(ref error) => error.code(),
-                        ApiError::Database(ref error) => error.code(),
-                        ApiError::Forbidden => "forbidden",
-                        ApiError::Validation => "validation_error",
-                        ApiError::Conflict => "resource_conflict",
-                        ApiError::NotFound => "not_found",
-                        _ => "docker_unavailable",
-                    };
+                    let code_str = receipt_error_code(&e);
                     receipt.code = Some(code_str.into());
                     tracing::warn!(
                         component = "syscraft-agent",
@@ -1245,9 +1237,46 @@ async fn reconcile(
     Ok(receipt)
 }
 
+fn receipt_error_code(error: &ApiError) -> &'static str {
+    match error {
+        ApiError::Backup(err) => err.code(),
+        ApiError::Database(err) => err.code(),
+        ApiError::Forbidden => "forbidden",
+        ApiError::Validation => "validation_error",
+        ApiError::Conflict => "conflict",
+        ApiError::NotFound => "not_found",
+        ApiError::Unauthorized => "unauthorized",
+        ApiError::InfrastructureUnavailable => "infrastructure_unavailable",
+        ApiError::UnsupportedOperation => "unsupported_operation",
+        ApiError::AgentUnavailable => "agent_unavailable",
+        ApiError::Timeout => "request_timeout",
+        ApiError::Internal => "internal_error",
+        ApiError::MethodNotAllowed => "method_not_allowed",
+        ApiError::DockerUnavailable => "docker_unavailable",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn receipt_error_codes_preserve_wire_semantics() {
+        assert_eq!(receipt_error_code(&ApiError::Conflict), "conflict");
+        assert_eq!(receipt_error_code(&ApiError::Internal), "internal_error");
+        assert_eq!(receipt_error_code(&ApiError::Timeout), "request_timeout");
+        assert_eq!(
+            receipt_error_code(&ApiError::InfrastructureUnavailable),
+            "infrastructure_unavailable"
+        );
+        assert_eq!(
+            receipt_error_code(&ApiError::UnsupportedOperation),
+            "unsupported_operation"
+        );
+        assert_eq!(
+            receipt_error_code(&ApiError::DockerUnavailable),
+            "docker_unavailable"
+        );
+    }
     #[test]
     fn safe_request_construction() {
         let config:ContainerConfig=serde_json::from_value(json!({"name":"test","image":"nginx","command":[],"environment":{"PASSWORD":"private"},"ports":[],"mounts":[],"networks":[],"restart_policy":"no","limits":{"nano_cpus":1000000000,"memory_bytes":134217728},"healthcheck":[],"labels":{}})).unwrap();

@@ -259,7 +259,14 @@ pub async fn execute(store: &Store, op: &Operation, spec: &WebsiteSpec) -> Resul
     } else if spec.command == "delete" {
         crate::proxy::remove_website(store, &spec.server_id, &op.resource_id).await?;
     }
-    let site = store.journal.lock().await.websites[&op.resource_id].clone();
+    let site = store
+        .journal
+        .lock()
+        .await
+        .websites
+        .get(&op.resource_id)
+        .cloned()
+        .ok_or(ApiError::NotFound)?;
     let observation = observe(store, &op.resource_id, &site).await?;
     let mut journal = store.journal.lock().await;
     if let Some(receipt) = journal.operations.get_mut(&op.id) {
