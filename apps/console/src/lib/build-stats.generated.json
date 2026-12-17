@@ -1,44 +1,44 @@
 {
 	"repositoryUrl": "https://github.com/affeldt28/syscraft",
-	"totalCommits": 211,
-	"totalLinesAdded": 165968,
-	"totalLinesRemoved": 49292,
-	"totalTokens": 1251942494,
-	"totalSessions": 18,
-	"totalTurns": 229,
+	"totalCommits": 231,
+	"totalLinesAdded": 175739,
+	"totalLinesRemoved": 55832,
+	"totalTokens": 1277886006,
+	"totalSessions": 19,
+	"totalTurns": 230,
 	"sourceCode": {
-		"files": 463,
-		"totalLines": 101485,
-		"nonBlankLines": 98336
+		"files": 479,
+		"totalLines": 104454,
+		"nonBlankLines": 101115
 	},
 	"productionCode": {
-		"files": 364,
-		"totalLines": 82826,
-		"nonBlankLines": 80355
+		"files": 374,
+		"totalLines": 84459,
+		"nonBlankLines": 81903
 	},
 	"testCode": {
-		"files": 99,
-		"totalLines": 18659,
-		"nonBlankLines": 17981
+		"files": 105,
+		"totalLines": 19995,
+		"nonBlankLines": 19212
 	},
 	"allTrackedText": {
-		"files": 601,
-		"totalLines": 116676,
-		"nonBlankLines": 112533
+		"files": 618,
+		"totalLines": 119907,
+		"nonBlankLines": 115543
 	},
 	"languages": [
 		{
 			"category": "TypeScript / TSX",
-			"files": 379,
-			"totalLines": 65672,
-			"nonBlankLines": 63484,
+			"files": 395,
+			"totalLines": 68337,
+			"nonBlankLines": 65979,
 			"isSource": true
 		},
 		{
 			"category": "Rust",
 			"files": 59,
-			"totalLines": 30316,
-			"nonBlankLines": 29755,
+			"totalLines": 30620,
+			"nonBlankLines": 30039,
 			"isSource": true
 		},
 		{
@@ -72,15 +72,15 @@
 		{
 			"category": "Config & Infra",
 			"files": 49,
-			"totalLines": 11239,
-			"nonBlankLines": 10981,
+			"totalLines": 11236,
+			"nonBlankLines": 10978,
 			"isSource": false
 		},
 		{
 			"category": "Markdown Docs",
-			"files": 32,
-			"totalLines": 3587,
-			"nonBlankLines": 2851,
+			"files": 33,
+			"totalLines": 3852,
+			"nonBlankLines": 3085,
 			"isSource": false
 		},
 		{
@@ -94,13 +94,13 @@
 	"components": {
 		"agent": {
 			"files": 48,
-			"totalLines": 27598,
-			"nonBlankLines": 27069
+			"totalLines": 27902,
+			"nonBlankLines": 27353
 		},
 		"console": {
-			"files": 346,
-			"totalLines": 61467,
-			"nonBlankLines": 59505
+			"files": 361,
+			"totalLines": 64061,
+			"nonBlankLines": 61936
 		},
 		"core": {
 			"files": 1,
@@ -116,9 +116,9 @@
 	"contributors": [
 		{
 			"name": "affeldt28",
-			"commits": 211,
-			"linesAdded": 165968,
-			"linesRemoved": 49292,
+			"commits": 231,
+			"linesAdded": 175739,
+			"linesRemoved": 55832,
 			"profileUrl": "https://github.com/affeldt28"
 		}
 	],
@@ -127,12 +127,12 @@
 			"id": "gemini-4-neon",
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
-			"commits": 81,
-			"linesAdded": 46297,
-			"linesRemoved": 3604,
-			"sessions": 7,
-			"turns": 42,
-			"tokens": 165531168
+			"commits": 100,
+			"linesAdded": 56053,
+			"linesRemoved": 10126,
+			"sessions": 8,
+			"turns": 43,
+			"tokens": 191474680
 		},
 		{
 			"id": "gpt-6.2-sol",
@@ -171,13 +171,13 @@
 	"credits": {
 		"schema_version": 1,
 		"summary": {
-			"total_commits": 211,
-			"human_commits": 211,
-			"ai_assisted_commits": 205,
-			"lines_added": 165968,
-			"lines_deleted": 49292,
+			"total_commits": 231,
+			"human_commits": 231,
+			"ai_assisted_commits": 224,
+			"lines_added": 175739,
+			"lines_deleted": 55832,
 			"first_commit_date": "2026-10-17",
-			"last_commit_date": "2026-12-16",
+			"last_commit_date": "2026-12-17",
 			"lines_included": true,
 			"github_enrichment": false
 		},
@@ -189,11 +189,11 @@
 				"url": "https://github.com/affeldt28",
 				"role": "Creator & Maintainer",
 				"verified": true,
-				"commit_count": 211,
+				"commit_count": 231,
 				"first_commit_date": "2026-10-17",
-				"last_commit_date": "2026-12-16",
-				"lines_added": 165968,
-				"lines_deleted": 49292,
+				"last_commit_date": "2026-12-17",
+				"lines_added": 175739,
+				"lines_deleted": 55832,
 				"percentage_share": 100.0
 			}
 		],
@@ -203,16 +203,16 @@
 				"name": "Gemini 4 Neon",
 				"family": "Gemini",
 				"agent": "Antigravity",
-				"commit_count": 81,
+				"commit_count": 100,
 				"first_commit_date": "2026-12-09",
-				"last_commit_date": "2026-12-16",
-				"lines_added": 46297,
-				"lines_deleted": 3604,
-				"percentage_share": 38.39,
-				"ai_share_percentage": 39.51,
-				"sessions": 7,
-				"turns": 42,
-				"tokens": 165531168
+				"last_commit_date": "2026-12-17",
+				"lines_added": 56053,
+				"lines_deleted": 10126,
+				"percentage_share": 43.29,
+				"ai_share_percentage": 44.64,
+				"sessions": 8,
+				"turns": 43,
+				"tokens": 191474680
 			},
 			{
 				"id": "gpt-6.2-sol",
@@ -224,8 +224,8 @@
 				"last_commit_date": "2026-12-16",
 				"lines_added": 20351,
 				"lines_deleted": 9123,
-				"percentage_share": 38.39,
-				"ai_share_percentage": 39.51,
+				"percentage_share": 35.06,
+				"ai_share_percentage": 36.16,
 				"sessions": 6,
 				"turns": 106,
 				"tokens": 613598070
@@ -240,8 +240,8 @@
 				"last_commit_date": "2026-11-28",
 				"lines_added": 96899,
 				"lines_deleted": 36429,
-				"percentage_share": 19.43,
-				"ai_share_percentage": 20.0,
+				"percentage_share": 17.75,
+				"ai_share_percentage": 18.3,
 				"sessions": 4,
 				"turns": 73,
 				"tokens": 470686249
@@ -256,8 +256,8 @@
 				"last_commit_date": "2026-12-16",
 				"lines_added": 152,
 				"lines_deleted": 56,
-				"percentage_share": 0.95,
-				"ai_share_percentage": 0.98,
+				"percentage_share": 0.87,
+				"ai_share_percentage": 0.89,
 				"sessions": 1,
 				"turns": 8,
 				"tokens": 2127007
