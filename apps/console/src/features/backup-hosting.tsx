@@ -14,10 +14,10 @@ import {
 } from '@/lib/backups.functions';
 import { formatBytes } from '@/lib/format';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
-import { unwrap } from '@/lib/providers';
+import { keys, unwrap } from '@/lib/providers';
 import { OperationPanel } from './docker-management';
 
-const key = ['backups'];
+const key = keys.backups;
 const verificationNames: Record<string, string> = {
 	not_verified: 'Not verified',
 	metadata_verified: 'Snapshot metadata verified',
@@ -57,8 +57,13 @@ export function BackupHosting({
 		} | null>(null),
 		[repositoryId, setRepositoryId] = useState('');
 	useEffect(() => setReady(true), []);
-	const refresh = useCallback(() => {
-		void client.invalidateQueries({ queryKey: key });
+	const refresh = useCallback(async () => {
+		await Promise.all([
+			client.invalidateQueries({ queryKey: key }),
+			client.invalidateQueries({ queryKey: keys.backupSources }),
+			client.invalidateQueries({ queryKey: keys.databaseInstances }),
+			client.invalidateQueries({ queryKey: keys.fleet }),
+		]);
 	}, [client]);
 	const data = query.data,
 		repositories = data?.repositories ?? [],
@@ -80,7 +85,7 @@ export function BackupHosting({
 		setError('');
 		try {
 			await work();
-			await client.invalidateQueries({ queryKey: key });
+			await refresh();
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : 'Backup operation unavailable');
 		}
@@ -429,7 +434,7 @@ export function BackupHosting({
 									},
 								}),
 							);
-							await client.invalidateQueries({ queryKey: key });
+							await refresh();
 						}}
 					/>
 					<p className="text-sm mt-3">
@@ -628,7 +633,7 @@ export function BackupHosting({
 									},
 								}),
 							);
-							await client.invalidateQueries({ queryKey: key });
+							await refresh();
 						}}
 					/>
 					<p className="text-sm mt-3">
@@ -698,7 +703,7 @@ export function BackupHosting({
 			</Card>
 			{detailed && (
 				<Card title="Snapshot details">
-					<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
+					<dl className="grid grid-cols-2 gap-4.5 md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 						<div>
 							<dt>Snapshot</dt>
 							<dd className="break-all">{detailed.resticId}</dd>
@@ -1153,7 +1158,7 @@ export function BackupHosting({
 								URL.revokeObjectURL(url);
 							}
 							setConfirm(null);
-							await client.invalidateQueries({ queryKey: key });
+							await refresh();
 						}}
 					/>
 					<Button className="mt-3" variant="outline" onClick={() => setConfirm(null)}>

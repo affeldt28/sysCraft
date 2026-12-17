@@ -1882,7 +1882,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				)}
 				<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[2fr_1fr]">
 					<Card title="GitHub deployment">
-						<dl className="grid grid-cols-2 gap-[18px] md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
+						<dl className="grid grid-cols-2 gap-4.5 md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 							<div>
 								<dt>Repository</dt>
 								<dd>
@@ -2780,7 +2780,7 @@ function DomainDns({
 								<p>No matching public endpoint was available to check.</p>
 							)}
 							{latestCertificate.endpoints.map((endpoint) => (
-								<p key={endpoint.address} className="break-words">
+								<p key={endpoint.address} className="wrap-break-word">
 									{endpoint.address} · {endpoint.status}
 									{endpoint.expiresAt &&
 										` · Expires ${new Date(endpoint.expiresAt).toLocaleString()}`}
@@ -2911,7 +2911,7 @@ function DomainDns({
 			)}
 			{inspection.error && <p role="alert">{inspection.error.message}</p>}
 			{result && (
-				<div className="space-y-2 break-words text-sm">
+				<div className="space-y-2 wrap-break-word text-sm">
 					<p>
 						Checked{' '}
 						<time dateTime={result.checkedAt}>

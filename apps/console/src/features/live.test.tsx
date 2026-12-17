@@ -1,8 +1,36 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+	getInfrastructure: vi.fn(async () => ({
+		data: {
+			servers: [
+				{
+					server: {
+						id: 'srv-1',
+						name: 'Primary Host',
+						hostname: 'primary.local',
+						isLocal: true,
+						transportMode: 'unix',
+						status: 'Connected',
+						agentVersion: '0.1.0',
+						lastConnectedAt: '2026-12-17T10:00:00.000Z',
+					},
+					docker: { state: 'available', containers: [] },
+					metrics: null,
+					info: null,
+					infoUpdatedAt: null,
+					error: null,
+				},
+			],
+			events: [],
+		},
+		error: null,
+	})),
+}));
 
 vi.mock('@tanstack/react-router', () => ({
 	Link: ({
@@ -49,31 +77,7 @@ vi.mock('@/lib/infrastructure.functions', () => ({
 		error: null,
 	}),
 	updatePreferences: vi.fn(),
-	getInfrastructure: async () => ({
-		data: {
-			servers: [
-				{
-					server: {
-						id: 'srv-1',
-						name: 'Primary Host',
-						hostname: 'primary.local',
-						isLocal: true,
-						transportMode: 'unix',
-						status: 'Connected',
-						agentVersion: '0.1.0',
-						lastConnectedAt: '2026-12-17T10:00:00.000Z',
-					},
-					docker: { state: 'available', containers: [] },
-					metrics: null,
-					info: null,
-					infoUpdatedAt: null,
-					error: null,
-				},
-			],
-			events: [],
-		},
-		error: null,
-	}),
+	getInfrastructure: mocks.getInfrastructure,
 	getLiveServer: vi.fn(),
 	registerServer: vi.fn(),
 }));
@@ -158,7 +162,7 @@ vi.mock('@/components/theme-toggle', () => ({
 	ThemeSelect: () => <select aria-label="Theme preference" />,
 }));
 
-import { LiveServers, LiveSettings } from './live';
+import { LiveDashboard, LiveServers, LiveSettings } from './live';
 
 function renderWithQuery(node: ReactNode) {
 	return render(
@@ -170,7 +174,10 @@ function renderWithQuery(node: ReactNode) {
 	);
 }
 
-afterEach(cleanup);
+afterEach(() => {
+	vi.useRealTimers();
+	cleanup();
+});
 
 describe('LiveSettings and LiveServers', () => {
 	it('renders focused content for each settings section with exact active tab', async () => {
@@ -209,5 +216,27 @@ describe('LiveSettings and LiveServers', () => {
 
 		fireEvent.click(screen.getByRole('checkbox', { name: 'Select Primary Host' }));
 		expect(screen.getByRole('button', { name: 'Run on 1 selected server' })).toBeTruthy();
+	});
+
+	it('triggers manual Overview refresh and updates live staleness indicator over time', async () => {
+		mocks.getInfrastructure.mockClear();
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+		vi.setSystemTime(new Date('2026-12-17T12:00:00.000Z'));
+
+		renderWithQuery(<LiveDashboard />);
+		await waitFor(() => expect(screen.getByText(/Live infrastructure/)).toBeTruthy());
+		expect(screen.getByRole('link', { name: 'Add website' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Deploy container' })).toBeTruthy();
+
+		const callsBeforeRefresh = mocks.getInfrastructure.mock.calls.length;
+		fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+		await waitFor(() =>
+			expect(mocks.getInfrastructure.mock.calls.length).toBeGreaterThan(callsBeforeRefresh),
+		);
+
+		act(() => {
+			vi.advanceTimersByTime(75_000);
+		});
+		expect(screen.getByText(/Stale data/)).toBeTruthy();
 	});
 });

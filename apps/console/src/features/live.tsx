@@ -1,6 +1,7 @@
 import type { SystemMetrics } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import {
 	Area,
 	AreaChart,
@@ -25,6 +26,7 @@ import {
 } from '@/components/shared/ui';
 import { ThemeSelect } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { RefreshCw } from '@/components/ui/icons';
 import { authClient } from '@/lib/auth-client';
 import { formatBytes, formatDateTime } from '@/lib/format';
 import {
@@ -35,7 +37,13 @@ import {
 	updatePreferences,
 } from '@/lib/infrastructure.functions';
 import { useRuntime } from '@/lib/live-context';
-import { AgentContainerProvider, keys, unwrap } from '@/lib/providers';
+import {
+	AgentContainerProvider,
+	keys,
+	POLL_INTERVAL_MS,
+	STALE_AFTER_MS,
+	unwrap,
+} from '@/lib/providers';
 import { visibleSettingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
@@ -55,11 +63,20 @@ function useOverview() {
 	return useQuery({
 		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
-		refetchInterval: 30000,
+		refetchInterval: POLL_INTERVAL_MS,
 	});
+}
+function useNow(intervalMs = 15000) {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), intervalMs);
+		return () => clearInterval(timer);
+	}, [intervalMs]);
+	return now;
 }
 function State({
 	query,
+	now,
 }: {
 	query: {
 		isPending: boolean;
@@ -68,7 +85,10 @@ function State({
 		dataUpdatedAt: number;
 		refetch: () => unknown;
 	};
+	now?: number;
 }) {
+	const fallbackNow = useNow();
+	const currentNow = now ?? fallbackNow;
 	if (query.isPending) return <p role="status">Loading infrastructure…</p>;
 	if (query.error)
 		return (
@@ -91,7 +111,9 @@ function State({
 				? 'Refreshing…'
 				: `Updated ${new Date(query.dataUpdatedAt).toLocaleTimeString()}`}{' '}
 			· Refreshes every 30 seconds ·{' '}
-			{Date.now() - query.dataUpdatedAt > 60000 ? 'Stale data' : 'Live infrastructure'}
+			{currentNow - query.dataUpdatedAt > STALE_AFTER_MS
+				? 'Stale data'
+				: 'Live infrastructure'}
 		</p>
 	);
 }
@@ -131,14 +153,39 @@ function Metrics({ metrics }: { metrics: SystemMetrics | null }) {
 }
 export function LiveDashboard() {
 	const query = useOverview();
+	const now = useNow();
 	const rows = query.data?.servers ?? [];
 	return (
 		<>
-			<PageHeader
-				title="Overview"
-				description="Actual host monitoring and Docker discovery."
-			/>
-			<State query={query} />
+			<PageHeader title="Overview" description="Actual host monitoring and Docker discovery.">
+				<div className="flex flex-wrap gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						disabled={query.isFetching}
+						onClick={() => void query.refetch()}
+					>
+						<RefreshCw
+							size={14}
+							aria-hidden="true"
+							className={query.isFetching ? 'animate-spin' : undefined}
+						/>
+						{query.isFetching ? 'Refreshing…' : 'Refresh'}
+					</Button>
+					<Button asChild variant="outline">
+						<NavLink href="/websites/new">Add website</NavLink>
+					</Button>
+					<Button asChild variant="outline">
+						<NavLink href="/containers/new">Deploy container</NavLink>
+					</Button>
+					{rows.length > 0 && (
+						<Button asChild>
+							<NavLink href="/servers/new">Register server</NavLink>
+						</Button>
+					)}
+				</div>
+			</PageHeader>
+			<State query={query} now={now} />
 			{query.data && (
 				<>
 					<div className="grid sm:grid-cols-3 gap-5">
@@ -200,7 +247,7 @@ export function LiveDashboard() {
 							{row.metrics && (
 								<p className="text-xs text-muted-foreground">
 									Measured {new Date(row.metrics.timestamp).toLocaleString()}
-									{Date.now() - row.metrics.timestamp > 60000
+									{now - row.metrics.timestamp > STALE_AFTER_MS
 										? ' · Stale measurement'
 										: ''}
 								</p>
@@ -289,8 +336,9 @@ export function LiveServers() {
 }
 export function RegisterServer() {
 	const client = useQueryClient();
+	const navigate = useNavigate();
 	const query = useQuery({
-		queryKey: ['preferences'],
+		queryKey: keys.preferences,
 		queryFn: async () => unwrap(await getPreferences()),
 		staleTime: 60000,
 	});
@@ -333,8 +381,11 @@ export function RegisterServer() {
 									},
 								}),
 							);
-							await client.invalidateQueries({ queryKey: keys.overview });
-							window.location.assign('/servers');
+							await Promise.all([
+								client.invalidateQueries({ queryKey: keys.overview }),
+								client.invalidateQueries({ queryKey: keys.fleet }),
+							]);
+							await navigate({ to: '/servers' });
 						}}
 					/>
 				</Card>
@@ -792,7 +843,7 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 		user?.isAdmin || user?.permissions?.includes('settings.manage'),
 	);
 	const query = useQuery({
-		queryKey: ['preferences'],
+		queryKey: keys.preferences,
 		enabled: canManageSettings && (section === 'general' || section === 'advanced'),
 		queryFn: async () => unwrap(await getPreferences()),
 	});
@@ -832,7 +883,7 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 									},
 								}),
 							);
-							await client.invalidateQueries({ queryKey: ['preferences'] });
+							await client.invalidateQueries({ queryKey: keys.preferences });
 						}}
 					/>
 				</Card>

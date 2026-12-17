@@ -97,7 +97,7 @@ function PermissionSelector({
 	}
 
 	return (
-		<div className="max-h-[340px] space-y-4 overflow-y-auto pr-1">
+		<div className="max-h-85 space-y-4 overflow-y-auto pr-1">
 			{PERMISSION_GROUPS.map((group) => {
 				const entries = PERMISSION_CATALOG.filter((item) => item.group === group);
 				return (

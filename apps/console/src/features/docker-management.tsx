@@ -16,7 +16,7 @@ import {
 	reconcileDockerOperation,
 	submitDockerOperation,
 } from '@/lib/infrastructure.functions';
-import { unwrap } from '@/lib/providers';
+import { keys, unwrap } from '@/lib/providers';
 
 export function useOwnership(serverId?: string) {
 	return useQuery({
@@ -34,6 +34,7 @@ export function OperationPanel({
 	resourceId?: string;
 	onSettled?: () => void;
 }) {
+	const client = useQueryClient();
 	const query = useQuery({
 		queryKey: ['docker-operations', serverId],
 		queryFn: async () => unwrap(await getDockerOperations({ data: { serverId } })),
@@ -48,13 +49,23 @@ export function OperationPanel({
 		if (completed) onSettled?.();
 	}, [completed, onSettled]);
 
+	const refreshDockerCaches = async () => {
+		await Promise.all([
+			query.refetch(),
+			client.invalidateQueries({ queryKey: keys.dockerOperations }),
+			client.invalidateQueries({ queryKey: keys.dockerOwnership }),
+			client.invalidateQueries({ queryKey: keys.dockerInventory }),
+			client.invalidateQueries({ queryKey: keys.overview }),
+		]);
+	};
+
 	const cancellation = useMutation({
 		mutationFn: async (id: string) => unwrap(await cancelDockerOperation({ data: id })),
-		onSuccess: () => query.refetch(),
+		onSuccess: refreshDockerCaches,
 	});
 	const reconciliation = useMutation({
 		mutationFn: async (id: string) => unwrap(await reconcileDockerOperation({ data: id })),
-		onSuccess: () => query.refetch(),
+		onSuccess: refreshDockerCaches,
 	});
 	return (
 		<Card title="Infrastructure operations">
@@ -756,8 +767,9 @@ export function DeployContainer() {
 }
 
 export function ManagedContainerList() {
+	const client = useQueryClient();
 	const query = useQuery({
-		queryKey: ['infrastructure', 'overview'],
+		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 		refetchInterval: 5000,
 	});
@@ -790,6 +802,13 @@ export function ManagedContainerList() {
 				throw new Error(
 					`${failures.length} operation(s) could not be queued. Check the operation history.`,
 				);
+		},
+		onSettled: async () => {
+			await Promise.all([
+				client.invalidateQueries({ queryKey: keys.dockerOperations }),
+				client.invalidateQueries({ queryKey: keys.dockerOwnership }),
+				client.invalidateQueries({ queryKey: keys.overview }),
+			]);
 		},
 	});
 	const rows =
@@ -979,10 +998,11 @@ export function DockerSections({ active = '/containers' }: { active?: string }) 
 }
 
 export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networks' }) {
+	const client = useQueryClient();
 	const [ready, setReady] = useState(false);
 	useEffect(() => setReady(true), []);
 	const hosts = useQuery({
-		queryKey: ['infrastructure', 'overview'],
+		queryKey: keys.overview,
 		queryFn: async () => unwrap(await getInfrastructure()),
 	});
 	const [selectedServer, setServer] = useState(''),
@@ -1021,6 +1041,14 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 			);
 			setConfirmation(null);
 			return result;
+		},
+		onSuccess: async () => {
+			await Promise.all([
+				client.invalidateQueries({ queryKey: keys.dockerOperations }),
+				client.invalidateQueries({ queryKey: keys.dockerOwnership }),
+				client.invalidateQueries({ queryKey: keys.dockerInventory }),
+				client.invalidateQueries({ queryKey: keys.overview }),
+			]);
 		},
 	});
 	const rows =

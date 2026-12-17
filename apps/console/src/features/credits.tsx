@@ -263,7 +263,7 @@ export function CreditsPage({
 										{formatCount(language.nonBlankLines)}
 									</TableCell>
 									<TableCell>
-										<div className="flex min-w-[120px] items-center gap-3">
+										<div className="flex min-w-30 items-center gap-3">
 											<div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-muted">
 												<div
 													className="h-full rounded-sm bg-chart-1"

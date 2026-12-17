@@ -30,11 +30,11 @@ import {
 } from '@/lib/databases.functions';
 import { formatBytes } from '@/lib/format';
 import { getDockerOwnership, getInfrastructure } from '@/lib/infrastructure.functions';
-import { unwrap } from '@/lib/providers';
+import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { OperationPanel } from './docker-management';
 
-const key = ['database-instances'];
+const key = keys.databaseInstances;
 function useInstances() {
 	return useQuery({
 		queryKey: key,
@@ -66,9 +66,13 @@ export function DatabaseHosting({
 		(r) => r.id === instanceId || r.databases.some((d) => d.id === databaseId),
 	);
 	const logical = selected?.databases.find((d) => d.id === databaseId);
-	const refreshResources = useCallback(() => {
-		void client.invalidateQueries({ queryKey: key });
-		void client.invalidateQueries({ queryKey: ['database-catalog'] });
+	const refreshResources = useCallback(async () => {
+		await Promise.all([
+			client.invalidateQueries({ queryKey: key }),
+			client.invalidateQueries({ queryKey: keys.databaseCatalog }),
+			client.invalidateQueries({ queryKey: keys.backupSources }),
+			client.invalidateQueries({ queryKey: keys.fleet }),
+		]);
 	}, [client]);
 
 	const legacy = useQuery({
@@ -105,7 +109,7 @@ export function DatabaseHosting({
 		setBusy(true);
 		try {
 			await operation();
-			await client.invalidateQueries({ queryKey: key });
+			await refreshResources();
 			return true;
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Operation unavailable');
@@ -393,7 +397,7 @@ export function DatabaseHosting({
 											},
 										}),
 									);
-									await client.invalidateQueries({ queryKey: key });
+									await refreshResources();
 								}}
 							/>
 						</Card>
@@ -585,7 +589,7 @@ export function DatabaseHosting({
 														},
 													}),
 												);
-												await client.invalidateQueries({ queryKey: key });
+												await refreshResources();
 											}}
 										/>
 									</Card>
@@ -671,7 +675,7 @@ export function DatabaseHosting({
 													},
 												}),
 											);
-											await client.invalidateQueries({ queryKey: key });
+											await refreshResources();
 										}}
 									/>
 									<details>
@@ -695,7 +699,7 @@ export function DatabaseHosting({
 														},
 													}),
 												);
-												await client.invalidateQueries({ queryKey: key });
+												await refreshResources();
 											}}
 										/>
 									</details>
@@ -776,7 +780,7 @@ export function DatabaseHosting({
 												},
 											}),
 										);
-										await client.invalidateQueries({ queryKey: key });
+										await refreshResources();
 									}}
 								/>
 							</Card>

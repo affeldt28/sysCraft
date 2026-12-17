@@ -53,7 +53,11 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 			setProposal(null);
 			setConfirmation('');
 			setAcknowledge(false);
-			await client.invalidateQueries({ queryKey: ['security-observation'] });
+			await Promise.all([
+				client.invalidateQueries({ queryKey: ['security-observation'] }),
+				client.invalidateQueries({ queryKey: ['security-websites'] }),
+				client.invalidateQueries({ queryKey: ['security-history'] }),
+			]);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Policy operation unavailable');
 		} finally {

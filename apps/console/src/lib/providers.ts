@@ -5,11 +5,38 @@ import type {
 	LiveContainer,
 } from '@syscraft/api-contract';
 import { getInfrastructure, getLiveContainer, getLiveLogs } from './infrastructure.functions';
+export const POLL_INTERVAL_MS = 30000;
+export const STALE_AFTER_MS = 60000;
+
 export const keys = {
 	overview: ['infrastructure', 'overview'] as const,
 	server: (id: string) => ['infrastructure', 'server', id] as const,
 	container: (serverId: string, id: string) =>
 		['infrastructure', 'container', serverId, id] as const,
+	preferences: ['preferences'] as const,
+	fleet: ['fleet'] as const,
+	fleetOverview: ['fleet', 'overview'] as const,
+	fleetOperations: ['fleet', 'operations'] as const,
+	databaseInstances: ['database-instances'] as const,
+	databaseCatalog: ['database-catalog'] as const,
+	backups: ['backups'] as const,
+	backupSources: ['backup-sources'] as const,
+	websites: ['websites'] as const,
+	website: (id: string) => ['website', id] as const,
+	projects: ['projects'] as const,
+	github: ['github'] as const,
+	githubRepositories: (installationId?: string) =>
+		installationId
+			? (['github-repositories', installationId] as const)
+			: (['github-repositories'] as const),
+	securityObservation: ['security-observation'] as const,
+	securityHistory: ['security-history'] as const,
+	securityWebsites: ['security-websites'] as const,
+	dockerOperations: ['docker-operations'] as const,
+	dockerOwnership: ['docker-ownership'] as const,
+	dockerInventory: ['docker-inventory'] as const,
+	maintenanceOverview: ['maintenance', 'overview'] as const,
+	notifications: ['system-notifications'] as const,
 };
 export function unwrap<T>(result: {
 	data: T | null;

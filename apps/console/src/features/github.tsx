@@ -262,8 +262,11 @@ export function CreateGithubWebsite({
 		},
 		onSuccess: async (site) => {
 			await Promise.all([
-				cache.invalidateQueries({ queryKey: ['websites'] }),
-				cache.invalidateQueries({ queryKey: ['projects'] }),
+				cache.invalidateQueries({ queryKey: keys.websites }),
+				cache.invalidateQueries({ queryKey: keys.projects }),
+				cache.invalidateQueries({ queryKey: keys.overview }),
+				cache.invalidateQueries({ queryKey: keys.githubRepositories() }),
+				cache.invalidateQueries({ queryKey: keys.fleet }),
 			]);
 			await navigate({ to: '/websites/$websiteId', params: { websiteId: site.id } });
 		},
