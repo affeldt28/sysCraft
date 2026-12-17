@@ -5,10 +5,12 @@ export const Route = createFileRoute('/api/github/callback')({
 		handlers: {
 			GET: async ({ request }) => {
 				try {
-					const { requireAdmin } = await import('@/lib/server/authorization');
+					const { requireSession } = await import('@/lib/server/authorization');
+					const { requirePermission } = await import('@/lib/server/rbac');
 					const { completeGithub } = await import('@/lib/server/github');
-					const actor = await requireAdmin(),
-						url = new URL(request.url);
+					const actor = await requireSession();
+					await requirePermission(actor.id, 'settings.manage');
+					const url = new URL(request.url);
 					await completeGithub(
 						url.searchParams.get('code') ?? '',
 						url.searchParams.get('state') ?? '',

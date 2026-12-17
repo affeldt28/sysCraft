@@ -1,7 +1,10 @@
+import { agentEndpointReferenceSchema, serverRegistrationSchema } from '@syscraft/api-contract';
 import { z } from 'zod';
 
-const reference = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
-const common = { identity: reference, tokenEnv: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/) };
+const common = {
+	identity: agentEndpointReferenceSchema,
+	tokenEnv: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/),
+};
 const local = z
 	.object({
 		...common,
@@ -30,7 +33,7 @@ const remote = z
 	})
 	.strict();
 export const enrollmentSchema = z.record(
-	reference,
+	agentEndpointReferenceSchema,
 	z.discriminatedUnion('transport', [local, remote]),
 );
 export function enrollments(env: Record<string, string | undefined>) {
@@ -47,20 +50,7 @@ export function enrollments(env: Record<string, string | undefined>) {
 				},
 	);
 }
-export const registrationSchema = z
-	.object({
-		name: z.string().trim().min(1).max(100),
-		hostname: z
-			.string()
-			.trim()
-			.min(1)
-			.max(253)
-			.refine(
-				(value) => /^[a-zA-Z0-9._-]+$/.test(value) || z.ipv6().safeParse(value).success,
-			),
-		endpointRef: reference,
-	})
-	.strict();
+export const registrationSchema = serverRegistrationSchema;
 export function validateRegistration(value: unknown, env: Record<string, string | undefined>) {
 	const parsed = registrationSchema.parse(value);
 	if (!Object.hasOwn(enrollments(env), parsed.endpointRef))

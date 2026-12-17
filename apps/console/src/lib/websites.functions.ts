@@ -6,104 +6,92 @@ import {
 } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-
-async function runAuthenticated<T>(
-	operation: string,
-	fn: (actor: string, requestId: string) => Promise<T>,
-) {
-	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
-		fn(actor, requestId),
-	);
-}
+import { runAuthAction, runPermittedAction } from './server-action';
 
 export const getWebsites = createServerFn({ method: 'GET' }).handler(() =>
-	runAuthenticated('websites.list', async (actor) =>
+	runAuthAction('websites.list', async (actor) =>
 		(await import('./server/websites')).listWebsites(actor),
 	),
 );
 export const getWebsite = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		runAuthenticated('website.read', async (actor, requestId) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
-			return (await import('./server/websites')).refreshWebsite(data, requestId);
-		}),
+		runPermittedAction(
+			'website.read',
+			'websites.read',
+			async (_actor, requestId) =>
+				(await import('./server/websites')).refreshWebsite(data, requestId),
+			{ type: 'website', websiteId: data },
+		),
 	);
 export const addWebsite = createServerFn({ method: 'POST' })
 	.validator(websiteCreateSchema)
 	.handler(({ data }) =>
-		runAuthenticated('website.create', async (actor) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(
-				actor,
-				'websites.create',
-				data.projectId ? { type: 'project', projectId: data.projectId } : undefined,
-			);
-			return (await import('./server/websites')).createWebsite(data, actor);
-		}),
+		runPermittedAction(
+			'website.create',
+			'websites.create',
+			async (actor) => (await import('./server/websites')).createWebsite(data, actor),
+			data.projectId ? { type: 'project', projectId: data.projectId } : undefined,
+		),
 	);
 export const mutateWebsite = createServerFn({ method: 'POST' })
 	.validator(websiteCommandSchema)
 	.handler(({ data }) =>
-		runAuthenticated('website.command', async (actor) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(
-				actor,
-				data.command === 'delete' ? 'websites.delete' : 'websites.manage',
-				{ type: 'website', websiteId: data.id },
-			);
-			return (await import('./server/websites')).commandWebsite(data, actor);
-		}),
+		runPermittedAction(
+			'website.command',
+			data.command === 'delete' ? 'websites.delete' : 'websites.manage',
+			async (actor) => (await import('./server/websites')).commandWebsite(data, actor),
+			{ type: 'website', websiteId: data.id },
+		),
 	);
 
 export const inspectWebsiteDns = createServerFn({ method: 'POST' })
 	.validator(z.object({ websiteId: z.uuid(), hostname: websiteHostnameSchema }).strict())
 	.handler(({ data }) =>
-		runAuthenticated('website.domain.inspect', async (actor) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(actor, 'websites.read', {
-				type: 'website',
-				websiteId: data.websiteId,
-			});
-			return (await import('./server/websites')).inspectWebsiteDomain(
-				data.websiteId,
-				data.hostname,
-			);
-		}),
+		runPermittedAction(
+			'website.domain.inspect',
+			'websites.read',
+			async () =>
+				(await import('./server/websites')).inspectWebsiteDomain(
+					data.websiteId,
+					data.hostname,
+				),
+			{ type: 'website', websiteId: data.websiteId },
+		),
 	);
 
 export const getWebsiteRouting = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		runAuthenticated('website.routing.read', async (actor, requestId) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(actor, 'websites.read', { type: 'website', websiteId: data });
-			return (await import('./server/websites')).websiteRouting(data, requestId);
-		}),
+		runPermittedAction(
+			'website.routing.read',
+			'websites.read',
+			async (_actor, requestId) =>
+				(await import('./server/websites')).websiteRouting(data, requestId),
+			{ type: 'website', websiteId: data },
+		),
 	);
 
 export const inspectWebsiteTls = createServerFn({ method: 'POST' })
 	.validator(z.object({ websiteId: z.uuid(), hostname: websiteHostnameSchema }).strict())
 	.handler(({ data }) =>
-		runAuthenticated('website.certificate.inspect', async (actor, requestId) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(actor, 'websites.read', {
-				type: 'website',
-				websiteId: data.websiteId,
-			});
-			return (await import('./server/websites')).inspectWebsiteCertificate(
-				data.websiteId,
-				data.hostname,
-				requestId,
-			);
-		}),
+		runPermittedAction(
+			'website.certificate.inspect',
+			'websites.read',
+			async (_actor, requestId) =>
+				(await import('./server/websites')).inspectWebsiteCertificate(
+					data.websiteId,
+					data.hostname,
+					requestId,
+				),
+			{ type: 'website', websiteId: data.websiteId },
+		),
 	);
 
 export const updateWebsitePhpVersions = createServerFn({ method: 'POST' })
 	.validator(bulkPhpUpdateSchema)
 	.handler(({ data }) =>
-		runAuthenticated('website.php.bulk_update', async (actor) => {
+		runAuthAction('website.php.bulk_update', async (actor) => {
 			const { requirePermission } = await import('./server/rbac');
 			if (data.websiteIds?.length) {
 				await Promise.all(

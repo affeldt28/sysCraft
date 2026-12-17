@@ -1,8 +1,7 @@
 import '@tanstack/react-start/server-only';
-import { agentIdentitySchema } from '@syscraft/api-contract';
+import { agentIdentitySchema, type PackageJobRequest } from '@syscraft/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { packageJobRequest } from '../host-packages.functions';
 import { agentQuery, requestAgent } from './agent';
 import { database } from './db';
 import { auditEvents, servers, settings } from './db/schema';
@@ -12,7 +11,7 @@ import { server } from './infrastructure';
 const key = 'host-package-jobs';
 const lock = sql`SELECT pg_advisory_xact_lock(4711864)`;
 type Tx = Parameters<Parameters<ReturnType<typeof database>['db']['transaction']>[0]>[0];
-type Request = z.infer<typeof packageJobRequest>;
+type Request = PackageJobRequest;
 type Status =
 	| 'queued'
 	| 'dispatching'

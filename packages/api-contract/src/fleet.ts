@@ -159,3 +159,21 @@ export const fleetOperationCreateSchema = z
 	})
 	.strict();
 export type FleetOperationCreate = z.infer<typeof fleetOperationCreateSchema>;
+
+export const agentEndpointReferenceSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+
+export const serverRegistrationSchema = z
+	.object({
+		name: z.string().trim().min(1).max(100),
+		hostname: z
+			.string()
+			.trim()
+			.min(1)
+			.max(253)
+			.refine(
+				(value) => /^[a-zA-Z0-9._-]+$/.test(value) || z.ipv6().safeParse(value).success,
+			),
+		endpointRef: agentEndpointReferenceSchema,
+	})
+	.strict();
+export type ServerRegistration = z.infer<typeof serverRegistrationSchema>;

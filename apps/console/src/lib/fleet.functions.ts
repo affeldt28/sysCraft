@@ -8,10 +8,7 @@ import {
 } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-
-async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
-	return (await import('./server/action')).run(operation, fn);
-}
+import { runAdminAction, runPermittedAction } from './server-action';
 
 export const getFleetOverview = createServerFn({ method: 'GET' })
 	.validator(
@@ -25,19 +22,21 @@ export const getFleetOverview = createServerFn({ method: 'GET' })
 			.optional(),
 	)
 	.handler(({ data }) =>
-		run('fleet.overview', async () => (await import('./server/fleet')).fleetOverview(data)),
+		runPermittedAction('fleet.overview', 'infrastructure.read', async () =>
+			(await import('./server/fleet')).fleetOverview(data),
+		),
 	);
 
 export const createAgentEnrollmentToken = createServerFn({ method: 'POST' })
 	.validator(enrollmentTokenCreateSchema)
 	.handler(({ data }) =>
-		run('agent.enrollment.create', async (actor) =>
+		runAdminAction('agent.enrollment.create', async (actor) =>
 			(await import('./server/fleet')).createEnrollmentToken(data, actor),
 		),
 	);
 
 export const getAgentEnrollmentTokens = createServerFn({ method: 'GET' }).handler(() =>
-	run('agent.enrollment.list', async () =>
+	runAdminAction('agent.enrollment.list', async () =>
 		(await import('./server/fleet')).listEnrollmentTokens(),
 	),
 );
@@ -45,7 +44,7 @@ export const getAgentEnrollmentTokens = createServerFn({ method: 'GET' }).handle
 export const revokeAgentEnrollmentToken = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('agent.enrollment.revoke', async (actor) =>
+		runAdminAction('agent.enrollment.revoke', async (actor) =>
 			(await import('./server/fleet')).revokeEnrollmentToken(data, actor),
 		),
 	);
@@ -53,7 +52,7 @@ export const revokeAgentEnrollmentToken = createServerFn({ method: 'POST' })
 export const getServerCredentialStatus = createServerFn({ method: 'GET' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('agent.credential.read', async () =>
+		runAdminAction('agent.credential.read', async () =>
 			(await import('./server/fleet')).getAgentCredentialStatus(data),
 		),
 	);
@@ -61,7 +60,7 @@ export const getServerCredentialStatus = createServerFn({ method: 'GET' })
 export const rotateServerCredential = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('agent.credential.rotate', async (actor) =>
+		runAdminAction('agent.credential.rotate', async (actor) =>
 			(await import('./server/fleet')).rotateAgentCredential(data, actor),
 		),
 	);
@@ -69,19 +68,21 @@ export const rotateServerCredential = createServerFn({ method: 'POST' })
 export const revokeServerCredential = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('agent.credential.revoke', async (actor) =>
+		runAdminAction('agent.credential.revoke', async (actor) =>
 			(await import('./server/fleet')).revokeAgentCredential(data, actor),
 		),
 	);
 
 export const getServerGroups = createServerFn({ method: 'GET' }).handler(() =>
-	run('server_group.list', async () => (await import('./server/fleet')).listServerGroups()),
+	runPermittedAction('server_group.list', 'infrastructure.read', async () =>
+		(await import('./server/fleet')).listServerGroups(),
+	),
 );
 
 export const createServerGroup = createServerFn({ method: 'POST' })
 	.validator(serverGroupCreateSchema)
 	.handler(({ data }) =>
-		run('server_group.create', async (actor) =>
+		runPermittedAction('server_group.create', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).createServerGroup(data, actor),
 		),
 	);
@@ -89,7 +90,7 @@ export const createServerGroup = createServerFn({ method: 'POST' })
 export const renameServerGroup = createServerFn({ method: 'POST' })
 	.validator(serverGroupRenameSchema)
 	.handler(({ data }) =>
-		run('server_group.rename', async (actor) =>
+		runPermittedAction('server_group.rename', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).renameServerGroup(data, actor),
 		),
 	);
@@ -97,7 +98,7 @@ export const renameServerGroup = createServerFn({ method: 'POST' })
 export const deleteServerGroup = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('server_group.delete', async (actor) =>
+		runPermittedAction('server_group.delete', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).deleteServerGroup(data, actor),
 		),
 	);
@@ -105,7 +106,7 @@ export const deleteServerGroup = createServerFn({ method: 'POST' })
 export const assignServerGroupMember = createServerFn({ method: 'POST' })
 	.validator(z.object({ groupId: z.uuid(), serverId: z.uuid() }).strict())
 	.handler(({ data }) =>
-		run('server_group.assign', async (actor) =>
+		runPermittedAction('server_group.assign', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).assignServerToGroup(
 				data.groupId,
 				data.serverId,
@@ -117,7 +118,7 @@ export const assignServerGroupMember = createServerFn({ method: 'POST' })
 export const removeServerGroupMember = createServerFn({ method: 'POST' })
 	.validator(z.object({ groupId: z.uuid(), serverId: z.uuid() }).strict())
 	.handler(({ data }) =>
-		run('server_group.remove', async (actor) =>
+		runPermittedAction('server_group.remove', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).removeServerFromGroup(
 				data.groupId,
 				data.serverId,
@@ -129,7 +130,7 @@ export const removeServerGroupMember = createServerFn({ method: 'POST' })
 export const updateServerLabels = createServerFn({ method: 'POST' })
 	.validator(z.object({ serverId: z.uuid(), labels: serverLabelsSchema }).strict())
 	.handler(({ data }) =>
-		run('server.labels.update', async (actor) =>
+		runPermittedAction('server.labels.update', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).setServerLabels(data.serverId, data.labels, actor),
 		),
 	);
@@ -137,7 +138,7 @@ export const updateServerLabels = createServerFn({ method: 'POST' })
 export const evaluateWorkloadPlacement = createServerFn({ method: 'POST' })
 	.validator(placementRequestSchema)
 	.handler(({ data }) =>
-		run('placement.evaluate', async () =>
+		runPermittedAction('placement.evaluate', 'infrastructure.read', async () =>
 			(await import('./server/fleet')).evaluatePlacement(data),
 		),
 	);
@@ -145,13 +146,13 @@ export const evaluateWorkloadPlacement = createServerFn({ method: 'POST' })
 export const reserveWorkloadPlacement = createServerFn({ method: 'POST' })
 	.validator(placementRequestSchema)
 	.handler(({ data }) =>
-		run('placement.reserve', async (actor) =>
+		runPermittedAction('placement.reserve', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).reservePlacement(data, actor),
 		),
 	);
 
 export const getFleetOperations = createServerFn({ method: 'GET' }).handler(() =>
-	run('fleet.operations.list', async () =>
+	runPermittedAction('fleet.operations.list', 'infrastructure.read', async () =>
 		(await import('./server/fleet')).listFleetOperations(),
 	),
 );
@@ -159,17 +160,21 @@ export const getFleetOperations = createServerFn({ method: 'GET' }).handler(() =
 export const runFleetOperation = createServerFn({ method: 'POST' })
 	.validator(fleetOperationCreateSchema)
 	.handler(({ data }) =>
-		run('fleet.operation.run', async (actor, requestId) => {
-			const fleet = await import('./server/fleet');
-			const created = await fleet.createFleetOperation(data, actor);
-			return fleet.executeFleetOperation(created.id, actor, requestId);
-		}),
+		runPermittedAction(
+			'fleet.operation.run',
+			'infrastructure.manage',
+			async (actor, requestId) => {
+				const fleet = await import('./server/fleet');
+				const created = await fleet.createFleetOperation(data, actor);
+				return fleet.executeFleetOperation(created.id, actor, requestId);
+			},
+		),
 	);
 
 export const cancelFleetOperationAction = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('fleet.operation.cancel', async (actor) =>
+		runPermittedAction('fleet.operation.cancel', 'infrastructure.manage', async (actor) =>
 			(await import('./server/fleet')).cancelFleetOperation(data, actor),
 		),
 	);

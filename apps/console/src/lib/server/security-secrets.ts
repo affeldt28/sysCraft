@@ -1,7 +1,6 @@
 import '@tanstack/react-start/server-only';
 import { z } from 'zod';
-import { configuration } from './database-credentials';
-import { seal, unseal } from './operation-security';
+import { decryptSecretEnvelope, encryptSecretEnvelope } from './secret-envelope';
 
 const secret = z
 	.string()
@@ -25,19 +24,18 @@ const payloadSchema = z
 			});
 	});
 type Payload = z.infer<typeof payloadSchema>;
-const envelopeSchema = z
-	.object({ version: z.literal(1), keyId: z.string(), ciphertext: z.string().max(10000) })
-	.strict();
+const SECURITY_SECRET_MESSAGES = {
+	invalidEnvelope: 'Security credential authentication failed',
+	unavailableKey: 'Security credential authentication failed',
+	authFailed: 'Security credential authentication failed',
+	scopeMismatch: 'Security credential authentication failed',
+};
 export function encryptSecuritySecret(payload: Omit<Payload, 'schema'>, env = process.env) {
-	const { id, key } = configuration(env);
-	return JSON.stringify({
-		version: 1,
-		keyId: id,
-		ciphertext: seal(
-			payloadSchema.parse({ ...payload, schema: 'syscraft-security-secret-v1' }),
-			key,
-		),
-	});
+	return encryptSecretEnvelope(
+		{ ...payload, schema: 'syscraft-security-secret-v1' },
+		payloadSchema,
+		env,
+	);
 }
 export function decryptSecuritySecret(
 	envelope: string,
@@ -45,20 +43,10 @@ export function decryptSecuritySecret(
 	purpose: Payload['purpose'],
 	env = process.env,
 ): Payload {
-	try {
-		const config = configuration(env),
-			value = envelopeSchema.parse(JSON.parse(envelope));
-		const key =
-			value.keyId === config.id
-				? config.key
-				: Object.hasOwn(config.previous, value.keyId)
-					? config.previous[value.keyId]
-					: undefined;
-		if (!key) throw Error();
-		const payload = payloadSchema.parse(unseal(value.ciphertext, key));
-		if (payload.subjectId !== subjectId || payload.purpose !== purpose) throw Error();
-		return payload;
-	} catch {
-		throw Error('Security credential authentication failed');
-	}
+	return decryptSecretEnvelope(
+		envelope,
+		payloadSchema,
+		{ subjectId, purpose, messages: SECURITY_SECRET_MESSAGES },
+		env,
+	);
 }

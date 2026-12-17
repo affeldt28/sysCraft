@@ -5,7 +5,8 @@ export const Route = createFileRoute('/api/docker/logs')({
 	server: {
 		handlers: {
 			GET: async ({ request }) => {
-				const { requireAdmin } = await import('@/lib/server/authorization');
+				const { requireSession } = await import('@/lib/server/authorization');
+				const { hasPermission, requirePermission } = await import('@/lib/server/rbac');
 				const { server, audit } = await import('@/lib/server/infrastructure');
 				const { agentLogStream } = await import('@/lib/server/agent');
 				const { auth } = await import('@/lib/server/auth');
@@ -15,7 +16,8 @@ export const Route = createFileRoute('/api/docker/logs')({
 					/* Nothing remains to release before a stream is acquired. */
 				};
 				try {
-					const actor = await requireAdmin();
+					const actor = await requireSession();
+					await requirePermission(actor.id, 'infrastructure.read');
 					const input = z
 						.object({
 							serverId: z.uuid(),
@@ -38,22 +40,11 @@ export const Route = createFileRoute('/api/docker/logs')({
 						void auth()
 							.api.getSession({ headers: request.headers })
 							.then(async (session) => {
-								if (
-									session?.user.id !== actor.id ||
-									session?.user.role !== 'admin'
-								) {
+								if (session?.user.id !== actor.id) {
 									controller.abort();
 									return;
 								}
-								const { eq } = await import('drizzle-orm');
-								const { database } = await import('@/lib/server/db');
-								const { user } = await import('@/lib/server/db/schema');
-								const [row] = await database()
-									.db.select({ role: user.role, disabled: user.disabled })
-									.from(user)
-									.where(eq(user.id, actor.id))
-									.limit(1);
-								if (!row || row.disabled || row.role !== 'admin') {
+								if (!(await hasPermission(actor.id, 'infrastructure.read'))) {
 									controller.abort();
 								}
 							})

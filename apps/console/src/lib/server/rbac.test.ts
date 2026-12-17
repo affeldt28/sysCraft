@@ -288,6 +288,37 @@ it('manages users, custom roles, Better Auth login, project/site role overrides,
 		await deleteRoleAssignment(carolSiteAssign.id, 'rbac-admin');
 		await deleteRole(fileEditor.id, 'rbac-admin');
 
+		// Global infrastructure reader + settings manager checks without admin privilege.
+		const infraReaderRole = await createRole(
+			{
+				slug: 'infra-reader',
+				name: 'Infrastructure Reader',
+				description: 'Read infrastructure telemetry and manage console preferences.',
+				permissions: ['infrastructure.read', 'settings.manage'],
+			},
+			'rbac-admin',
+		);
+		const eve = await createUser(
+			{
+				name: 'Eve Operator',
+				email: 'eve@syscraft.test',
+				password: 'eve-password-123!',
+				role: 'infra-reader',
+			},
+			'rbac-admin',
+		);
+		await expect(requirePermission(eve.id, 'infrastructure.read')).resolves.toMatchObject({
+			id: eve.id,
+		});
+		await expect(requirePermission(eve.id, 'settings.manage')).resolves.toMatchObject({
+			id: eve.id,
+		});
+		await expect(requirePermission(eve.id, 'infrastructure.manage')).rejects.toMatchObject({
+			code: 'forbidden',
+		});
+		await deleteUser(eve.id, 'rbac-admin');
+		await deleteRole(infraReaderRole.id, 'rbac-admin');
+
 		// 7. Anti-escalation: non-admin user-manager cannot create/assign admin or touch Root Admin.
 		const userMgrRole = await createRole(
 			{

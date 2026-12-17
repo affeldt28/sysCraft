@@ -30,6 +30,30 @@ import { fingerprint, seal, unseal } from './operation-security';
 import { ensureWorker, publicOperation } from './operations';
 import { website, websiteBody } from './websites';
 
+export async function resolveWebsiteIdFromEnvironment(environmentId: string): Promise<string> {
+	const [env] = await database()
+		.db.select({ websiteId: websiteEnvironments.websiteId })
+		.from(websiteEnvironments)
+		.where(eq(websiteEnvironments.id, environmentId))
+		.limit(1);
+	if (!env) throw new ControlError('not_found');
+	return env.websiteId;
+}
+
+export async function resolveWebsiteIdFromVariable(variableId: string): Promise<string> {
+	const [row] = await database()
+		.db.select({ websiteId: websiteEnvironments.websiteId })
+		.from(websiteEnvironmentVariables)
+		.innerJoin(
+			websiteEnvironments,
+			eq(websiteEnvironments.id, websiteEnvironmentVariables.environmentId),
+		)
+		.where(eq(websiteEnvironmentVariables.id, variableId))
+		.limit(1);
+	if (!row) throw new ControlError('not_found');
+	return row.websiteId;
+}
+
 function publicVariable(
 	row: typeof websiteEnvironmentVariables.$inferSelect,
 ): PublicEnvironmentVariable {

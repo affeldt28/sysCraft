@@ -1,30 +1,20 @@
 import {
 	operationInputSchema,
 	phpVersionSchema,
+	serverRegistrationSchema,
 	websiteHostnameSchema,
 } from '@syscraft/api-contract';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
+import { runAnyPermittedAction, runAuthAction, runPermittedAction } from './server-action';
 
 const id = z.uuid();
 const containerInput = z
 	.object({ serverId: id, id: z.string().regex(/^[a-fA-F0-9]{12,64}$/) })
 	.strict();
-async function run<T>(operation: string, fn: (actor: string, requestId: string) => Promise<T>) {
-	return (await import('./server/action')).run(operation, fn);
-}
-
-async function runAuthenticated<T>(
-	operation: string,
-	fn: (actor: string, requestId: string) => Promise<T>,
-) {
-	return (await import('./server/action')).runAuthenticated(operation, (actor, requestId) =>
-		fn(actor, requestId),
-	);
-}
 
 export const getInfrastructure = createServerFn({ method: 'GET' }).handler(() =>
-	runAuthenticated('infrastructure.overview', async (actor, requestId) => {
+	runAuthAction('infrastructure.overview', async (actor, requestId) => {
 		const { hasPermission, accessibleProjectIds, accessibleWebsiteIds } = await import(
 			'./server/rbac'
 		);
@@ -54,21 +44,21 @@ export const getInfrastructure = createServerFn({ method: 'GET' }).handler(() =>
 export const getLiveServer = createServerFn({ method: 'GET' })
 	.validator(id)
 	.handler(({ data }) =>
-		run('server.read', async (_, requestId) =>
+		runPermittedAction('server.read', 'infrastructure.read', async (_, requestId) =>
 			(await import('./server/infrastructure')).serverDetails(data, requestId),
 		),
 	);
 export const registerServer = createServerFn({ method: 'POST' })
-	.validator(z.unknown())
+	.validator(serverRegistrationSchema)
 	.handler(({ data }) =>
-		run('server.register', async (actor) =>
+		runPermittedAction('server.register', 'infrastructure.manage', async (actor) =>
 			(await import('./server/infrastructure')).register(data, actor),
 		),
 	);
 export const getLiveContainer = createServerFn({ method: 'GET' })
 	.validator(containerInput)
 	.handler(({ data }) =>
-		run('container.read', async (_, requestId) =>
+		runPermittedAction('container.read', 'infrastructure.read', async (_, requestId) =>
 			(await import('./server/infrastructure')).containerDetails(
 				data.serverId,
 				data.id,
@@ -79,7 +69,7 @@ export const getLiveContainer = createServerFn({ method: 'GET' })
 export const getLiveLogs = createServerFn({ method: 'POST' })
 	.validator(containerInput.extend({ tail: z.number().int().min(1).max(500) }))
 	.handler(({ data }) =>
-		run('container.logs', async (actor, requestId) =>
+		runPermittedAction('container.logs', 'infrastructure.read', async (actor, requestId) =>
 			(await import('./server/infrastructure')).containerLogs(
 				data.serverId,
 				data.id,
@@ -90,7 +80,7 @@ export const getLiveLogs = createServerFn({ method: 'POST' })
 		),
 	);
 export const getPreferences = createServerFn({ method: 'GET' }).handler(() =>
-	runAuthenticated('settings.read', async (actor) => {
+	runAuthAction('settings.read', async (actor) => {
 		const { hasPermission } = await import('./server/rbac');
 		const includeEndpoints =
 			(await hasPermission(actor, 'infrastructure.manage')) ||
@@ -111,31 +101,29 @@ export const updatePreferences = createServerFn({ method: 'POST' })
 			.strict(),
 	)
 	.handler(({ data }) =>
-		runAuthenticated('settings.update', async (actor) => {
-			const { requirePermission } = await import('./server/rbac');
-			await requirePermission(actor, 'settings.manage');
-			return (await import('./server/infrastructure')).saveSettings(data, actor);
-		}),
+		runPermittedAction('settings.update', 'settings.manage', async (actor) =>
+			(await import('./server/infrastructure')).saveSettings(data, actor),
+		),
 	);
 
 export const submitDockerOperation = createServerFn({ method: 'POST' })
 	.validator(operationInputSchema)
 	.handler(({ data }) =>
-		run('docker.operation', async (actor) =>
+		runPermittedAction('docker.operation', 'infrastructure.manage', async (actor) =>
 			(await import('./server/operations')).enqueue(data, actor),
 		),
 	);
 export const getDockerOperations = createServerFn({ method: 'GET' })
 	.validator(z.object({ serverId: z.uuid().optional() }).strict())
 	.handler(({ data }) =>
-		runAuthenticated('docker.operations.read', async (actor) =>
+		runAuthAction('docker.operations.read', async (actor) =>
 			(await import('./server/operations')).history(data.serverId, actor),
 		),
 	);
 export const getDockerOwnership = createServerFn({ method: 'GET' })
 	.validator(z.object({ serverId: z.uuid().optional() }).strict())
 	.handler(({ data }) =>
-		run('docker.ownership.read', async () =>
+		runPermittedAction('docker.ownership.read', 'infrastructure.read', async () =>
 			(await import('./server/operations')).ownedResources(data.serverId),
 		),
 	);
@@ -145,7 +133,7 @@ export const getDockerInventory = createServerFn({ method: 'GET' })
 		z.object({ serverId: z.uuid(), kind: z.enum(['images', 'volumes', 'networks']) }).strict(),
 	)
 	.handler(({ data }) =>
-		run('docker.inventory.read', async (_, requestId) => {
+		runPermittedAction('docker.inventory.read', 'infrastructure.read', async (_, requestId) => {
 			const host = await (await import('./server/infrastructure')).server(data.serverId);
 			const { inventorySchema } = await import('@syscraft/api-contract');
 			return (await import('./server/agent')).agentQuery(
@@ -160,14 +148,14 @@ export const getDockerInventory = createServerFn({ method: 'GET' })
 export const reconcileDockerOperation = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('docker.operation.reconcile', async (actor) =>
+		runPermittedAction('docker.operation.reconcile', 'infrastructure.manage', async (actor) =>
 			(await import('./server/operations')).reconcileOperation(data, actor),
 		),
 	);
 export const cancelDockerOperation = createServerFn({ method: 'POST' })
 	.validator(z.uuid())
 	.handler(({ data }) =>
-		run('docker.operation.cancel', async (actor) =>
+		runPermittedAction('docker.operation.cancel', 'infrastructure.manage', async (actor) =>
 			(await import('./server/operations')).cancelOperation(data, actor),
 		),
 	);
@@ -175,21 +163,29 @@ export const cancelDockerOperation = createServerFn({ method: 'POST' })
 export const addPhpVersion = createServerFn({ method: 'POST' })
 	.validator(phpVersionSchema)
 	.handler(({ data }) =>
-		run('php.version.register', async (actor) =>
-			(await import('./server/php-versions')).registerPhpVersion(data, actor),
+		runAnyPermittedAction(
+			'php.version.register',
+			['infrastructure.manage', 'settings.manage'],
+			async (actor) =>
+				(await import('./server/php-versions')).registerPhpVersion(data, actor),
 		),
 	);
 
 export const removePhpVersion = createServerFn({ method: 'POST' })
 	.validator(phpVersionSchema)
 	.handler(({ data }) =>
-		run('php.version.unregister', async (actor) =>
-			(await import('./server/php-versions')).unregisterPhpVersion(data, actor),
+		runAnyPermittedAction(
+			'php.version.unregister',
+			['infrastructure.manage', 'settings.manage'],
+			async (actor) =>
+				(await import('./server/php-versions')).unregisterPhpVersion(data, actor),
 		),
 	);
 
 export const getPhpReleaseStatus = createServerFn({ method: 'GET' }).handler(() =>
-	run('php.releases.read', async () =>
-		(await import('./server/php-versions')).getPhpReleaseStatus(),
+	runAnyPermittedAction(
+		'php.releases.read',
+		['infrastructure.read', 'infrastructure.manage', 'settings.manage'],
+		async () => (await import('./server/php-versions')).getPhpReleaseStatus(),
 	),
 );

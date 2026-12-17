@@ -140,6 +140,7 @@ export * from './databases';
 export * from './environments';
 export * from './fleet';
 export * from './git-deployments';
+export * from './host-packages';
 export * from './maintenance';
 export * from './operations';
 export * from './projects';

@@ -300,7 +300,15 @@ export function RegisterServer() {
 						}}
 						submit="Register server"
 						onSave={async (values) => {
-							unwrap(await registerServer({ data: values }));
+							unwrap(
+								await registerServer({
+									data: {
+										name: values.name ?? '',
+										hostname: values.hostname ?? '',
+										endpointRef: values.endpointRef ?? '',
+									},
+								}),
+							);
 							await client.invalidateQueries({ queryKey: keys.overview });
 							window.location.assign('/servers');
 						}}
