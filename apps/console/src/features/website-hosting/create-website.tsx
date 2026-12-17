@@ -36,6 +36,7 @@ import {
 	generateWordPressUsername,
 } from '@/lib/website-defaults';
 import { addWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 import { DeploymentProjectPicker } from '../deployment-project-picker';
 import { CreateGithubWebsite } from '../github';
 import { defaults, RuntimeFields } from './runtime-fields';
@@ -214,7 +215,7 @@ function WebsiteOptionArt({ id }: { id: WebsiteOptionId }) {
 	);
 }
 
-const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
+function getWebsiteCreationOptions(): ReadonlyArray<{
 	id: WebsiteOptionId;
 	title: string;
 	badge: string;
@@ -222,54 +223,55 @@ const WEBSITE_CREATION_OPTIONS: ReadonlyArray<{
 	tags: ReadonlyArray<string>;
 	cta: string;
 	description: string;
-}> = [
-	{
-		id: 'wordpress',
-		title: 'WordPress',
-		badge: 'Recommended',
-		recommended: true,
-		tags: ['PHP', 'MariaDB', 'Staging'],
-		cta: 'Configure WordPress site',
-		description:
-			'Managed WordPress with persistent storage, isolated database credentials, and one-click staging.',
-	},
-	{
-		id: 'default-nginx',
-		title: 'Default Nginx site',
-		badge: 'Default web',
-		tags: ['Nginx 1.27', 'Static HTML', 'File Manager'],
-		cta: 'Configure Nginx site',
-		description:
-			'Lightweight Nginx welcome container with persistent web root and built-in File Manager access.',
-	},
-	{
-		id: 'github-static',
-		title: 'GitHub · Static build',
-		badge: 'Static site',
-		tags: ['Build & serve', 'Auto-deploy'],
-		cta: 'Connect GitHub repo',
-		description:
-			'Build and serve static frontend assets automatically from a connected GitHub repository.',
-	},
-	{
-		id: 'github-compose',
-		title: 'GitHub · Docker Compose',
-		badge: 'Containers',
-		tags: ['Docker Compose', 'Multi-service'],
-		cta: 'Configure Compose stack',
-		description:
-			'Run a multi-service Docker Compose workload from a connected GitHub repository.',
-	},
-	{
-		id: 'git-repo',
-		title: 'Git Repository',
-		badge: 'HTTPS / SSH',
-		tags: ['Static / Dockerfile', 'Rollback'],
-		cta: 'Open Git deployments',
-		description:
-			'Deploy a static build or Dockerfile from any public or private Git repository with revision rollback.',
-	},
-];
+}> {
+	return [
+		{
+			id: 'wordpress',
+			title: m.nav_wordpress(),
+			badge: m.create_site_opt_wp_badge(),
+			recommended: true,
+			tags: ['PHP', 'MariaDB', m.nav_staging()],
+			cta: m.create_site_opt_wp_cta(),
+			description: m.create_site_opt_wp_desc(),
+		},
+		{
+			id: 'default-nginx',
+			title: m.create_site_opt_nginx_title(),
+			badge: m.create_site_opt_nginx_badge(),
+			tags: [
+				'Nginx 1.27',
+				m.create_site_opt_nginx_tag_html(),
+				m.create_site_opt_nginx_tag_fm(),
+			],
+			cta: m.create_site_opt_nginx_cta(),
+			description: m.create_site_opt_nginx_desc(),
+		},
+		{
+			id: 'github-static',
+			title: m.create_site_opt_gh_static_title(),
+			badge: m.create_site_opt_gh_static_badge(),
+			tags: [m.create_site_opt_gh_static_tag_build(), m.create_site_opt_gh_static_tag_auto()],
+			cta: m.create_site_opt_gh_static_cta(),
+			description: m.create_site_opt_gh_static_desc(),
+		},
+		{
+			id: 'github-compose',
+			title: m.create_site_opt_gh_compose_title(),
+			badge: m.create_site_opt_gh_compose_badge(),
+			tags: ['Docker Compose', m.create_site_opt_gh_compose_tag_multi()],
+			cta: m.create_site_opt_gh_compose_cta(),
+			description: m.create_site_opt_gh_compose_desc(),
+		},
+		{
+			id: 'git-repo',
+			title: m.create_site_opt_git_title(),
+			badge: 'HTTPS / SSH',
+			tags: [m.create_site_opt_git_tag_strategy(), m.create_site_opt_git_tag_rollback()],
+			cta: m.create_site_opt_git_cta(),
+			description: m.create_site_opt_git_desc(),
+		},
+	];
+}
 
 export function CreateHostedWebsite({
 	initialType,
@@ -512,24 +514,24 @@ export function CreateHostedWebsite({
 		return (
 			<>
 				<PageHeader
-					title="Add a website"
+					title={m.create_site_add_title()}
 					description={
 						selectedProject
-							? `Choose a service to deploy into project "${selectedProject.name}".`
-							: 'Choose how you want to create and deploy your new website.'
+							? m.create_site_add_desc_project({ name: selectedProject.name })
+							: m.create_site_add_desc_default()
 					}
 				>
 					{values.projectId && (
 						<Button asChild variant="outline">
 							<NavLink href={`/projects/${values.projectId}`}>
 								<ArrowLeft size={14} aria-hidden="true" />
-								Back to project
+								{m.create_site_back_to_project()}
 							</NavLink>
 						</Button>
 					)}
 				</PageHeader>
 				<div className="grid gap-5 md:grid-cols-2">
-					{WEBSITE_CREATION_OPTIONS.map((option) => (
+					{getWebsiteCreationOptions().map((option) => (
 						<Link
 							key={option.id}
 							to={websiteCreationPaths[option.id]}
@@ -588,8 +590,8 @@ export function CreateHostedWebsite({
 		return (
 			<>
 				<PageHeader
-					title="Create Nginx website"
-					description="Deploy an isolated Nginx web root with its own welcome page and File Manager access."
+					title={m.create_site_nginx_title()}
+					description={m.create_site_nginx_desc()}
 				>
 					<Button
 						type="button"
@@ -598,7 +600,7 @@ export function CreateHostedWebsite({
 						disabled={create.isPending}
 					>
 						<ArrowLeft size={14} aria-hidden="true" />
-						All website types
+						{m.github_all_website_types()}
 					</Button>
 				</PageHeader>
 				<form
@@ -611,23 +613,29 @@ export function CreateHostedWebsite({
 						<div className="grid items-start gap-6 lg:grid-cols-12">
 							<div className="space-y-5 lg:col-span-8">
 								<Card
-									title="Domain & hosting"
-									description="Assign the domain and target server where Nginx will serve files."
+									title={m.create_site_domain_hosting_title()}
+									description={m.create_site_nginx_domain_desc()}
 								>
 									<div className="space-y-4">
 										<div className="space-y-2">
 											{text(
 												'hostname',
-												'Primary hostname',
+												m.github_field_primary_hostname(),
 												'text',
 												true,
 												defaultDomain
-													? `subdomain.${defaultDomain}`
-													: 'example.com or site.localhost',
+													? m.create_site_hostname_placeholder_sub({
+															domain: defaultDomain,
+														})
+													: m.create_site_hostname_placeholder_nginx(),
 											)}
 											{defaultDomain ? (
 												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-													<span>Default domain: {defaultDomain}</span>
+													<span>
+														{m.create_site_default_domain({
+															domain: defaultDomain,
+														})}
+													</span>
 													<Button
 														type="button"
 														variant="outline"
@@ -643,14 +651,16 @@ export function CreateHostedWebsite({
 														}}
 														className="h-auto px-2 py-0.5 font-mono text-xs"
 													>
-														New subdomain
+														{m.create_site_new_subdomain()}
 													</Button>
 												</div>
 											) : (
 												!values.hostname &&
 												values.name && (
 													<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-														<span>Quick local domain:</span>
+														<span>
+															{m.create_site_quick_local_domain()}
+														</span>
 														<Button
 															type="button"
 															variant="outline"
@@ -663,16 +673,18 @@ export function CreateHostedWebsite({
 															}}
 															className="h-auto px-2 py-0.5 font-mono text-xs"
 														>
-															Use {values.name}.localhost
+															{m.create_site_use_local_domain({
+																name: values.name,
+															})}
 														</Button>
 													</div>
 												)
 											)}
 										</div>
 										<div className="grid gap-4 sm:grid-cols-2">
-											<FormField label="Server">
+											<FormField label={m.github_server_label()}>
 												<SearchableSelect
-													aria-label="Server"
+													aria-label={m.github_server_label()}
 													value={effectiveServerId}
 													required
 													onChange={(e) => {
@@ -683,7 +695,9 @@ export function CreateHostedWebsite({
 														}));
 													}}
 												>
-													<option value="">Choose server</option>
+													<option value="">
+														{m.github_choose_server()}
+													</option>
 													{servers.map(({ server }) => (
 														<option key={server.id} value={server.id}>
 															{server.name}
@@ -702,12 +716,12 @@ export function CreateHostedWebsite({
 									</div>
 								</Card>
 								<Card
-									title="Website details"
-									description="Display name and internal slug for managing this site."
+									title={m.create_site_details_title()}
+									description={m.create_site_nginx_details_desc()}
 								>
 									<div className="grid gap-4 sm:grid-cols-2">
 										<div className="space-y-1.5">
-											{text('name', 'Website name')}
+											{text('name', m.github_field_website_name())}
 											<Button
 												type="button"
 												variant="ghost"
@@ -723,10 +737,10 @@ export function CreateHostedWebsite({
 												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
 											>
 												<RefreshCw size={12} aria-hidden="true" />
-												Regenerate name &amp; title
+												{m.create_site_regenerate_identity()}
 											</Button>
 										</div>
-										{text('title', 'Site title')}
+										{text('title', m.create_site_title_label())}
 									</div>
 								</Card>
 							</div>
@@ -737,10 +751,10 @@ export function CreateHostedWebsite({
 											<WebsiteOptionArt id="default-nginx" />
 											<div>
 												<h2 className="font-heading text-base font-semibold">
-													Provisioning summary
+													{m.create_site_summary_title()}
 												</h2>
 												<p className="text-xs text-muted-foreground">
-													Ready to deploy Nginx container
+													{m.create_site_summary_nginx_sub()}
 												</p>
 											</div>
 										</div>
@@ -748,21 +762,23 @@ export function CreateHostedWebsite({
 											<div className="flex items-center justify-between gap-3 py-2">
 												<dt className="text-muted-foreground">Domain</dt>
 												<dd className="min-w-0 truncate font-mono font-medium text-foreground">
-													{values.hostname || 'Not set yet'}
+													{values.hostname || m.create_site_not_set_yet()}
 												</dd>
 											</div>
 											<div className="flex items-center justify-between gap-3 py-2">
-												<dt className="text-muted-foreground">Server</dt>
+												<dt className="text-muted-foreground">
+													{m.github_server_label()}
+												</dt>
 												<dd className="truncate font-medium text-foreground">
 													{selectedServer
 														? selectedServer.server.name
-														: 'Choose a server'}
+														: m.create_site_choose_a_server()}
 												</dd>
 											</div>
 											{selectedProject && (
 												<div className="flex items-center justify-between gap-3 py-2">
 													<dt className="text-muted-foreground">
-														Project
+														{m.project_picker_label()}
 													</dt>
 													<dd className="truncate text-foreground">
 														{selectedProject.name}
@@ -770,7 +786,9 @@ export function CreateHostedWebsite({
 												</div>
 											)}
 											<div className="flex items-center justify-between gap-3 py-2">
-												<dt className="text-muted-foreground">Runtime</dt>
+												<dt className="text-muted-foreground">
+													{m.create_site_col_runtime()}
+												</dt>
 												<dd className="text-foreground">
 													Nginx 1.27 Alpine
 												</dd>
@@ -786,8 +804,8 @@ export function CreateHostedWebsite({
 										)}
 										<Button type="submit" className="w-full">
 											{create.isPending
-												? 'Queuing website…'
-												: 'Provision Nginx site'}
+												? m.create_site_queuing()
+												: m.create_site_provision_nginx()}
 										</Button>
 									</div>
 								</Card>
@@ -802,10 +820,7 @@ export function CreateHostedWebsite({
 	const passwordStrong = passwordLength >= 16;
 	return (
 		<>
-			<PageHeader
-				title="Create WordPress website"
-				description="Configure your domain, server placement, and WordPress administrator credentials in one place."
-			>
+			<PageHeader title={m.create_site_wp_title()} description={m.create_site_wp_desc()}>
 				<Button
 					type="button"
 					variant="outline"
@@ -813,7 +828,7 @@ export function CreateHostedWebsite({
 					disabled={create.isPending}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
-					All website types
+					{m.github_all_website_types()}
 				</Button>
 			</PageHeader>
 			<form
@@ -826,23 +841,29 @@ export function CreateHostedWebsite({
 					<div className="grid items-start gap-6 lg:grid-cols-12">
 						<div className="space-y-5 lg:col-span-8">
 							<Card
-								title="Domain & hosting"
-								description="Choose the primary domain and target server where WordPress will run."
+								title={m.create_site_domain_hosting_title()}
+								description={m.create_site_wp_domain_desc()}
 							>
 								<div className="space-y-4">
 									<div className="space-y-2">
 										{text(
 											'hostname',
-											'Primary hostname',
+											m.github_field_primary_hostname(),
 											'text',
 											true,
 											defaultDomain
-												? `subdomain.${defaultDomain}`
-												: 'example.com or mysite.localhost',
+												? m.create_site_hostname_placeholder_sub({
+														domain: defaultDomain,
+													})
+												: m.create_site_hostname_placeholder_wp(),
 										)}
 										{defaultDomain ? (
 											<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-												<span>Default domain: {defaultDomain}</span>
+												<span>
+													{m.create_site_default_domain({
+														domain: defaultDomain,
+													})}
+												</span>
 												<Button
 													type="button"
 													variant="outline"
@@ -858,14 +879,16 @@ export function CreateHostedWebsite({
 													}}
 													className="h-auto px-2 py-0.5 font-mono text-xs"
 												>
-													New subdomain
+													{m.create_site_new_subdomain()}
 												</Button>
 											</div>
 										) : (
 											!values.hostname &&
 											values.name && (
 												<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-													<span>Quick local domain:</span>
+													<span>
+														{m.create_site_quick_local_domain()}
+													</span>
 													<Button
 														type="button"
 														variant="outline"
@@ -878,7 +901,9 @@ export function CreateHostedWebsite({
 														}}
 														className="h-auto px-2 py-0.5 font-mono text-xs"
 													>
-														Use {values.name}.localhost
+														{m.create_site_use_local_domain({
+															name: values.name,
+														})}
 													</Button>
 												</div>
 											)
@@ -886,9 +911,9 @@ export function CreateHostedWebsite({
 									</div>
 
 									<div className="space-y-2">
-										<FormField label="Server">
+										<FormField label={m.github_server_label()}>
 											<SearchableSelect
-												aria-label="Server"
+												aria-label={m.github_server_label()}
 												value={effectiveServerId}
 												required
 												onChange={(e) => {
@@ -901,8 +926,8 @@ export function CreateHostedWebsite({
 											>
 												<option value="">
 													{hosts.isLoading && !hosts.data
-														? 'Loading servers…'
-														: 'Choose server'}
+														? m.github_loading_servers()
+														: m.github_choose_server()}
 												</option>
 												{servers.map(({ server }) => (
 													<option key={server.id} value={server.id}>
@@ -919,7 +944,7 @@ export function CreateHostedWebsite({
 												</span>
 												{selectedServer.server.isLocal && (
 													<span className="inline-flex items-center rounded-full border border-primary/20 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
-														Local
+														{m.projects_local_badge()}
 													</span>
 												)}
 												<Badge status={selectedServer.server.status} />
@@ -934,9 +959,9 @@ export function CreateHostedWebsite({
 
 									<div className="grid gap-4 sm:grid-cols-2">
 										<div className="space-y-1.5">
-											<FormField label="Database instance">
+											<FormField label={m.create_site_db_instance()}>
 												<SearchableSelect
-													aria-label="Database instance"
+													aria-label={m.create_site_db_instance()}
 													value={effectiveDatabaseInstanceId}
 													onChange={(e) => {
 														databaseTouched.current = true;
@@ -948,10 +973,10 @@ export function CreateHostedWebsite({
 												>
 													<option value="">
 														{dbInstances.isLoading && !dbInstances.data
-															? 'Loading MariaDB instances…'
+															? m.create_site_loading_mariadb()
 															: serverMariaDbInstances.length
-																? 'Select MariaDB instance'
-																: 'No MariaDB instance on this server'}
+																? m.create_site_select_mariadb()
+																: m.create_site_no_mariadb()}
 													</option>
 													{serverMariaDbInstances.map((inst) => (
 														<option key={inst.id} value={inst.id}>
@@ -964,13 +989,12 @@ export function CreateHostedWebsite({
 											{!dbInstances.isLoading &&
 												serverMariaDbInstances.length === 0 && (
 													<p className="text-xs text-muted-foreground">
-														WordPress requires a ready MariaDB instance
-														on the target server.{' '}
+														{m.create_site_mariadb_required()}{' '}
 														<NavLink
 															href="/databases/instances/new"
 															className="text-accent-text underline"
 														>
-															Deploy MariaDB instance
+															{m.create_site_deploy_mariadb()}
 														</NavLink>
 													</p>
 												)}
@@ -995,34 +1019,32 @@ export function CreateHostedWebsite({
 											className="h-auto px-0 py-1 text-xs text-accent-text hover:bg-transparent hover:underline"
 										>
 											{showAlias || values.developmentHostname
-												? 'Hide development alias'
-												: '+ Add development alias'}
+												? m.create_site_hide_dev_alias()
+												: m.create_site_add_dev_alias()}
 										</Button>
 										{(showAlias || Boolean(values.developmentHostname)) &&
 											text(
 												'developmentHostname',
-												'Additional development hostname',
+												m.create_site_dev_hostname(),
 												'text',
 												false,
 												'dev.mysite.localhost',
 											)}
 										<p className="text-xs text-muted-foreground">
-											HTTP uses port 8080 by default for local `.localhost`
-											testing; point DNS records to your server before adding
-											public domains.
+											{m.create_site_local_http_note()}
 										</p>
 									</div>
 								</div>
 							</Card>
 
 							<Card
-								title="Website details"
-								description="Display identity, internal resource slug, and WordPress locale."
+								title={m.create_site_details_title()}
+								description={m.create_site_wp_details_desc()}
 							>
 								<div className="space-y-4">
 									<div className="grid gap-4 sm:grid-cols-2">
 										<div className="space-y-1.5">
-											{text('name', 'Website name')}
+											{text('name', m.github_field_website_name())}
 											<Button
 												type="button"
 												variant="ghost"
@@ -1038,15 +1060,15 @@ export function CreateHostedWebsite({
 												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
 											>
 												<RefreshCw size={12} aria-hidden="true" />
-												Regenerate name &amp; title
+												{m.create_site_regenerate_identity()}
 											</Button>
 										</div>
-										{text('title', 'Site title')}
+										{text('title', m.create_site_title_label())}
 									</div>
 									<div className="grid gap-4 sm:grid-cols-2">
-										<FormField label="Site language">
+										<FormField label={m.create_site_language_label()}>
 											<SearchableSelect
-												aria-label="Site language"
+												aria-label={m.create_site_language_label()}
 												value={values.language}
 												onChange={(e) => {
 													const nextLang = e.target.value;
@@ -1072,25 +1094,25 @@ export function CreateHostedWebsite({
 										</FormField>
 										{text(
 											'description',
-											'Description',
+											m.fleet_new_group_desc(),
 											'text',
 											false,
-											'Optional site notes',
+											m.create_site_description_placeholder(),
 										)}
 									</div>
 								</div>
 							</Card>
 
 							<Card
-								title="WordPress administrator"
-								description="Pre-generated wp-admin account for signing into your new WordPress dashboard."
+								title={m.create_site_wp_admin_title()}
+								description={m.create_site_wp_admin_desc()}
 							>
 								<div className="space-y-4">
 									<div className="grid gap-4 sm:grid-cols-2">
 										<div className="space-y-1.5">
 											{text(
 												'adminUsername',
-												'WordPress administrator',
+												m.create_site_wp_admin_title(),
 												'text',
 												true,
 												'adm_xxxxx',
@@ -1108,16 +1130,16 @@ export function CreateHostedWebsite({
 												className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground"
 											>
 												<RefreshCw size={12} aria-hidden="true" />
-												New username
+												{m.create_site_new_username()}
 											</Button>
 										</div>
-										{text('adminEmail', 'Administrator email', 'email')}
+										{text('adminEmail', m.create_site_admin_email(), 'email')}
 									</div>
 
 									<div className="space-y-2 border-t border-border pt-3">
 										<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
 											<span className="text-muted-foreground">
-												Password policy (minimum 16 characters)
+												{m.create_site_password_policy()}
 											</span>
 											<span
 												className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${
@@ -1127,13 +1149,17 @@ export function CreateHostedWebsite({
 												}`}
 											>
 												{passwordStrong
-													? `Strong · ${passwordLength} chars`
-													: `${passwordLength}/16 chars required`}
+													? m.create_site_password_strong({
+															length: passwordLength,
+														})
+													: m.create_site_password_short({
+															length: passwordLength,
+														})}
 											</span>
 										</div>
 										<div className="space-y-2 text-sm">
 											<label htmlFor="wp-admin-password" className="block">
-												Administrator password
+												{m.create_site_admin_password()}
 											</label>
 											<div
 												className="relative"
@@ -1162,13 +1188,13 @@ export function CreateHostedWebsite({
 														size="icon"
 														aria-label={
 															showPassword
-																? 'Hide password'
-																: 'Show password'
+																? m.create_site_hide_password()
+																: m.create_site_show_password()
 														}
 														title={
 															showPassword
-																? 'Hide password'
-																: 'Show password'
+																? m.create_site_hide_password()
+																: m.create_site_show_password()
 														}
 														onClick={() =>
 															setShowPassword((prev) => !prev)
@@ -1181,8 +1207,8 @@ export function CreateHostedWebsite({
 													</Button>
 													<CopyButton
 														value={values.adminPassword}
-														label="Copy password"
-														copiedLabel="Password copied"
+														label={m.create_site_copy_password()}
+														copiedLabel={m.create_site_password_copied()}
 														variant="ghost"
 														size="icon"
 														className="size-7 text-muted-foreground hover:text-foreground"
@@ -1191,8 +1217,8 @@ export function CreateHostedWebsite({
 														type="button"
 														variant="ghost"
 														size="icon"
-														aria-label="Regenerate password"
-														title="Regenerate password"
+														aria-label={m.create_site_regen_password()}
+														title={m.create_site_regen_password()}
 														onClick={() => {
 															setValues((prev) => ({
 																...prev,
@@ -1208,8 +1234,7 @@ export function CreateHostedWebsite({
 											</div>
 										</div>
 										<p className="text-xs text-muted-foreground">
-											The password is encrypted for provisioning and is never
-											returned by the website API.
+											{m.create_site_password_api_note()}
 										</p>
 									</div>
 								</div>
@@ -1219,13 +1244,18 @@ export function CreateHostedWebsite({
 								<div className="flex flex-wrap items-center justify-between gap-3">
 									<div className="space-y-1">
 										<h2 className="font-heading text-base font-semibold">
-											Hosting &amp; PHP settings
+											{m.create_site_hosting_php_title()}
 										</h2>
 										<p className="text-xs text-muted-foreground">
-											PHP {runtime.php.version} ·{' '}
-											{runtime.php.opcache ? 'OPcache on' : 'OPcache off'} ·{' '}
-											{runtime.memory_mib} MiB container · {runtime.cpu_cores}{' '}
-											CPU cores · {runtime.restart_policy}
+											{m.create_site_hosting_php_summary({
+												php: runtime.php.version,
+												opcache: runtime.php.opcache
+													? m.create_site_opcache_on()
+													: m.create_site_opcache_off(),
+												memory: runtime.memory_mib,
+												cpu: runtime.cpu_cores,
+												restart: runtime.restart_policy,
+											})}
 										</p>
 									</div>
 									<Button
@@ -1234,7 +1264,9 @@ export function CreateHostedWebsite({
 										aria-expanded={showResources}
 										onClick={() => setShowResources((prev) => !prev)}
 									>
-										{showResources ? 'Hide settings' : 'Customize'}
+										{showResources
+											? m.create_site_hide_settings()
+											: m.create_site_customize()}
 										<ChevronDown
 											size={14}
 											aria-hidden="true"
@@ -1261,8 +1293,8 @@ export function CreateHostedWebsite({
 											phpOverrideLabel={
 												phpOverride &&
 												(selectedProject?.defaultPhpVersion
-													? 'Overrides the project PHP default'
-													: 'Overrides the global PHP default')
+													? m.php_overrides_project()
+													: m.php_overrides_global())
 											}
 											versions={preferencesQuery.data?.phpVersions}
 										/>
@@ -1278,10 +1310,10 @@ export function CreateHostedWebsite({
 										<WebsiteOptionArt id="wordpress" />
 										<div>
 											<h2 className="font-heading text-base font-semibold">
-												Provisioning summary
+												{m.create_site_summary_title()}
 											</h2>
 											<p className="text-xs text-muted-foreground">
-												Ready to deploy on your selected host
+												{m.create_site_summary_wp_sub()}
 											</p>
 										</div>
 									</div>
@@ -1290,60 +1322,74 @@ export function CreateHostedWebsite({
 										<div className="flex items-center justify-between gap-3 py-2">
 											<dt className="text-muted-foreground">Domain</dt>
 											<dd className="min-w-0 truncate font-mono font-medium text-foreground">
-												{values.hostname || 'Not set yet'}
+												{values.hostname || m.create_site_not_set_yet()}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Server</dt>
+											<dt className="text-muted-foreground">
+												{m.github_server_label()}
+											</dt>
 											<dd className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
 												<span className="truncate">
 													{selectedServer
 														? selectedServer.server.name
-														: 'Choose a server'}
+														: m.create_site_choose_a_server()}
 												</span>
 												{selectedServer?.server.isLocal && (
 													<span className="shrink-0 rounded-full border border-primary/20 bg-accent px-1.5 py-0.2 text-[10px] font-medium text-accent-foreground">
-														Local
+														{m.projects_local_badge()}
 													</span>
 												)}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Database</dt>
+											<dt className="text-muted-foreground">
+												{m.create_site_col_database()}
+											</dt>
 											<dd className="min-w-0 truncate text-foreground">
 												{selectedDatabaseInstance
 													? `${selectedDatabaseInstance.name} (${selectedDatabaseInstance.observedState})`
-													: 'Not selected'}
+													: m.create_site_not_selected()}
 											</dd>
 										</div>
 										{selectedProject && (
 											<div className="flex items-center justify-between gap-3 py-2">
-												<dt className="text-muted-foreground">Project</dt>
+												<dt className="text-muted-foreground">
+													{m.project_picker_label()}
+												</dt>
 												<dd className="min-w-0 truncate text-foreground">
 													{selectedProject.name}
 												</dd>
 											</div>
 										)}
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Site slug</dt>
+											<dt className="text-muted-foreground">
+												{m.create_site_col_slug()}
+											</dt>
 											<dd className="min-w-0 truncate font-mono text-foreground">
 												{values.name || '—'}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Admin user</dt>
+											<dt className="text-muted-foreground">
+												{m.create_site_col_admin_user()}
+											</dt>
 											<dd className="min-w-0 truncate font-mono text-foreground">
 												{values.adminUsername || '—'}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Admin email</dt>
+											<dt className="text-muted-foreground">
+												{m.create_site_col_admin_email()}
+											</dt>
 											<dd className="min-w-0 truncate text-foreground">
 												{values.adminEmail || '—'}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-3 py-2">
-											<dt className="text-muted-foreground">Stack</dt>
+											<dt className="text-muted-foreground">
+												{m.create_site_col_stack()}
+											</dt>
 											<dd className="text-foreground">
 												PHP {runtime.php.version} · {runtime.memory_mib} MiB
 											</dd>
@@ -1352,7 +1398,7 @@ export function CreateHostedWebsite({
 
 									<div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
 										<p className="font-medium text-foreground">
-											Included automatically
+											{m.create_site_included_auto()}
 										</p>
 										<div className="flex items-center gap-2">
 											<Check
@@ -1360,7 +1406,7 @@ export function CreateHostedWebsite({
 												aria-hidden="true"
 												className="shrink-0 text-success"
 											/>
-											<span>Isolated persistent WordPress volume</span>
+											<span>{m.create_site_included_volume()}</span>
 										</div>
 										<div className="flex items-center gap-2">
 											<Check
@@ -1368,7 +1414,7 @@ export function CreateHostedWebsite({
 												aria-hidden="true"
 												className="shrink-0 text-success"
 											/>
-											<span>Dedicated MariaDB database &amp; user</span>
+											<span>{m.create_site_included_db()}</span>
 										</div>
 										<div className="flex items-center gap-2">
 											<Check
@@ -1376,7 +1422,7 @@ export function CreateHostedWebsite({
 												aria-hidden="true"
 												className="shrink-0 text-success"
 											/>
-											<span>Managed HTTP virtual host route</span>
+											<span>{m.create_site_included_route()}</span>
 										</div>
 									</div>
 
@@ -1395,8 +1441,8 @@ export function CreateHostedWebsite({
 										disabled={waitingForPhpDefaults}
 									>
 										{create.isPending
-											? 'Queuing website…'
-											: 'Provision WordPress'}
+											? m.create_site_queuing()
+											: m.create_site_provision_wp()}
 									</Button>
 								</div>
 							</Card>

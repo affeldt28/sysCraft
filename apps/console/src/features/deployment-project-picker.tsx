@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { createProject, getProjects } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
+import { m } from '@/paraglide/messages';
 
 export function DeploymentProjectPicker({
 	value,
@@ -39,13 +40,13 @@ export function DeploymentProjectPicker({
 		<div className="space-y-2">
 			<FieldGroup asChild>
 				<label>
-					<span>Project</span>
+					<span>{m.project_picker_label()}</span>
 					<SearchableSelect
-						aria-label="Project"
+						aria-label={m.project_picker_label()}
 						value={value}
 						onChange={(event) => onChange(event.target.value)}
 					>
-						<option value="">No project (standalone)</option>
+						<option value="">{m.project_picker_standalone()}</option>
 						{projects.data?.map((project) => (
 							<option key={project.id} value={project.id}>
 								{project.name}
@@ -68,20 +69,20 @@ export function DeploymentProjectPicker({
 			>
 				<DialogPrimitive.Trigger asChild>
 					<Button type="button" variant="outline" disabled={!serverId}>
-						New project
+						{m.project_picker_new()}
 					</Button>
 				</DialogPrimitive.Trigger>
 				{!serverId && (
 					<p className="text-sm text-muted-foreground">
-						Select a server to create a project.
+						{m.project_picker_select_server()}
 					</p>
 				)}
 				<DialogContent>
 					<DialogTitle className="font-heading text-lg font-semibold">
-						Create project
+						{m.project_picker_create_title()}
 					</DialogTitle>
 					<DialogDescription className="mt-1 text-sm text-muted-foreground">
-						Create a project on the selected server and use it for this deployment.
+						{m.project_picker_create_desc()}
 					</DialogDescription>
 					<form
 						className="mt-4 space-y-4"
@@ -93,7 +94,7 @@ export function DeploymentProjectPicker({
 					>
 						<FieldGroup asChild>
 							<label>
-								<span>Project name</span>
+								<span>{m.project_picker_name()}</span>
 								<Input
 									required
 									maxLength={100}
@@ -108,7 +109,9 @@ export function DeploymentProjectPicker({
 							type="submit"
 							disabled={!name.trim() || !serverId || create.isPending}
 						>
-							{create.isPending ? 'Creating project…' : 'Create project'}
+							{create.isPending
+								? m.project_picker_creating()
+								: m.project_picker_create_title()}
 						</Button>
 					</form>
 				</DialogContent>

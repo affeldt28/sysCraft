@@ -10,6 +10,7 @@ import {
 	INPUT_CLASS,
 	NavLink,
 	PageHeader,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Box, Check, Globe, Plus, Server as ServerIcon } from '@/components/ui/icons';
@@ -25,23 +26,24 @@ import {
 } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
+import { m } from '@/paraglide/messages';
 
 import { PhpDefault } from './php-management';
 
 function serviceLabel(type: string): string {
 	switch (type) {
 		case 'default-nginx':
-			return 'Default Nginx';
+			return m.projects_service_default_nginx();
 		case 'wordpress':
-			return 'WordPress';
+			return m.nav_wordpress();
 		case 'github-static':
-			return 'GitHub Static';
+			return m.nav_github_static();
 		case 'github-compose':
-			return 'GitHub Compose';
+			return m.nav_github_compose();
 		case 'git-static':
-			return 'Git Static';
+			return m.projects_service_git_static();
 		case 'git-docker':
-			return 'Git Docker';
+			return m.projects_service_git_docker();
 		default:
 			return type;
 	}
@@ -57,14 +59,11 @@ export function ProjectsList() {
 
 	return (
 		<>
-			<PageHeader
-				title="Projects"
-				description="Create hosting subscriptions with or without an upfront domain, then deploy websites and apps onto attached domains."
-			>
+			<PageHeader title={m.nav_projects()} description={m.projects_desc()}>
 				<Button asChild>
 					<NavLink href="/projects/new">
 						<Plus size={14} aria-hidden="true" />
-						New project
+						{m.project_picker_new()}
 					</NavLink>
 				</Button>
 			</PageHeader>
@@ -80,12 +79,12 @@ export function ProjectsList() {
 
 			<DataTable
 				rows={projects}
-				searchLabel="Search projects"
-				empty="No projects yet. Create a project first — domains can be attached anytime."
+				searchLabel={m.projects_search()}
+				empty={m.projects_empty()}
 				columns={[
 					{
 						key: 'name',
-						label: 'Project',
+						label: m.project_picker_label(),
 						value: (row) => `${row.name} ${row.slug}`,
 						render: (row) => (
 							<div className="min-w-0 space-y-0.5">
@@ -103,13 +102,15 @@ export function ProjectsList() {
 					},
 					{
 						key: 'domains',
-						label: 'Domains',
+						label: m.nav_domains(),
 						value: (row) => row.domainCount,
 						render: (row) => (
 							<div className="space-y-1">
 								<span className="inline-flex items-center gap-1 font-medium tabular-nums text-foreground">
 									<Globe size={13} aria-hidden="true" />
-									{row.domainCount} {row.domainCount === 1 ? 'domain' : 'domains'}
+									{row.domainCount === 1
+										? m.projects_domains_one({ count: row.domainCount })
+										: m.projects_domains_other({ count: row.domainCount })}
 								</span>
 								{row.websites.length > 0 && (
 									<p className="truncate font-mono text-xs text-muted-foreground">
@@ -127,7 +128,7 @@ export function ProjectsList() {
 					},
 					{
 						key: 'server',
-						label: 'Default server',
+						label: m.projects_col_default_server(),
 						value: (row) => row.serverName ?? row.serverId,
 						render: (row) => (
 							<span className="inline-flex items-center gap-1.5 text-sm">
@@ -136,28 +137,28 @@ export function ProjectsList() {
 									aria-hidden="true"
 									className="text-muted-foreground"
 								/>
-								{row.serverName ?? 'Unknown server'}
+								{row.serverName ?? m.projects_unknown_server()}
 							</span>
 						),
 					},
 					{
 						key: 'status',
 						label: 'Status',
-						value: (row) => row.status,
+						value: (row) => translateStatus(row.status),
 						render: (row) => (
 							<Badge status={row.status === 'active' ? 'Active' : row.status} />
 						),
 					},
 					{
 						key: 'open',
-						label: 'Manage',
+						label: m.packages_col_manage(),
 						value: (row) => row.id,
 						render: (row) => (
 							<NavLink
 								href={`/projects/${row.id}`}
 								className="text-xs font-medium text-accent-text hover:underline"
 							>
-								Open project
+								{m.projects_open()}
 							</NavLink>
 						),
 					},
@@ -204,13 +205,13 @@ export function CreateProjectPage() {
 	return (
 		<>
 			<PageHeader
-				title="Create project"
-				description="Set up a hosting project subscription first — no upfront domain is required."
+				title={m.project_picker_create_title()}
+				description={m.projects_create_desc()}
 			>
 				<Button asChild variant="outline">
 					<NavLink href="/projects">
 						<ArrowLeft size={14} aria-hidden="true" />
-						All projects
+						{m.projects_all_projects()}
 					</NavLink>
 				</Button>
 			</PageHeader>
@@ -225,33 +226,33 @@ export function CreateProjectPage() {
 					<div className="grid items-start gap-6 lg:grid-cols-12">
 						<div className="space-y-5 lg:col-span-8">
 							<Card
-								title="Project workspace"
-								description="Group websites, apps, and domains under a shared subscription workspace."
+								title={m.projects_workspace_title()}
+								description={m.projects_workspace_desc()}
 							>
 								<div className="space-y-4">
-									<FormField label="Project name">
+									<FormField label={m.project_picker_name()}>
 										<Input
 											className={INPUT_CLASS}
 											required
 											value={name}
 											onChange={(e) => setName(e.target.value)}
-											placeholder="Acme Client Portal"
+											placeholder={m.projects_name_placeholder()}
 										/>
 									</FormField>
 
-									<FormField label="Description (optional)">
+									<FormField label={m.projects_description_optional()}>
 										<Input
 											className={INPUT_CLASS}
 											value={description}
 											onChange={(e) => setDescription(e.target.value)}
-											placeholder="Production & staging websites for Acme"
+											placeholder={m.projects_description_placeholder()}
 										/>
 									</FormField>
 
 									<div className="space-y-2">
-										<FormField label="Default server">
+										<FormField label={m.projects_col_default_server()}>
 											<SearchableSelect
-												aria-label="Default server"
+												aria-label={m.projects_col_default_server()}
 												value={effectiveServerId}
 												required
 												onChange={(e) => {
@@ -261,8 +262,8 @@ export function CreateProjectPage() {
 											>
 												<option value="">
 													{hosts.isLoading && !hosts.data
-														? 'Loading servers…'
-														: 'Choose server'}
+														? m.github_loading_servers()
+														: m.github_choose_server()}
 												</option>
 												{servers.map(({ server }) => (
 													<option key={server.id} value={server.id}>
@@ -279,7 +280,7 @@ export function CreateProjectPage() {
 												</span>
 												{selectedServer.server.isLocal && (
 													<span className="inline-flex items-center rounded-full border border-primary/20 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
-														Local
+														{m.projects_local_badge()}
 													</span>
 												)}
 												<Badge status={selectedServer.server.status} />
@@ -302,10 +303,10 @@ export function CreateProjectPage() {
 										</div>
 										<div>
 											<h2 className="font-heading text-base font-semibold">
-												Subscription summary
+												{m.projects_summary_title()}
 											</h2>
 											<p className="text-xs text-muted-foreground">
-												Domains can be added after creation
+												{m.projects_summary_subtitle()}
 											</p>
 										</div>
 									</div>
@@ -317,7 +318,7 @@ export function CreateProjectPage() {
 												aria-hidden="true"
 												className="mt-0.5 shrink-0 text-success"
 											/>
-											<span>No domain required to create the project.</span>
+											<span>{m.projects_summary_check_1()}</span>
 										</div>
 										<div className="flex items-start gap-2">
 											<Check
@@ -325,11 +326,7 @@ export function CreateProjectPage() {
 												aria-hidden="true"
 												className="mt-0.5 shrink-0 text-success"
 											/>
-											<span>
-												Adding a domain deploys a default Nginx site
-												immediately, or lets you pick WordPress, GitHub, or
-												Git.
-											</span>
+											<span>{m.projects_summary_check_2()}</span>
 										</div>
 									</div>
 
@@ -347,7 +344,9 @@ export function CreateProjectPage() {
 										className="w-full"
 										disabled={!name.trim() || !effectiveServerId}
 									>
-										{create.isPending ? 'Creating project…' : 'Create project'}
+										{create.isPending
+											? m.project_picker_creating()
+											: m.project_picker_create_title()}
 									</Button>
 								</div>
 							</Card>
@@ -389,13 +388,13 @@ export function ProjectDetailPage({ id }: { id: string }) {
 
 	const project = query.data;
 	if (query.isLoading && !project) {
-		return <p className="text-sm text-muted-foreground">Loading project…</p>;
+		return <p className="text-sm text-muted-foreground">{m.projects_loading()}</p>;
 	}
 	if (!project) {
 		return (
-			<Card title="Project unavailable">
+			<Card title={m.projects_unavailable_title()}>
 				<p role="alert" className="text-sm text-destructive">
-					{query.error?.message ?? 'Project could not be loaded.'}
+					{query.error?.message ?? m.projects_unavailable_fallback()}
 				</p>
 			</Card>
 		);
@@ -405,13 +404,20 @@ export function ProjectDetailPage({ id }: { id: string }) {
 		<>
 			<PageHeader
 				title={project.name}
-				description={`${project.slug} · Default server: ${project.serverName ?? project.serverId} · ${project.domainCount} ${project.domainCount === 1 ? 'domain' : 'domains'}`}
+				description={m.projects_detail_subtitle({
+					slug: project.slug,
+					server: project.serverName ?? project.serverId,
+					domains:
+						project.domainCount === 1
+							? m.projects_domains_one({ count: project.domainCount })
+							: m.projects_domains_other({ count: project.domainCount }),
+				})}
 			>
 				<div className="flex flex-wrap gap-2">
 					<Button asChild variant="outline">
 						<NavLink href="/projects">
 							<ArrowLeft size={14} aria-hidden="true" />
-							All projects
+							{m.projects_all_projects()}
 						</NavLink>
 					</Button>
 					<Button
@@ -424,7 +430,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
 							)
 						}
 					>
-						{project.status === 'active' ? 'Suspend project' : 'Activate project'}
+						{project.status === 'active' ? m.projects_suspend() : m.projects_activate()}
 					</Button>
 					<Button
 						type="button"
@@ -436,20 +442,20 @@ export function ProjectDetailPage({ id }: { id: string }) {
 						}
 					>
 						<Plus size={14} aria-hidden="true" />
-						Add domain &amp; deploy service
+						{m.projects_add_domain_deploy()}
 					</Button>
 				</div>
 			</PageHeader>
 
 			<div className="space-y-6">
 				<Card
-					title="Domains & services"
-					description="Every domain and website attached to this project workspace."
+					title={m.projects_domains_services_title()}
+					description={m.projects_domains_services_desc()}
 				>
 					<DataTable
 						rows={project.websites}
-						searchLabel="Search project domains"
-						empty="No domains added to this project yet. Use Add domain & deploy service above to provision a site."
+						searchLabel={m.projects_search_domains()}
+						empty={m.projects_domains_empty()}
 						columns={[
 							{
 								key: 'domain',
@@ -469,8 +475,8 @@ export function ProjectDetailPage({ id }: { id: string }) {
 							},
 							{
 								key: 'service',
-								label: 'Service',
-								value: (site) => site.type,
+								label: m.projects_col_service(),
+								value: (site) => serviceLabel(site.type),
 								render: (site) => (
 									<span className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground">
 										{serviceLabel(site.type)}
@@ -479,26 +485,27 @@ export function ProjectDetailPage({ id }: { id: string }) {
 							},
 							{
 								key: 'server',
-								label: 'Server',
+								label: m.github_server_label(),
 								value: (site) => site.serverName ?? site.serverId,
 								render: (site) => site.serverName ?? site.serverId,
 							},
 							{
 								key: 'status',
 								label: 'Status',
-								value: (site) => `${site.observedState} ${site.provisioningStatus}`,
+								value: (site) =>
+									`${translateStatus(site.observedState)} ${translateStatus(site.provisioningStatus)}`,
 								render: (site) => <Badge status={site.observedState} />,
 							},
 							{
 								key: 'manage',
-								label: 'Manage',
+								label: m.packages_col_manage(),
 								value: (site) => site.id,
 								render: (site) => (
 									<NavLink
 										href={`/websites/${site.id}`}
 										className="text-xs font-medium text-accent-text hover:underline"
 									>
-										Open website
+										{m.projects_open_website()}
 									</NavLink>
 								),
 							},
@@ -511,24 +518,26 @@ export function ProjectDetailPage({ id }: { id: string }) {
 				<ScopedAccessCard scopeType="project" targetId={project.id} />
 
 				<Card
-					title="Project settings"
-					description={
-						project.description || 'Workspace status and safe project removal.'
-					}
+					title={m.projects_settings_title()}
+					description={project.description || m.projects_settings_default_desc()}
 				>
 					<div className="flex flex-wrap items-center justify-between gap-4">
 						<div className="space-y-1 text-xs text-muted-foreground">
 							<p>
-								Status:{' '}
+								{m.projects_status_prefix()}
 								<span className="font-medium text-foreground">
-									{project.status}
+									{translateStatus(project.status)}
 								</span>
 							</p>
 							{project.domainCount > 0 && (
 								<p>
-									Remove or delete all {project.domainCount} attached{' '}
-									{project.domainCount === 1 ? 'domain' : 'domains'} before
-									deleting this project.
+									{project.domainCount === 1
+										? m.projects_remove_domains_warning_one({
+												count: project.domainCount,
+											})
+										: m.projects_remove_domains_warning_other({
+												count: project.domainCount,
+											})}
 								</p>
 							)}
 						</div>
@@ -538,7 +547,7 @@ export function ProjectDetailPage({ id }: { id: string }) {
 							disabled={remove.isPending || project.domainCount > 0}
 							onClick={() => remove.mutate()}
 						>
-							{remove.isPending ? 'Deleting…' : 'Delete project'}
+							{remove.isPending ? m.projects_deleting() : m.projects_delete()}
 						</Button>
 					</div>
 					{remove.error && (

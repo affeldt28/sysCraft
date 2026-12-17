@@ -17,6 +17,7 @@ import {
 	INPUT_CLASS,
 	NavLink,
 	PageHeader,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
@@ -24,6 +25,7 @@ import { Check } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { WebsiteTabs } from '@/components/website-tabs';
+import { formatDateTime } from '@/lib/format';
 import { getPreferences } from '@/lib/infrastructure.functions';
 import { getProjects } from '@/lib/projects.functions';
 import { keys, unwrap } from '@/lib/providers';
@@ -41,20 +43,28 @@ import {
 	getWebsites,
 	mutateWebsite,
 } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
+import { getLocale } from '@/paraglide/runtime';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 import { PhpOverrideMark } from './php-management';
 import { CreateHostedWebsite } from './website-hosting/create-website';
-import {
-	DomainDns,
-	defaults,
-	RuntimeFields,
-	routeLabels,
-	WebsiteUsage,
-} from './website-hosting/runtime-fields';
+import { DomainDns, defaults, RuntimeFields, WebsiteUsage } from './website-hosting/runtime-fields';
 import { WebsiteSecurity } from './website-security';
 
 export { CreateHostedWebsite };
+
+const websiteActionLabels: Record<'start' | 'stop' | 'restart', () => string> = {
+	start: () => m.websites_cmd_start(),
+	stop: () => m.websites_cmd_stop(),
+	restart: () => m.websites_cmd_restart(),
+};
+
+const websiteActionLowerLabels: Record<'start' | 'stop' | 'restart', () => string> = {
+	start: () => m.websites_cmd_start_lower(),
+	stop: () => m.websites_cmd_stop_lower(),
+	restart: () => m.websites_cmd_restart_lower(),
+};
 
 export function HostedWebsites() {
 	const navigate = useNavigate(),
@@ -83,15 +93,15 @@ export function HostedWebsites() {
 	return (
 		<>
 			<PageHeader
-				title="Websites & Domains"
-				description="WordPress and GitHub deployments on your connected servers."
+				title={m.nav_websites_domains()}
+				description={m.websites_page_desc()}
 				children={
 					<Button asChild>
-						<NavLink href="/websites/new">Add website</NavLink>
+						<NavLink href="/websites/new">{m.nav_add_website()}</NavLink>
 					</Button>
 				}
 			/>
-			{query.isPending && <p role="status">Loading websites…</p>}
+			{query.isPending && <p role="status">{m.php_loading_websites()}</p>}
 			{query.error && <p role="alert">{query.error.message}</p>}
 			{action.error && <p role="alert">{action.error.message}</p>}
 			<DataTable
@@ -100,7 +110,7 @@ export function HostedWebsites() {
 				)}
 				filter={
 					<SearchableSelect
-						aria-label="Filter website status"
+						aria-label={m.websites_filter_status_aria()}
 						value={statusFilter}
 						onChange={(e) => setStatusFilter(e.target.value)}
 					>
@@ -115,14 +125,14 @@ export function HostedWebsites() {
 							'unavailable',
 						].map((v) => (
 							<option value={v} key={v}>
-								{v === 'all' ? 'All statuses' : v}
+								{v === 'all' ? m.websites_filter_all() : translateStatus(v)}
 							</option>
 						))}
 					</SearchableSelect>
 				}
 				actions={(row) => [
 					...(['start', 'stop', 'restart'] as const).map((command) => ({
-						label: command,
+						label: websiteActionLowerLabels[command](),
 						disabled:
 							action.isPending ||
 							['Pending', 'Running'].includes(row.provisioningStatus) ||
@@ -130,7 +140,7 @@ export function HostedWebsites() {
 						onClick: () => action.mutate({ id: row.id, command }),
 					})),
 					{
-						label: 'Delete website',
+						label: m.websites_delete(),
 						danger: true,
 						onClick: () =>
 							void navigate({
@@ -139,18 +149,18 @@ export function HostedWebsites() {
 							}),
 					},
 				]}
-				searchLabel="Search websites"
+				searchLabel={m.websites_search()}
 				columns={[
 					{
 						key: 'name',
-						label: 'Website',
+						label: m.maintenance_col_website(),
 						value: (r) => r.name,
 						render: (r) => <NavLink href={`/websites/${r.id}`}>{r.name}</NavLink>,
 					},
 					{ key: 'domain', label: 'Domain', value: (r) => r.primaryDomain },
 					{
 						key: 'runtime',
-						label: 'Runtime',
+						label: m.create_site_col_runtime(),
 						value: (r) =>
 							r.runtime.type === 'wordpress'
 								? `WordPress / PHP ${r.runtime.php.version}`
@@ -158,14 +168,16 @@ export function HostedWebsites() {
 									? 'GitHub · Static'
 									: 'GitHub · Compose',
 					},
-					{ key: 'server', label: 'Server', value: (r) => r.serverId },
+					{ key: 'server', label: m.github_server_label(), value: (r) => r.serverId },
 					{
 						key: 'status',
 						label: 'Status',
 						value: (r) =>
-							r.provisioningStatus === 'Succeeded'
-								? r.observedState
-								: r.provisioningStatus,
+							translateStatus(
+								r.provisioningStatus === 'Succeeded'
+									? r.observedState
+									: r.provisioningStatus,
+							),
 						render: (r) => (
 							<Badge
 								status={
@@ -179,7 +191,7 @@ export function HostedWebsites() {
 
 					{
 						key: 'cpu',
-						label: 'CPU',
+						label: m.live_metric_cpu(),
 						value: () => '',
 						render: (r) => (
 							<WebsiteUsage
@@ -191,7 +203,7 @@ export function HostedWebsites() {
 					},
 					{
 						key: 'memory',
-						label: 'Memory',
+						label: m.live_metric_memory(),
 						value: () => '',
 						render: (r) => (
 							<WebsiteUsage
@@ -203,12 +215,12 @@ export function HostedWebsites() {
 					},
 					{
 						key: 'created',
-						label: 'Created',
+						label: m.websites_col_created(),
 						value: (r) => r.createdAt,
-						render: (r) => new Date(r.createdAt).toLocaleDateString(),
+						render: (r) => new Date(r.createdAt).toLocaleDateString(getLocale()),
 					},
 				]}
-				empty="No websites yet. Create a WordPress or GitHub website."
+				empty={m.websites_empty()}
 			/>
 		</>
 	);
@@ -286,11 +298,11 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 	if (!site)
 		return (
 			<>
-				<PageHeader title="Website" />
+				<PageHeader title={m.websites_default_title()} />
 				{query.error ? (
 					<p role="alert">{query.error.message}</p>
 				) : (
-					<p role="status">Loading website…</p>
+					<p role="status">{m.websites_loading_one()}</p>
 				)}
 			</>
 		);
@@ -304,13 +316,13 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			<>
 				<PageHeader
 					title={site.name}
-					description={`${site.primaryDomain} · ${site.runtime.type === 'github-static' ? 'GitHub static site' : 'GitHub Compose application'}`}
+					description={`${site.primaryDomain} · ${site.runtime.type === 'github-static' ? m.websites_gh_static_sub() : m.websites_gh_compose_sub()}`}
 				>
 					<Button
 						disabled={busy || site.observedState === 'deleted'}
 						onClick={() => command.mutate({ command: 'redeploy' })}
 					>
-						Deploy latest commit
+						{m.websites_deploy_latest()}
 					</Button>
 					{(['start', 'stop', 'restart'] as const).map((action) => (
 						<Button
@@ -319,7 +331,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							disabled={busy || site.observedState === 'deleted'}
 							onClick={() => command.mutate({ command: action })}
 						>
-							{action[0]!.toUpperCase() + action.slice(1)}
+							{websiteActionLabels[action]()}
 						</Button>
 					))}
 				</PageHeader>
@@ -332,10 +344,10 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					</p>
 				)}
 				<div className="grid items-start gap-5 min-[68.8125rem]:grid-cols-[2fr_1fr]">
-					<Card title="GitHub deployment">
+					<Card title={m.websites_gh_card_title()}>
 						<dl className="grid grid-cols-2 gap-4.5 md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 							<div>
-								<dt>Repository</dt>
+								<dt>{m.github_repo_label()}</dt>
 								<dd>
 									<a
 										className="underline"
@@ -348,49 +360,54 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								</dd>
 							</div>
 							<div>
-								<dt>Branch</dt>
+								<dt>{m.github_field_branch()}</dt>
 								<dd>{github.branch}</dd>
 							</div>
 							<div>
-								<dt>Deployed commit</dt>
+								<dt>{m.websites_gh_deployed_commit()}</dt>
 								<dd>
 									{observation?.deployment?.commit?.slice(0, 12) ||
-										'Not deployed'}
+										m.websites_gh_not_deployed()}
 								</dd>
 							</div>
 							<div>
-								<dt>Automatic deployment</dt>
-								<dd>{github.auto_deploy ? 'On push' : 'Manual'}</dd>
+								<dt>{m.websites_gh_auto_deploy()}</dt>
+								<dd>
+									{github.auto_deploy
+										? m.websites_gh_on_push()
+										: m.websites_gh_manual()}
+								</dd>
 							</div>
 							<div>
-								<dt>Project directory</dt>
+								<dt>{m.github_field_project_dir()}</dt>
 								<dd>{github.root}</dd>
 							</div>
 							<div>
 								<dt>Status</dt>
 								<dd>
-									{site.observedState} · {site.provisioningStatus}
+									{translateStatus(site.observedState)} ·{' '}
+									{translateStatus(site.provisioningStatus)}
 								</dd>
 							</div>
 							{site.runtime.type === 'github-static' ? (
 								<>
 									<div>
-										<dt>Build command</dt>
+										<dt>{m.github_field_build_command()}</dt>
 										<dd>{github.build_command}</dd>
 									</div>
 									<div>
-										<dt>Output directory</dt>
+										<dt>{m.github_field_output_dir()}</dt>
 										<dd>{github.output}</dd>
 									</div>
 								</>
 							) : (
 								<>
 									<div>
-										<dt>Compose file</dt>
+										<dt>{m.github_field_compose_file()}</dt>
 										<dd>{github.compose_file}</dd>
 									</div>
 									<div>
-										<dt>HTTP service</dt>
+										<dt>{m.github_field_http_service()}</dt>
 										<dd>
 											{github.service}:{github.port}
 										</dd>
@@ -399,14 +416,13 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							)}
 						</dl>
 					</Card>
-					<Card title="Persistent storage">
+					<Card title={m.websites_storage_title()}>
 						<p className="break-all">/var/lib/syscraft/github-{id}</p>
 						<p className="text-sm text-muted-foreground mt-3">
-							Website files and Compose data remain when containers are rebuilt.
-							GitHub credentials are not passed to builds or applications.
+							{m.websites_gh_storage_note()}
 						</p>
 						<NavLink href="/settings" className="underline inline-block mt-4">
-							Manage GitHub App access
+							{m.websites_gh_manage_access()}
 						</NavLink>
 					</Card>
 				</div>
@@ -415,16 +431,12 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					<DockerLogs serverId={site.serverId} id={observation.container_id} />
 				)}
 				<ScopedAccessCard scopeType="website" targetId={id} />
-				<Card title="Delete website">
+				<Card title={m.websites_delete()}>
 					<ConfirmPhrasePanel
 						phrase={site.name}
-						inputLabel="Type the website name to confirm"
-						acknowledgeLabel={
-							purgeData
-								? 'I understand there is no automatic recovery point'
-								: undefined
-						}
-						confirmLabel="Delete website"
+						inputLabel={m.websites_confirm_type_name()}
+						acknowledgeLabel={purgeData ? m.websites_confirm_no_recovery() : undefined}
+						confirmLabel={m.websites_delete()}
 						confirmVariant="outline"
 						disabled={site.observedState === 'deleted'}
 						pending={busy}
@@ -442,7 +454,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								checked={purgeData}
 								onChange={(event) => setPurgeData(event.target.checked)}
 							/>
-							Also delete repository files, builds and application data
+							{m.websites_gh_purge_label()}
 						</label>
 					</ConfirmPhrasePanel>
 				</Card>
@@ -461,26 +473,30 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				description={`${site.primaryDomain} · ${
 					gitConfig
 						? site.runtime.type === 'git-static'
-							? 'Git static site'
-							: 'Git container app'
+							? m.websites_subtitle_git_static()
+							: m.websites_subtitle_git_container()
 						: isDefaultNginx
-							? 'Default Nginx site'
-							: 'WordPress'
-				} · ${site.observedState}`}
+							? m.projects_service_default_nginx()
+							: m.nav_wordpress()
+				} · ${translateStatus(site.observedState)}`}
 				children={
 					<div className="flex gap-2">
 						{gitConfig ? (
 							<Button asChild variant="outline">
-								<NavLink href={`/websites/${id}/deployments`}>Deployments</NavLink>
+								<NavLink href={`/websites/${id}/deployments`}>
+									{m.nav_deployments()}
+								</NavLink>
 							</Button>
 						) : !isDefaultNginx ? (
 							site.observedState === 'deleted' ? (
 								<Button type="button" variant="outline" disabled>
-									Clone
+									{m.nav_clone()}
 								</Button>
 							) : (
 								<Button asChild variant="outline">
-									<NavLink href={`/websites/${id}/clone`}>Clone</NavLink>
+									<NavLink href={`/websites/${id}/clone`}>
+										{m.nav_clone()}
+									</NavLink>
 								</Button>
 							)
 						) : null}
@@ -491,7 +507,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								disabled={busy || site.observedState === 'deleted'}
 								onClick={() => command.mutate({ command: action })}
 							>
-								{action[0]!.toUpperCase() + action.slice(1)}
+								{websiteActionLabels[action]()}
 							</Button>
 						))}
 					</div>
@@ -499,39 +515,29 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			/>
 			<WebsiteTabs id={id} siteType={site.type} active={tab} />
 			{site.environmentKind === 'staging' && site.sourceWebsiteId && (
-				<Card title="Staging environment">
+				<Card title={m.websites_staging_card_title()}>
 					<p className="mb-2 text-sm text-muted-foreground">
-						Isolated staging environment linked to production site.
+						{m.websites_staging_card_desc()}
 					</p>
 					<NavLink href={`/websites/${site.sourceWebsiteId}/staging/${id}`}>
-						Manage staging sync & promotion
+						{m.websites_staging_manage_link()}
 					</NavLink>
 				</Card>
 			)}
 			{query.error && (
-				<p role="alert">
-					Observation unavailable: {query.error.message}. Cached values may be stale.
-				</p>
+				<p role="alert">{m.websites_obs_query_error({ message: query.error.message })}</p>
 			)}
-			{site.observationError && (
-				<p role="alert">
-					Live observation is unavailable. The configuration and resource information
-					below may be stale.
-				</p>
-			)}
+			{site.observationError && <p role="alert">{m.websites_obs_site_error()}</p>}
 			{command.error && <p role="alert">{command.error.message}</p>}
 			{!site.lastDeploymentAt &&
 				['Failed', 'Interrupted', 'Cancelled'].includes(site.provisioningStatus) && (
-					<Card title="Deployment needs attention">
-						<p>
-							Review the completed steps and error below. Retry verifies existing
-							managed resources and preserves persistent data.
-						</p>
+					<Card title={m.websites_retry_card_title()}>
+						<p>{m.websites_retry_card_desc()}</p>
 						<Button
 							disabled={busy}
 							onClick={() => command.mutate({ command: 'retry' })}
 						>
-							Retry deployment
+							{m.websites_retry_button()}
 						</Button>
 					</Card>
 				)}
@@ -546,16 +552,22 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			)}
 			{tab === 'overview' && (
 				<div className="grid lg:grid-cols-2 gap-5">
-					<Card title="Runtime">
+					<Card title={m.websites_runtime_title()}>
 						<p>
-							Status: {site.observedState} · Provisioning: {site.provisioningStatus}
+							{m.websites_runtime_status_line({
+								observed: translateStatus(site.observedState),
+								provisioning: translateStatus(site.provisioningStatus),
+							})}
 						</p>
 						{gitConfig ? (
 							<>
 								<p>
-									Strategy: {gitConfig.buildStrategy} · Port {gitConfig.port} ·{' '}
-									{site.runtime.memory_mib} MiB · {site.runtime.cpu_cores} CPU
-									cores
+									{m.websites_runtime_git_line({
+										strategy: gitConfig.buildStrategy,
+										port: gitConfig.port,
+										memory: site.runtime.memory_mib,
+										cpu: site.runtime.cpu_cores,
+									})}
 								</p>
 								<p className="text-xs text-muted-foreground break-all">
 									{gitConfig.repositoryUrl} ({gitConfig.tag ?? gitConfig.branch})
@@ -563,31 +575,41 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							</>
 						) : isDefaultNginx ? (
 							<p>
-								Nginx 1.27 Alpine · {site.runtime.memory_mib} MiB ·{' '}
-								{site.runtime.cpu_cores} CPU cores
+								{m.websites_runtime_nginx_line({
+									memory: site.runtime.memory_mib,
+									cpu: site.runtime.cpu_cores,
+								})}
 							</p>
 						) : (
 							<p>
-								PHP {site.runtime.php.version} · {site.runtime.memory_mib} MiB ·{' '}
-								{site.runtime.cpu_cores} CPU cores
+								{m.websites_runtime_php_line({
+									php: site.runtime.php.version,
+									memory: site.runtime.memory_mib,
+									cpu: site.runtime.cpu_cores,
+								})}
 							</p>
 						)}
 						<p>
-							Health:{' '}
-							{observation?.healthy == null
-								? 'Not measured'
-								: observation.healthy
-									? 'Healthy'
-									: 'Unhealthy'}
+							{m.websites_health_label({
+								state:
+									observation?.healthy == null
+										? m.websites_health_not_measured()
+										: observation.healthy
+											? m.status_healthy()
+											: m.status_unhealthy(),
+							})}
 						</p>
 						<p>
-							Last deployment:{' '}
-							{site.lastDeploymentAt
-								? new Date(site.lastDeploymentAt).toLocaleString()
-								: 'Not completed'}
+							{m.websites_last_deployment({
+								time: site.lastDeploymentAt
+									? formatDateTime(site.lastDeploymentAt)
+									: m.websites_not_completed(),
+							})}
 						</p>
 						{observation?.drift.length ? (
-							<p role="alert">Drift: {observation.drift.join(', ')}</p>
+							<p role="alert">
+								{m.websites_drift({ items: observation.drift.join(', ') })}
+							</p>
 						) : null}
 						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
@@ -596,41 +618,49 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								rel="noreferrer"
 								className="underline"
 							>
-								Open website
+								{m.projects_open_website()}
 							</a>
 						)}
 					</Card>
-					<Card title="Persistent resources">
-						<p>Files: {observation?.volume_id ?? 'Not provisioned'}</p>
+					<Card title={m.websites_resources_title()}>
+						<p>
+							{m.websites_files_line({
+								volume: observation?.volume_id ?? m.websites_not_provisioned(),
+							})}
+						</p>
 						{isDefaultNginx ? (
 							<p className="text-sm text-muted-foreground">
-								Static welcome root managed via the Files tab (no database
-								required).
+								{m.websites_nginx_storage_note()}
 							</p>
 						) : (
 							<>
 								<p>
-									Database:{' '}
+									{m.websites_db_line_prefix()}
 									{site.database ? (
 										<NavLink href={`/databases/${site.database.id}`}>
 											{site.database.name} · {site.database.instanceName}
 										</NavLink>
 									) : (
 										<>
-											{observation?.database_name ?? 'Pending'} · Existing
-											MariaDB
+											{observation?.database_name ?? m.status_pending()} ·
+											Existing MariaDB
 										</>
-									)}{' '}
-									server
+									)}
+									{site.database ? '' : m.websites_db_existing_suffix()}
 								</p>
-								<p>Database user: {observation?.database_user ?? 'Pending'}</p>
+								<p>
+									{m.websites_db_user_line({
+										user: observation?.database_user ?? m.status_pending(),
+									})}
+								</p>
 							</>
 						)}
-						<p>Private network: {observation?.network_id ?? 'Pending'}</p>
-						<p className="text-sm mt-3">
-							Deleting a website keeps its files and database unless you explicitly
-							choose to remove them.
+						<p>
+							{m.websites_private_network({
+								network: observation?.network_id ?? m.status_pending(),
+							})}
 						</p>
+						<p className="text-sm mt-3">{m.websites_retention_note()}</p>
 					</Card>
 				</div>
 			)}
@@ -638,14 +668,16 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 				<WebsiteSecurity websiteId={id} serverId={site.serverId} />
 			) : null}
 			{tab === 'domains' && (
-				<Card title="Hostname routes">
+				<Card title={m.websites_domains_card_title()}>
 					<p className="mb-3 text-sm">
 						{observation?.http_port
-							? `Observed HTTP port ${observation.http_port}`
-							: 'HTTP port unavailable'}
+							? m.websites_observed_http_port({ port: observation.http_port })
+							: m.websites_http_port_unavailable()}
 					</p>
 					{routing.error && (
-						<p role="alert">Unable to observe Traefik: {routing.error.message}</p>
+						<p role="alert">
+							{m.websites_traefik_error({ message: routing.error.message })}
+						</p>
 					)}
 					{site.lastDeploymentAt && site.desiredState !== 'deleted' && (
 						<form
@@ -658,7 +690,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								});
 							}}
 						>
-							<FormField label="Additional hostname">
+							<FormField label={m.websites_additional_hostname()}>
 								<Input
 									value={alias}
 									required
@@ -667,7 +699,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								/>
 							</FormField>
 							<Button type="submit" disabled={busy}>
-								Add alias
+								{m.websites_add_alias()}
 							</Button>
 						</form>
 					)}
@@ -786,25 +818,31 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 							/>
 						);
 					})}
-					<p className="mt-4 text-sm">
-						HTTP stays available while Traefik handles certificate requests.
-					</p>
+					<p className="mt-4 text-sm">{m.websites_acme_http_note()}</p>
 					<OperationPanel serverId={site.serverId} resourceId={id} />
 				</Card>
 			)}
 			{tab === 'wordpress' && (
 				<div className="space-y-5">
-					<Card title="WordPress">
-						<p>Installed version: {String(wp?.version ?? 'Pending')}</p>
+					<Card title={m.nav_wordpress()}>
 						<p>
-							PHP {site.runtime.php.version} · {list('plugins').length} plugins ·{' '}
-							{list('themes').length} themes
+							{m.websites_wp_installed({
+								version: String(wp?.version ?? m.status_pending()),
+							})}
 						</p>
 						<p>
-							Core updates:{' '}
-							{wp?.core_updates?.length
-								? wp.core_updates.join(', ')
-								: 'No available versions reported. Use Check core updates to refresh.'}
+							{m.websites_wp_summary({
+								php: site.runtime.php.version,
+								plugins: list('plugins').length,
+								themes: list('themes').length,
+							})}
+						</p>
+						<p>
+							{m.websites_wp_core_updates({
+								updates: wp?.core_updates?.length
+									? wp.core_updates.join(', ')
+									: m.websites_wp_core_none(),
+							})}
 						</p>
 						{site.observedState === 'running' && site.lastDeploymentAt && (
 							<a
@@ -813,15 +851,15 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								target="_blank"
 								rel="noreferrer"
 							>
-								Open WordPress administration
+								{m.websites_wp_open_admin()}
 							</a>
 						)}
 
 						<div className="flex gap-3 mt-4">
 							{[
-								['info', 'Refresh WordPress'],
-								['core_check', 'Check core updates'],
-								['core_update', 'Update core (minor)'],
+								['info', m.websites_wp_refresh()],
+								['core_check', m.websites_wp_check_core()],
+								['core_update', m.websites_wp_update_core()],
 							].map(([value, label]) => (
 								<Button
 									key={value}
@@ -846,13 +884,20 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								checked={ack}
 								onChange={(e) => setAck(e.target.checked)}
 							/>{' '}
-							I understand updates have no automatic backup or rollback.
+							{m.websites_wp_ack_updates()}
 						</label>
 					</Card>
 					{(['plugins', 'themes'] as const).map((kind) => (
-						<Card key={kind} title={kind === 'plugins' ? 'Plugins' : 'Themes'}>
+						<Card
+							key={kind}
+							title={
+								kind === 'plugins'
+									? m.maintenance_scope_plugins()
+									: m.maintenance_scope_themes()
+							}
+						>
 							{list(kind).length === 0 ? (
-								<p>No inventory available. Refresh WordPress after provisioning.</p>
+								<p>{m.websites_wp_no_inventory()}</p>
 							) : (
 								list(kind).map((row) => (
 									<div
@@ -860,9 +905,12 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 										className="flex flex-wrap justify-between gap-3 border-b py-3"
 									>
 										<span>
-											{row.name} · {row.version} · {row.status}{' '}
+											{row.name} · {row.version} ·{' '}
+											{row.status ? translateStatus(row.status) : ''}{' '}
 											{row.update === 'available'
-												? `· Update ${row.update_version}`
+												? m.websites_wp_update_avail({
+														version: row.update_version ?? '',
+													})
 												: ''}
 										</span>
 										<div className="flex gap-2">
@@ -883,8 +931,8 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 												}
 											>
 												{row.status === 'active' && kind === 'plugins'
-													? 'Deactivate'
-													: 'Activate'}
+													? m.websites_wp_deactivate()
+													: m.websites_wp_activate()}
 											</Button>
 											<Button
 												variant="outline"
@@ -900,7 +948,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 													})
 												}
 											>
-												Update
+												{m.websites_wp_update_item()}
 											</Button>
 										</div>
 									</div>
@@ -917,7 +965,9 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									})
 								}
 							>
-								Update all {kind}
+								{kind === 'plugins'
+									? m.websites_wp_update_all_plugins()
+									: m.websites_wp_update_all_themes()}
 							</Button>
 						</Card>
 					))}
@@ -928,17 +978,13 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 					<DockerLogs serverId={site.serverId} id={observation.container_id} />
 				) : (
 					<Card>
-						<p>Container logs become available after runtime creation.</p>
+						<p>{m.websites_logs_pending()}</p>
 					</Card>
 				))}
 			{tab === 'settings' && (
 				<div className="mb-5">
-					<Card title="Runtime configuration">
-						<p className="text-sm mb-4">
-							Saving recreates the WordPress container and requires downtime. Files
-							and the database are retained. No automatic rollback or backup is
-							created.
-						</p>
+					<Card title={m.websites_runtime_config_title()}>
+						<p className="text-sm mb-4">{m.websites_runtime_config_note()}</p>
 						<RuntimeFields
 							value={runtimeDraft ?? site.runtime}
 							versions={phpPreferences.data?.phpVersions}
@@ -947,8 +993,8 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								(!site.projectId || phpProjects.data) &&
 								(runtimeDraft ?? site.runtime).php.version !== websitePhpDefault
 									? projectPhp
-										? 'Overrides the project PHP default'
-										: 'Overrides the global PHP default'
+										? m.php_overrides_project()
+										: m.php_overrides_global()
 									: undefined
 							}
 							onChange={setRuntimeDraft}
@@ -959,7 +1005,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								checked={ack}
 								onChange={(e) => setAck(e.target.checked)}
 							/>{' '}
-							I acknowledge downtime and the absence of an automatic recovery point.
+							{m.websites_runtime_config_ack()}
 						</label>
 						<Button
 							className="mt-4"
@@ -976,7 +1022,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 								})
 							}
 						>
-							Save and recreate runtime
+							{m.websites_runtime_save()}
 						</Button>
 					</Card>
 				</div>
@@ -984,20 +1030,17 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 			{tab === 'settings' && (
 				<div className="space-y-5">
 					<ScopedAccessCard scopeType="website" targetId={id} />
-					<Card title="Remove website">
-						<p className="mb-4">
-							The shared database server and router are preserved. Files and the
-							website database are retained by default.
-						</p>
+					<Card title={m.websites_remove_title()}>
+						<p className="mb-4">{m.websites_remove_note()}</p>
 						<ConfirmPhrasePanel
 							phrase={site.name}
-							inputLabel={`Type ${site.name} to remove this website`}
+							inputLabel={m.websites_remove_phrase_label({ name: site.name })}
 							acknowledgeLabel={
 								purgeData || purgeDatabase
-									? 'I understand this cannot be recovered automatically.'
+									? m.websites_remove_ack_purge()
 									: undefined
 							}
-							confirmLabel="Remove website"
+							confirmLabel={m.websites_remove_button()}
 							disabled={site.observedState === 'deleted'}
 							pending={busy}
 							onConfirm={() =>
@@ -1015,7 +1058,7 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									checked={purgeData}
 									onChange={(e) => setPurgeData(e.target.checked)}
 								/>{' '}
-								Permanently delete website files
+								{m.websites_purge_files()}
 							</label>
 							<label className="block">
 								<Input
@@ -1024,16 +1067,15 @@ export function HostedWebsite({ id, tab }: { id: string; tab: string }) {
 									disabled={Boolean(site.database)}
 									onChange={(e) => setPurgeDatabase(e.target.checked)}
 								/>{' '}
-								Permanently delete website database and user
+								{m.websites_purge_database()}
 							</label>
 							{site.database && (
 								<p className="text-sm">
-									The managed database is retained. After removal, detach this
-									website and delete its database explicitly from{' '}
+									{m.websites_managed_db_retained_prefix()}
 									<NavLink href={`/databases/${site.database.id}`}>
-										database management
+										{m.websites_managed_db_retained_link()}
 									</NavLink>
-									.
+									{m.websites_managed_db_retained_suffix()}
 								</p>
 							)}
 						</ConfirmPhrasePanel>

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Card } from '@/components/shared/ui';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview } from '@/lib/security.functions';
+import { m } from '@/paraglide/messages';
 import { SecurityPolicyEditor } from './security-policy';
 
 export function WebsiteSecurity({ websiteId, serverId }: { websiteId: string; serverId: string }) {
@@ -15,40 +16,32 @@ export function WebsiteSecurity({ websiteId, serverId }: { websiteId: string; se
 	const route = server?.managed?.health?.routes.find((route) => route.website_id === websiteId);
 	return (
 		<>
-			<Card title="Centralized website protection">
-				{query.isError ? <p role="alert">Security observation unavailable.</p> : null}
+			<Card title={m.website_security_title()}>
+				{query.isError ? <p role="alert">{m.website_security_unavailable()}</p> : null}
 				<dl className="grid gap-3 sm:grid-cols-2">
 					<div>
-						<dt>Route assignment</dt>
-						<dd>{route?.state ?? 'Unknown'}</dd>
+						<dt>{m.website_security_route()}</dt>
+						<dd>{route?.state ?? m.status_unknown()}</dd>
 					</div>
 					<div>
-						<dt>Shared policy</dt>
-						<dd>{configuration?.policy.name ?? 'Not configured'}</dd>
+						<dt>{m.website_security_policy()}</dt>
+						<dd>{configuration?.policy.name ?? m.website_security_not_configured()}</dd>
 					</div>
 					<div>
-						<dt>Middleware</dt>
-						<dd>{server?.managed?.health?.middleware ?? 'Unknown'}</dd>
+						<dt>{m.website_security_middleware()}</dt>
+						<dd>{server?.managed?.health?.middleware ?? m.status_unknown()}</dd>
 					</div>
 					<div>
-						<dt>AppSec</dt>
+						<dt>{m.nav_appsec()}</dt>
 						<dd>
 							{route?.state === 'attached'
-								? (server?.managed?.health?.appsec ?? 'Unknown')
-								: 'Not verified for this route'}
+								? (server?.managed?.health?.appsec ?? m.status_unknown())
+								: m.website_security_appsec_unverified()}
 						</dd>
 					</div>
 				</dl>
-				<p className="mt-4 text-sm text-muted-foreground">
-					An attached middleware is configuration evidence, not a measured block count.
-					CrowdSec alerts are server-wide and cannot reliably be attributed to this
-					website. Review them under Security → Alerts.
-				</p>
-				<p className="mt-4 text-sm text-muted-foreground">
-					Continue checking HTTPS, WordPress core, PHP, plugins and themes in the website
-					controls. Centralized blocking does not replace updates, application
-					authorization or backups.
-				</p>
+				<p className="mt-4 text-sm text-muted-foreground">{m.website_security_note_1()}</p>
+				<p className="mt-4 text-sm text-muted-foreground">{m.website_security_note_2()}</p>
 			</Card>
 			<SecurityPolicyEditor websiteId={websiteId} />
 		</>

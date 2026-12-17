@@ -5,10 +5,11 @@ import { Card, FormField, INPUT_CLASS, NavLink } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import { getLiveContainer } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite, inspectWebsiteDns, inspectWebsiteTls } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 import { PhpOverrideMark } from '../php-management';
 
 export const defaults: WebsiteRuntime = {
@@ -44,13 +45,13 @@ export function RuntimeFields({
 			<FormField
 				label={
 					<span className="inline-flex items-center gap-2">
-						PHP version
+						{m.php_version_label()}
 						{phpOverrideLabel && <PhpOverrideMark label={phpOverrideLabel} />}
 					</span>
 				}
 			>
 				<SearchableSelect
-					aria-label="PHP version"
+					aria-label={m.php_version_label()}
 					value={value.php.version}
 					onChange={(e) => {
 						const version = e.target.value as WebsiteRuntime['php']['version'];
@@ -69,8 +70,13 @@ export function RuntimeFields({
 			</FormField>
 			{(
 				[
-					{ key: 'memory_mib', label: 'Container memory (MiB)', min: 256, max: 16384 },
-					{ key: 'cpu_cores', label: 'CPU cores', min: 0.1, max: 16 },
+					{
+						key: 'memory_mib',
+						label: m.runtime_container_memory(),
+						min: 256,
+						max: 16384,
+					},
+					{ key: 'cpu_cores', label: m.runtime_cpu_cores(), min: 0.1, max: 16 },
 				] as const
 			).map((f) => (
 				<FormField key={f.key} label={f.label}>
@@ -88,11 +94,11 @@ export function RuntimeFields({
 			))}
 			{(
 				[
-					{ key: 'memory_mib', label: 'PHP memory (MiB)', min: 32, max: 2048 },
-					{ key: 'upload_mib', label: 'Upload limit (MiB)', min: 2, max: 512 },
+					{ key: 'memory_mib', label: m.runtime_php_memory(), min: 32, max: 2048 },
+					{ key: 'upload_mib', label: m.runtime_upload_limit(), min: 2, max: 512 },
 					{
 						key: 'execution_seconds',
-						label: 'Execution timeout (seconds)',
+						label: m.runtime_exec_timeout(),
 						min: 30,
 						max: 300,
 					},
@@ -115,7 +121,7 @@ export function RuntimeFields({
 					/>
 				</FormField>
 			))}
-			<FormField label="Restart policy">
+			<FormField label={m.runtime_restart_policy()}>
 				<SearchableSelect
 					value={value.restart_policy}
 					onChange={(e) =>
@@ -140,7 +146,7 @@ export function RuntimeFields({
 						onChange({ ...value, php: { ...value.php, opcache: e.target.checked } })
 					}
 				/>{' '}
-				Enable OPcache
+				{m.runtime_enable_opcache()}
 			</label>
 		</div>
 	);
@@ -163,23 +169,22 @@ export function WebsiteUsage({
 		refetchInterval: 15000,
 	});
 	const stats = query.data?.stats;
-	if (query.error) return <span title={query.error.message}>Unavailable</span>;
-	const cpu = stats?.cpu_percent == null ? 'Unavailable' : `${stats.cpu_percent.toFixed(1)}%`;
+	if (query.error) return <span title={query.error.message}>{m.common_unavailable()}</span>;
+	const cpu =
+		stats?.cpu_percent == null ? m.common_unavailable() : `${stats.cpu_percent.toFixed(1)}%`;
 	const memory =
 		stats?.memory_used_bytes == null
-			? 'Unavailable'
+			? m.common_unavailable()
 			: formatBytes(stats.memory_used_bytes, { unit: 'MiB' });
 	return metric === 'cpu' ? (
 		<span>{cpu}</span>
 	) : metric === 'memory' ? (
 		<span>{memory}</span>
 	) : (
-		<Card title="Resource usage">
-			<p>CPU: {cpu}</p>
-			<p>Memory: {memory}</p>
-			<p className="text-xs text-muted-foreground">
-				Measured from the website runtime. Refreshes every 15 seconds.
-			</p>
+		<Card title={m.runtime_resource_usage()}>
+			<p>{m.runtime_usage_cpu({ value: cpu })}</p>
+			<p>{m.runtime_usage_memory({ value: memory })}</p>
+			<p className="text-xs text-muted-foreground">{m.runtime_usage_note()}</p>
 		</Card>
 	);
 }
@@ -188,23 +193,48 @@ export type WebsiteDomain = NonNullable<
 	Awaited<ReturnType<typeof getWebsite>>['data']
 >['domains'][number];
 
-const dnsStatus = {
-	resolved: 'Resolved',
-	no_data: 'No records',
-	not_found: 'DNS name not found',
-	timeout: 'Resolver timed out',
-	unavailable: 'Resolver unavailable',
-};
+function getDnsStatus(key: 'resolved' | 'no_data' | 'not_found' | 'timeout' | 'unavailable') {
+	switch (key) {
+		case 'resolved':
+			return m.dns_resolved();
+		case 'no_data':
+			return m.dns_no_data();
+		case 'not_found':
+			return m.dns_not_found();
+		case 'timeout':
+			return m.dns_timeout();
+		case 'unavailable':
+			return m.dns_unavailable();
+	}
+}
 
-export const routeLabels = {
-	enabled: 'Enabled in Traefik',
-	disabled: 'Router disabled',
-	missing: 'Hostname missing from managed router',
-	mismatched: 'Managed router configuration differs',
-	stopped: 'Traefik stopped',
-	not_installed: 'Traefik is not installed',
-	unavailable: 'Routing observation unavailable',
-};
+export type RouteStatusKey =
+	| 'enabled'
+	| 'disabled'
+	| 'missing'
+	| 'mismatched'
+	| 'stopped'
+	| 'not_installed'
+	| 'unavailable';
+
+export function getRouteLabel(status: RouteStatusKey = 'unavailable'): string {
+	switch (status) {
+		case 'enabled':
+			return m.route_enabled();
+		case 'disabled':
+			return m.route_disabled();
+		case 'missing':
+			return m.route_missing();
+		case 'mismatched':
+			return m.route_mismatched();
+		case 'stopped':
+			return m.route_stopped();
+		case 'not_installed':
+			return m.route_not_installed();
+		case 'unavailable':
+			return m.route_unavailable();
+	}
+}
 
 export function DomainDns({
 	siteId,
@@ -229,7 +259,7 @@ export function DomainDns({
 	siteId: string;
 	serverId: string;
 	domain: WebsiteDomain;
-	routeStatus?: keyof typeof routeLabels;
+	routeStatus?: RouteStatusKey;
 	routingPending: boolean;
 	onRemove?: () => void;
 	onPromote?: (permanent?: boolean) => void;
@@ -271,23 +301,21 @@ export function DomainDns({
 		<section className="space-y-2 border-t py-3">
 			<h3 className="break-all font-medium">
 				{domain.hostname}
-				{domain.primary ? ' · Primary' : ''}
+				{domain.primary ? m.domain_primary_suffix() : ''}
 			</h3>
 			<p className="text-sm">
-				{routingPending
-					? 'Checking local routing…'
-					: routeLabels[routeStatus ?? 'unavailable']}
+				{routingPending ? m.domain_checking_routing() : getRouteLabel(routeStatus)}
 			</p>
 			<Button
 				variant="outline"
 				disabled={inspection.isPending}
 				onClick={() => inspection.mutate()}
 			>
-				{inspection.isPending ? 'Checking DNS…' : 'Inspect DNS'}
+				{inspection.isPending ? m.domain_checking_dns() : m.domain_inspect_dns()}
 			</Button>
 			{tls && (
 				<p className="text-sm">
-					{tls === 'configured' ? 'ACME route configured.' : 'HTTPS router degraded.'}
+					{tls === 'configured' ? m.domain_tls_configured() : m.domain_tls_degraded()}
 				</p>
 			)}
 			{canRequestCertificate && (
@@ -297,7 +325,7 @@ export function DomainDns({
 					disabled={routeChangePending}
 					onClick={() => onTlsChange('request_certificate')}
 				>
-					Request certificate
+					{m.domain_request_cert()}
 				</Button>
 			)}
 			{tls && !primaryHttps && (
@@ -307,7 +335,7 @@ export function DomainDns({
 					disabled={routeChangePending}
 					onClick={() => onTlsChange('disable_tls')}
 				>
-					Disable TLS route
+					{m.domain_disable_tls()}
 				</Button>
 			)}
 			{onCanonicalChange && (
@@ -317,7 +345,7 @@ export function DomainDns({
 					disabled={routeChangePending}
 					onClick={() => onCanonicalChange(!primaryHttps)}
 				>
-					{primaryHttps ? 'Use HTTP for WordPress' : 'Use HTTPS for WordPress'}
+					{primaryHttps ? m.domain_use_http() : m.domain_use_https()}
 				</Button>
 			)}
 			{tls === 'configured' && (
@@ -327,40 +355,47 @@ export function DomainDns({
 						disabled={certificate.isPending}
 						onClick={() => certificate.mutate()}
 					>
-						{certificate.isPending ? 'Checking certificate…' : 'Inspect certificate'}
+						{certificate.isPending ? m.domain_checking_cert() : m.domain_inspect_cert()}
 					</Button>
 					{certificate.error && <p role="alert">{certificate.error.message}</p>}
 					{!latestCertificate && (
 						<p>
 							{domain.certificateCheckClaimedAt
-								? 'Certificate status unknown.'
-								: 'Certificate check pending.'}
+								? m.domain_cert_unknown()
+								: m.domain_cert_pending()}
 						</p>
 					)}
 					{!latestCertificate?.endpoints.some(
 						({ status }) => status === 'active' || status === 'expiring',
 					) && (
 						<NavLink href={`/proxy/${serverId}`} className="underline">
-							View Traefik logs for ACME challenge details
+							{m.domain_view_traefik_acme()}
 						</NavLink>
 					)}
 					{latestCertificate && (
 						<>
-							<p>Checked {new Date(latestCertificate.checkedAt).toLocaleString()}</p>
+							<p>
+								{m.domain_checked_at({
+									time: formatDateTime(latestCertificate.checkedAt),
+								})}
+							</p>
 							{latestCertificate.endpoints.length === 0 && (
-								<p>No matching public endpoint was available to check.</p>
+								<p>{m.domain_no_public_endpoint()}</p>
 							)}
 							{latestCertificate.endpoints.map((endpoint) => (
 								<p key={endpoint.address} className="wrap-break-word">
 									{endpoint.address} · {endpoint.status}
 									{endpoint.expiresAt &&
-										` · Expires ${new Date(endpoint.expiresAt).toLocaleString()}`}
+										m.domain_endpoint_expires({
+											time: formatDateTime(endpoint.expiresAt),
+										})}
 								</p>
 							))}
 							{latestCertificate.omitted > 0 && (
 								<p>
-									{latestCertificate.omitted} additional endpoints were not
-									checked.
+									{m.domain_additional_omitted({
+										count: latestCertificate.omitted,
+									})}
 								</p>
 							)}
 						</>
@@ -371,7 +406,10 @@ export function DomainDns({
 				<div className="flex flex-wrap items-center gap-2 py-2 text-sm">
 					{redirect && (
 						<p>
-							HTTP {redirect} redirect to {redirectTarget ?? 'the primary domain'}.
+							{m.domain_redirect_summary({
+								redirect,
+								target: redirectTarget ?? m.domain_redirect_primary_target(),
+							})}
 						</p>
 					)}
 					{redirect !== 'temporary' && (
@@ -380,7 +418,7 @@ export function DomainDns({
 							disabled={routeChangePending}
 							onClick={() => onRedirectChange(false)}
 						>
-							Set temporary HTTP redirect
+							{m.domain_set_temp_redirect()}
 						</Button>
 					)}
 					{redirect !== 'permanent' && (
@@ -389,7 +427,7 @@ export function DomainDns({
 							disabled={routeChangePending}
 							onClick={() => onRedirectChange(true)}
 						>
-							Set permanent HTTP redirect
+							{m.domain_set_perm_redirect()}
 						</Button>
 					)}
 					{redirect && (
@@ -398,7 +436,7 @@ export function DomainDns({
 							disabled={routeChangePending}
 							onClick={() => onRedirectChange(null)}
 						>
-							Clear HTTP redirect
+							{m.domain_clear_redirect()}
 						</Button>
 					)}
 				</div>
@@ -411,13 +449,13 @@ export function DomainDns({
 						onCrossSiteRedirect(destination, permanent);
 					}}
 				>
-					<FormField label="Redirect destination website">
+					<FormField label={m.domain_redirect_dest_site()}>
 						<SearchableSelect
 							value={destination}
 							onChange={(event) => setDestination(event.target.value)}
 							required
 						>
-							<option value="">Select a website</option>
+							<option value="">{m.domain_select_website()}</option>
 							{redirectDestinations.map((site) => (
 								<option key={site.id} value={site.id}>
 									{site.name} · {site.primaryDomain}
@@ -431,26 +469,26 @@ export function DomainDns({
 							checked={permanent}
 							onChange={(event) => setPermanent(event.target.checked)}
 						/>
-						Permanent redirect
+						{m.domain_permanent_redirect()}
 					</label>
 					<Button
 						type="submit"
 						variant="outline"
 						disabled={routeChangePending || !destination}
 					>
-						Set cross-site HTTP redirect
+						{m.domain_set_cross_site_redirect()}
 					</Button>
 				</form>
 			)}
 			{onPromote && (
-				<FormField label="Former primary HTTP routing">
+				<FormField label={m.domain_former_primary_routing()}>
 					<SearchableSelect
 						value={formerPrimary}
 						onChange={(event) => setFormerPrimary(event.target.value)}
 					>
-						<option value="keep">Keep serving the old address</option>
-						<option value="temporary">Redirect temporarily</option>
-						<option value="permanent">Redirect permanently</option>
+						<option value="keep">{m.domain_keep_old()}</option>
+						<option value="temporary">{m.domain_redirect_temp()}</option>
+						<option value="permanent">{m.domain_redirect_perm()}</option>
 					</SearchableSelect>
 				</FormField>
 			)}
@@ -459,14 +497,14 @@ export function DomainDns({
 					className="ml-2"
 					variant="outline"
 					disabled={routeChangePending}
-					aria-label={`Make ${domain.hostname} primary`}
+					aria-label={m.domain_make_primary_aria({ hostname: domain.hostname })}
 					onClick={() =>
 						onPromote(
 							formerPrimary === 'keep' ? undefined : formerPrimary === 'permanent',
 						)
 					}
 				>
-					Make primary
+					{m.domain_make_primary()}
 				</Button>
 			)}
 			{onRemove && (
@@ -474,20 +512,18 @@ export function DomainDns({
 					className="ml-2"
 					variant="outline"
 					disabled={routeChangePending}
-					aria-label={`Remove alias ${domain.hostname}`}
+					aria-label={m.domain_remove_alias_aria({ hostname: domain.hostname })}
 					onClick={onRemove}
 				>
-					Remove alias
+					{m.domain_remove_alias()}
 				</Button>
 			)}
 			{inspection.error && <p role="alert">{inspection.error.message}</p>}
 			{result && (
 				<div className="space-y-2 wrap-break-word text-sm">
 					<p>
-						Checked{' '}
-						<time dateTime={result.checkedAt}>
-							{new Date(result.checkedAt).toLocaleString()}
-						</time>
+						{m.domain_checked_prefix()}
+						<time dateTime={result.checkedAt}>{formatDateTime(result.checkedAt)}</time>
 					</p>
 					<dl className="grid gap-1">
 						{(['a', 'aaaa', 'cname'] as const).map((k) => (
@@ -495,29 +531,37 @@ export function DomainDns({
 								<dt className="inline font-medium">{k.toUpperCase()} </dt>
 								<dd className="inline">
 									{result.observed[k].records.join(', ') ||
-										dnsStatus[result.observed[k].status]}
+										getDnsStatus(result.observed[k].status)}
 								</dd>
 							</div>
 						))}
 					</dl>
-					<p>Expected endpoint {result.expected.endpoint}</p>
+					<p>{m.domain_expected_endpoint({ endpoint: result.expected.endpoint })}</p>
 					<p>
-						Expected addresses {result.expected.addresses.join(', ') || 'unavailable'}
+						{m.domain_expected_addresses({
+							addresses:
+								result.expected.addresses.join(', ') ||
+								m.domain_expected_addresses_unavailable(),
+						})}
 					</p>
 					{(['a', 'aaaa'] as const).map((k) => {
 						const record = result.expected[k];
 						return record && record.status !== 'resolved' ? (
 							<p key={k}>
-								Endpoint {k.toUpperCase()} lookup · {dnsStatus[record.status]}
+								{m.domain_endpoint_lookup({
+									record: k.toUpperCase(),
+									status: getDnsStatus(record.status),
+								})}
 							</p>
 						) : null;
 					})}
 					<p>
-						Matching addresses {result.matchedAddresses.join(', ') || 'none observed'}
+						{m.domain_matching_addresses({
+							addresses:
+								result.matchedAddresses.join(', ') || m.domain_matching_none(),
+						})}
 					</p>
-					<p className="text-muted-foreground">
-						DNS records describe resolution. Domain ownership is unverified.
-					</p>
+					<p className="text-muted-foreground">{m.domain_dns_disclaimer()}</p>
 				</div>
 			)}
 		</section>

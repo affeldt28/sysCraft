@@ -10,11 +10,13 @@ import {
 	NavLink,
 	PageHeader,
 	Tabs,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { WebsiteTabs } from '@/components/website-tabs';
+import { formatDateTime } from '@/lib/format';
 import {
 	getMaintenanceOverview,
 	getWebsiteMaintenance,
@@ -22,15 +24,16 @@ import {
 	upsertMaintenancePolicy,
 } from '@/lib/maintenance.functions';
 import { unwrap } from '@/lib/providers';
+import { m } from '@/paraglide/messages';
 
 function MaintenanceTabs({ tab }: { tab: 'overview' | 'schedules' | 'history' }) {
 	return (
 		<Tabs
 			active={tab === 'overview' ? '/maintenance' : `/maintenance/${tab}`}
 			items={[
-				{ label: 'Overview', href: '/maintenance' },
-				{ label: 'Schedules', href: '/maintenance/schedules' },
-				{ label: 'History', href: '/maintenance/history' },
+				{ label: m.nav_overview(), href: '/maintenance' },
+				{ label: m.nav_schedules(), href: '/maintenance/schedules' },
+				{ label: m.nav_history(), href: '/maintenance/history' },
 			]}
 		/>
 	);
@@ -46,10 +49,7 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 
 	return (
 		<>
-			<PageHeader
-				title="WordPress Maintenance"
-				description="Manage scheduled update policies, pending update checks, and operation-locked execution history."
-			/>
+			<PageHeader title={m.maintenance_title()} description={m.maintenance_desc()} />
 			<MaintenanceTabs tab={tab} />
 
 			{query.error && (
@@ -64,41 +64,43 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 			{tab === 'overview' && (
 				<div className="space-y-5">
 					<div className="grid gap-4 md:grid-cols-3">
-						<Card title="Scheduled policies">
+						<Card title={m.maintenance_card_policies()}>
 							<p className="text-2xl font-semibold">
 								{(data?.schedules ?? []).filter((s) => s.enabled).length}
 							</p>
 							<p className="text-xs text-muted-foreground">
-								{data?.schedules.length ?? 0} total configured WordPress sites
+								{m.maintenance_card_policies_detail({
+									count: data?.schedules.length ?? 0,
+								})}
 							</p>
 						</Card>
-						<Card title="Pending updates">
+						<Card title={m.maintenance_card_pending()}>
 							<p className="text-2xl font-semibold">
 								{data?.pendingSites.length ?? 0}
 							</p>
 							<p className="text-xs text-muted-foreground">
-								Sites reporting available core, plugin, or theme updates
+								{m.maintenance_card_pending_detail()}
 							</p>
 						</Card>
-						<Card title="Failed runs">
+						<Card title={m.maintenance_card_failed()}>
 							<p className="text-2xl font-semibold">{data?.failedRuns.length ?? 0}</p>
 							<p className="text-xs text-muted-foreground">
-								Recent blocked or failed maintenance operations
+								{m.maintenance_card_failed_detail()}
 							</p>
 						</Card>
 					</div>
 
-					<Card title="Websites with pending updates">
+					<Card title={m.maintenance_pending_title()}>
 						<DataTable
 							rows={(data?.pendingSites ?? []).map((site) => ({
 								...site,
 								id: site.websiteId,
 							}))}
-							empty="No pending WordPress updates reported."
+							empty={m.maintenance_pending_empty()}
 							columns={[
 								{
 									key: 'website',
-									label: 'Website',
+									label: m.maintenance_col_website(),
 									value: (row) => row.websiteName,
 									render: (row) => (
 										<NavLink href={`/websites/${row.websiteId}/maintenance`}>
@@ -108,14 +110,18 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 								},
 								{
 									key: 'server',
-									label: 'Server',
+									label: m.github_server_label(),
 									value: (row) => row.serverName,
 								},
 								{
 									key: 'updates',
-									label: 'Available',
+									label: m.maintenance_col_available(),
 									value: (row) =>
-										`${row.coreUpdates.length} core · ${row.plugins.length} plugins · ${row.themes.length} themes`,
+										m.maintenance_available_summary({
+											core: row.coreUpdates.length,
+											plugins: row.plugins.length,
+											themes: row.themes.length,
+										}),
 								},
 							]}
 						/>
@@ -124,14 +130,14 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 			)}
 
 			{tab === 'schedules' && (
-				<Card title="Maintenance schedules">
+				<Card title={m.maintenance_schedules_title()}>
 					<DataTable
 						rows={data?.schedules ?? []}
-						empty="No WordPress maintenance schedules configured."
+						empty={m.maintenance_schedules_empty()}
 						columns={[
 							{
 								key: 'website',
-								label: 'Website',
+								label: m.maintenance_col_website(),
 								value: (row) => row.websiteName,
 								render: (row) => (
 									<NavLink href={`/websites/${row.websiteId}/maintenance`}>
@@ -141,27 +147,38 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 							},
 							{
 								key: 'enabled',
-								label: 'State',
-								value: (row) => (row.enabled ? 'Enabled' : 'Disabled'),
+								label: m.maintenance_col_state(),
+								value: (row) =>
+									row.enabled ? m.status_enabled() : m.status_disabled(),
 								render: (row) => (
 									<Badge status={row.enabled ? 'Enabled' : 'Disabled'} />
 								),
 							},
 							{
 								key: 'schedule',
-								label: 'Schedule',
+								label: m.maintenance_col_schedule(),
 								value: (row) => `${row.scheduleCron} (${row.timezone})`,
 							},
 							{
 								key: 'policies',
-								label: 'Policies',
+								label: m.maintenance_col_policies(),
 								value: (row) =>
-									`Core: ${row.coreMode} · Plugins: ${row.pluginMode} · Themes: ${row.themeMode} · Container: ${row.containerAutoUpdate ? 'auto' : 'manual'}`,
+									m.maintenance_policies_summary({
+										core: row.coreMode,
+										plugins: row.pluginMode,
+										themes: row.themeMode,
+										container: row.containerAutoUpdate
+											? m.maintenance_container_auto()
+											: m.maintenance_container_manual(),
+									}),
 							},
 							{
 								key: 'nextRun',
-								label: 'Next run',
-								value: (row) => row.nextRunAt ?? 'Disabled',
+								label: m.maintenance_col_next_run(),
+								value: (row) =>
+									row.nextRunAt
+										? formatDateTime(row.nextRunAt)
+										: m.status_disabled(),
 							},
 						]}
 					/>
@@ -169,14 +186,14 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 			)}
 
 			{tab === 'history' && (
-				<Card title="Maintenance execution history">
+				<Card title={m.maintenance_history_title()}>
 					<DataTable
 						rows={data?.runs ?? []}
-						empty="No WordPress maintenance runs recorded yet."
+						empty={m.maintenance_history_empty()}
 						columns={[
 							{
 								key: 'website',
-								label: 'Website',
+								label: m.maintenance_col_website(),
 								value: (row) => row.websiteName ?? row.websiteId,
 								render: (row) => (
 									<NavLink href={`/websites/${row.websiteId}/maintenance`}>
@@ -186,24 +203,24 @@ export function MaintenanceConsole({ tab }: { tab: 'overview' | 'schedules' | 'h
 							},
 							{
 								key: 'trigger',
-								label: 'Trigger',
+								label: m.maintenance_col_trigger(),
 								value: (row) => row.trigger,
 							},
 							{
 								key: 'status',
 								label: 'Status',
-								value: (row) => row.status,
+								value: (row) => translateStatus(row.status),
 								render: (row) => <Badge status={row.status} />,
 							},
 							{
 								key: 'summary',
-								label: 'Result',
+								label: m.live_col_result(),
 								value: (row) => row.errorMessage ?? row.summary ?? '—',
 							},
 							{
 								key: 'started',
-								label: 'Started',
-								value: (row) => row.startedAt,
+								label: m.maintenance_col_started(),
+								value: (row) => formatDateTime(row.startedAt),
 							},
 						]}
 					/>
@@ -295,10 +312,14 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 	return (
 		<>
 			<PageHeader
-				title={data?.website ? `${data.website.name} · Maintenance` : 'Maintenance'}
+				title={
+					data?.website
+						? m.maintenance_tab_title_named({ name: data.website.name })
+						: m.nav_maintenance()
+				}
 				description={
 					data?.website
-						? `${data.website.primaryDomain} · Scheduled WordPress updates & locks`
+						? m.maintenance_tab_desc({ domain: data.website.primaryDomain })
 						: undefined
 				}
 			>
@@ -309,14 +330,14 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 						disabled={triggerRun.isPending}
 						onClick={() => triggerRun.mutate(true)}
 					>
-						Check updates
+						{m.maintenance_check_updates()}
 					</Button>
 					<Button
 						type="button"
 						disabled={triggerRun.isPending}
 						onClick={() => triggerRun.mutate(false)}
 					>
-						Run maintenance
+						{m.maintenance_run()}
 					</Button>
 				</div>
 			</PageHeader>
@@ -334,7 +355,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 			)}
 
 			<div className="mb-5 grid gap-5 lg:grid-cols-2">
-				<Card title="Maintenance policy">
+				<Card title={m.maintenance_policy_title()}>
 					<form
 						className="space-y-3"
 						onSubmit={(e) => {
@@ -349,10 +370,10 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 								checked={enabled}
 								onChange={(e) => setEnabled(e.target.checked)}
 							/>
-							Enable scheduled maintenance window
+							{m.maintenance_enable_window()}
 						</label>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Cron expression">
+							<FormField label={m.maintenance_cron()}>
 								<Input
 									required
 									value={scheduleCron}
@@ -360,7 +381,7 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 									placeholder="0 3 * * 0"
 								/>
 							</FormField>
-							<FormField label="Timezone">
+							<FormField label={m.maintenance_timezone()}>
 								<Input
 									required
 									value={timezone}
@@ -372,9 +393,9 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 						<div className="grid gap-3 sm:grid-cols-3">
 							{(
 								[
-									['WordPress core', coreMode, setCoreMode],
-									['Plugins', pluginMode, setPluginMode],
-									['Themes', themeMode, setThemeMode],
+									[m.maintenance_scope_core(), coreMode, setCoreMode],
+									[m.maintenance_scope_plugins(), pluginMode, setPluginMode],
+									[m.maintenance_scope_themes(), themeMode, setThemeMode],
 								] as const
 							).map(([label, val, setter]) => (
 								<FormField key={label} label={label}>
@@ -384,9 +405,13 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 											setter(e.target.value as MaintenanceUpdateMode)
 										}
 									>
-										<option value="manual">Manual only</option>
-										<option value="notify">Notify on updates</option>
-										<option value="auto">Scheduled automatic</option>
+										<option value="manual">
+											{m.maintenance_mode_manual()}
+										</option>
+										<option value="notify">
+											{m.maintenance_mode_notify()}
+										</option>
+										<option value="auto">{m.maintenance_mode_auto()}</option>
 									</SearchableSelect>
 								</FormField>
 							))}
@@ -398,12 +423,10 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 								checked={containerAutoUpdate}
 								onChange={(event) => setContainerAutoUpdate(event.target.checked)}
 							/>
-							Automatically refresh the WordPress container image
+							{m.maintenance_container_auto_label()}
 						</label>
 						<p className="text-sm text-muted-foreground">
-							The scheduled refresh keeps this site’s PHP version and checks its
-							current image tag. Replacing a changed image may briefly interrupt
-							service.
+							{m.maintenance_container_auto_note()}
 						</p>
 						<label className="flex items-center gap-2 text-sm">
 							<Input
@@ -412,10 +435,10 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 								checked={requireBackup}
 								onChange={(e) => setRequireBackup(e.target.checked)}
 							/>
-							Require recent completed backup before automatic updates
+							{m.maintenance_require_backup()}
 						</label>
 						{requireBackup && (
-							<FormField label="Maximum backup age (hours)">
+							<FormField label={m.maintenance_backup_max_age()}>
 								<Input
 									type="number"
 									min={1}
@@ -426,55 +449,83 @@ export function WebsiteMaintenanceTab({ id }: { id: string }) {
 							</FormField>
 						)}
 						<Button type="submit" disabled={savePolicy.isPending}>
-							{savePolicy.isPending ? 'Saving…' : 'Save policy'}
+							{savePolicy.isPending ? m.common_saving() : m.maintenance_save_policy()}
 						</Button>
 					</form>
 				</Card>
 
-				<Card title="Observed update status">
+				<Card title={m.maintenance_observed_title()}>
 					<dl className="space-y-2 text-sm">
 						<div>
-							<dt className="text-xs text-muted-foreground">Core updates</dt>
+							<dt className="text-xs text-muted-foreground">
+								{m.maintenance_core_updates()}
+							</dt>
 							<dd>
 								{pending?.coreUpdates.length
 									? pending.coreUpdates.join(', ')
-									: 'Up to date'}
+									: m.maintenance_up_to_date()}
 							</dd>
 						</div>
 						<div>
-							<dt className="text-xs text-muted-foreground">Plugins with updates</dt>
-							<dd>{pending?.plugins.length ? pending.plugins.join(', ') : 'None'}</dd>
+							<dt className="text-xs text-muted-foreground">
+								{m.maintenance_plugins_updates()}
+							</dt>
+							<dd>
+								{pending?.plugins.length
+									? pending.plugins.join(', ')
+									: m.status_none()}
+							</dd>
 						</div>
 						<div>
-							<dt className="text-xs text-muted-foreground">Themes with updates</dt>
-							<dd>{pending?.themes.length ? pending.themes.join(', ') : 'None'}</dd>
+							<dt className="text-xs text-muted-foreground">
+								{m.maintenance_themes_updates()}
+							</dt>
+							<dd>
+								{pending?.themes.length
+									? pending.themes.join(', ')
+									: m.status_none()}
+							</dd>
 						</div>
 						<div>
-							<dt className="text-xs text-muted-foreground">Next scheduled run</dt>
-							<dd>{data?.policy?.nextRunAt ?? 'Disabled'}</dd>
+							<dt className="text-xs text-muted-foreground">
+								{m.maintenance_next_scheduled()}
+							</dt>
+							<dd>
+								{data?.policy?.nextRunAt
+									? formatDateTime(data.policy.nextRunAt)
+									: m.status_disabled()}
+							</dd>
 						</div>
 					</dl>
 				</Card>
 			</div>
 
-			<Card title="Recent maintenance runs">
+			<Card title={m.maintenance_recent_runs()}>
 				<DataTable
 					rows={data?.runs ?? []}
-					empty="No maintenance runs recorded for this website."
+					empty={m.maintenance_recent_runs_empty()}
 					columns={[
-						{ key: 'trigger', label: 'Trigger', value: (r) => r.trigger },
+						{
+							key: 'trigger',
+							label: m.maintenance_col_trigger(),
+							value: (r) => r.trigger,
+						},
 						{
 							key: 'status',
 							label: 'Status',
-							value: (r) => r.status,
+							value: (r) => translateStatus(r.status),
 							render: (r) => <Badge status={r.status} />,
 						},
 						{
 							key: 'detail',
-							label: 'Details',
+							label: m.maintenance_col_details(),
 							value: (r) => r.errorMessage ?? r.summary ?? '—',
 						},
-						{ key: 'started', label: 'Started', value: (r) => r.startedAt },
+						{
+							key: 'started',
+							label: m.maintenance_col_started(),
+							value: (r) => formatDateTime(r.startedAt),
+						},
 					]}
 				/>
 			</Card>

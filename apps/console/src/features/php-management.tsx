@@ -6,13 +6,21 @@ import {
 } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Card, DataTable, NavLink, PageHeader, useFeedback } from '@/components/shared/ui';
+import {
+	Card,
+	DataTable,
+	NavLink,
+	PageHeader,
+	translateStatus,
+	useFeedback,
+} from '@/components/shared/ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
 import { Plus, SlidersHorizontal, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { formatDateTime } from '@/lib/format';
 import {
 	addPhpVersion,
 	getPhpReleaseStatus,
@@ -23,6 +31,7 @@ import {
 import { getProjects, updateProject } from '@/lib/projects.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsites, updateWebsitePhpVersions } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 export function PhpOverrideMark({ label }: { label: string }) {
 	return (
@@ -79,25 +88,20 @@ export function PhpDefault({
 		},
 	});
 	return (
-		<Card
-			title="Default PHP version"
-			description="Used for new WordPress websites. Each website can override this version."
-		>
+		<Card title={m.php_default_title()} description={m.php_default_desc()}>
 			<div className="flex flex-wrap items-end gap-3">
 				<label className="block min-w-48 space-y-2 text-sm">
 					<span className="flex items-center gap-2">
-						PHP version
-						{project && version && (
-							<PhpOverrideMark label="Overrides the global PHP default" />
-						)}
+						{m.php_version_label()}
+						{project && version && <PhpOverrideMark label={m.php_overrides_global()} />}
 					</span>
 					<SearchableSelect
-						aria-label="PHP version"
+						aria-label={m.php_version_label()}
 						value={version}
 						onChange={(event) => setDraft(event.target.value as PhpVersion | '')}
 						disabled={save.isPending || (!project && !preferences.data)}
 					>
-						{project && <option value="">Use global default</option>}
+						{project && <option value="">{m.php_use_global_default()}</option>}
 						{(preferences.data?.phpVersions ?? builtInPhpVersions).map((item) => (
 							<option key={item} value={item}>
 								PHP {item}
@@ -110,7 +114,7 @@ export function PhpDefault({
 					disabled={version === current || save.isPending}
 					onClick={() => save.mutate()}
 				>
-					{save.isPending ? 'Saving…' : 'Save default'}
+					{save.isPending ? m.common_saving() : m.php_save_default()}
 				</Button>
 			</div>
 			{(save.error || preferences.error) && (
@@ -143,21 +147,15 @@ export function PhpManagement() {
 			: (preferences.data?.defaultPhpVersion ?? defaultPhpVersion);
 	function requestUnregister(branch: string) {
 		confirm({
-			title: `Unregister PHP ${branch}?`,
-			message: 'This removes the branch from PHP version selectors.',
-			label: 'Unregister PHP version',
+			title: m.php_unregister_title({ branch }),
+			message: m.php_unregister_message(),
+			label: m.php_unregister_button(),
 			action: async () => {
 				const result = unwrap(await removePhpVersion({ data: branch }));
-				if (result.status === 'global_default')
-					throw new Error('Choose a different global PHP default first.');
+				if (result.status === 'global_default') throw new Error(m.php_err_global_default());
 				if (result.status === 'project_default')
-					throw new Error(
-						'Change the PHP defaults in projects that use this branch first.',
-					);
-				if (result.status === 'website_in_use')
-					throw new Error(
-						'Update the WordPress websites that still use this branch first.',
-					);
+					throw new Error(m.php_err_project_default());
+				if (result.status === 'website_in_use') throw new Error(m.php_err_website_in_use());
 				await cache.invalidateQueries({ queryKey: ['preferences'] });
 			},
 		});
@@ -176,12 +174,9 @@ export function PhpManagement() {
 	const register = useMutation({
 		mutationFn: async ({ branch }: { branch: string; fromRelease?: boolean }) => {
 			const result = unwrap(await addPhpVersion({ data: branch }));
-			if (result.status === 'missing_images')
-				throw new Error(
-					'The matching WordPress images are unavailable for this PHP branch.',
-				);
+			if (result.status === 'missing_images') throw new Error(m.php_err_missing_images());
 			if (result.status === 'registry_unavailable')
-				throw new Error('Docker Hub could not verify the images. Try again later.');
+				throw new Error(m.php_err_registry_unavailable());
 		},
 		onSuccess: async (_result, { fromRelease }) => {
 			await cache.invalidateQueries({ queryKey: ['preferences'] });
@@ -217,11 +212,9 @@ export function PhpManagement() {
 	});
 	function requestUpdate(websiteIds?: string[]) {
 		confirm({
-			title: websiteIds
-				? 'Update PHP on selected websites?'
-				: 'Update PHP on all WordPress websites?',
-			message: `Changing to PHP ${version} recreates affected containers and may briefly interrupt service. Confirm you have any backups you need.`,
-			label: 'Queue PHP update',
+			title: websiteIds ? m.php_update_selected_title() : m.php_update_all_title(),
+			message: m.php_update_confirm_message({ version }),
+			label: m.php_update_confirm_button(),
 			action: async () => {
 				await update.mutateAsync(websiteIds);
 			},
@@ -229,16 +222,10 @@ export function PhpManagement() {
 	}
 	return (
 		<>
-			<PageHeader
-				title="PHP runtimes"
-				description="Manage the default for new sites and update existing WordPress containers."
-			/>
+			<PageHeader title={m.nav_php()} description={m.php_page_desc()} />
 			<div className="space-y-5">
 				<PhpDefault />
-				<Card
-					title="Add a PHP version"
-					description="Enter a major.minor branch. SysCraft checks for matching official WordPress runtime and command-line images."
-				>
+				<Card title={m.php_add_title()} description={m.php_add_desc()}>
 					<form
 						className="flex flex-wrap items-end gap-3"
 						onSubmit={(event) => {
@@ -249,7 +236,7 @@ export function PhpManagement() {
 						}}
 					>
 						<label className="block min-w-48 space-y-2 text-sm">
-							<span className="mb-3 block">New PHP version</span>
+							<span className="mb-3 block">{m.php_new_version()}</span>
 							<Input
 								required
 								value={newVersion}
@@ -271,20 +258,20 @@ export function PhpManagement() {
 							}
 						>
 							{manualRegistration && register.isPending
-								? 'Checking images…'
-								: 'Add PHP version'}
+								? m.php_checking_images()
+								: m.php_add_button()}
 						</Button>
 					</form>
 					{manualRegistration && register.isSuccess && (
 						<p role="status" className="mt-3 text-sm">
-							PHP version is available to select.
+							{m.php_added_status()}
 						</p>
 					)}
 					{manualRegistration && register.error && (
 						<FieldError className="mt-3">{register.error.message}</FieldError>
 					)}
 				</Card>
-				<Card title="PHP releases">
+				<Card title={m.php_releases_title()}>
 					<div className="mb-4 flex flex-wrap items-center justify-between gap-2">
 						<a
 							href="https://www.php.net/releases/?view=supported"
@@ -292,14 +279,16 @@ export function PhpManagement() {
 							rel="noreferrer"
 							className="text-sm text-accent-text underline underline-offset-4"
 						>
-							Current PHP releases on PHP.net
+							{m.php_releases_link()}
 						</a>
 						<p className="text-sm text-muted-foreground" role="status">
 							{releaseStatus.isError
-								? 'Release status could not be loaded.'
+								? m.php_releases_error()
 								: releaseStatus.data?.checkedAt
-									? `Last checked ${new Date(releaseStatus.data.checkedAt).toLocaleString()}`
-									: 'Waiting for the automatic release check.'}
+									? m.php_releases_checked({
+											time: formatDateTime(releaseStatus.data.checkedAt),
+										})
+									: m.php_releases_waiting()}
 						</p>
 					</div>
 					<ul className="divide-y divide-border">
@@ -317,31 +306,31 @@ export function PhpManagement() {
 										{branchLabel(release.branch)}
 										<code
 											className="text-muted-foreground"
-											aria-label="Latest release"
+											aria-label={m.php_latest_release_aria()}
 										>
 											{release.latest}
 										</code>
 										{deprecation(release.branch) && (
 											<Badge className="bg-warning-surface text-warning">
-												Deprecated
+												{m.php_badge_deprecated()}
 											</Badge>
 										)}
 										{registered.includes(release.branch) && (
 											<Badge
 												className="bg-green-900 text-green-100"
-												aria-label="Registered PHP version"
+												aria-label={m.php_badge_registered_aria()}
 											>
-												Registered
+												{m.php_badge_registered()}
 											</Badge>
 										)}
 										{newest === release.branch && (
 											<Badge className="bg-accent text-accent-foreground">
-												Newest branch
+												{m.php_badge_newest()}
 											</Badge>
 										)}
 										{release.state === 'security' && (
 											<Badge className="bg-muted text-muted-foreground">
-												Security fixes only
+												{m.php_badge_security()}
 											</Badge>
 										)}
 									</div>
@@ -352,11 +341,13 @@ export function PhpManagement() {
 											disabled={
 												!preferences.data || busy || register.isPending
 											}
-											aria-label={`Unregister PHP ${release.branch}`}
+											aria-label={m.php_unregister_aria({
+												branch: release.branch,
+											})}
 											onClick={() => requestUnregister(release.branch)}
 										>
 											<X size={14} aria-hidden="true" />
-											Unregister
+											{m.php_unregister_short()}
 										</Button>
 									) : (
 										<Button
@@ -365,7 +356,9 @@ export function PhpManagement() {
 											disabled={
 												!preferences.data || busy || register.isPending
 											}
-											aria-label={`Register PHP ${release.branch}`}
+											aria-label={m.php_register_aria({
+												branch: release.branch,
+											})}
 											onClick={() =>
 												void run(
 													() =>
@@ -373,24 +366,26 @@ export function PhpManagement() {
 															branch: release.branch,
 															fromRelease: true,
 														}),
-													`PHP ${release.branch} registered.`,
+													m.php_registered_toast({
+														branch: release.branch,
+													}),
 												)
 											}
 										>
 											<Plus size={14} aria-hidden="true" />
-											Register
+											{m.php_register_short()}
 										</Button>
 									)}
 								</li>
 							))}
 					</ul>
 				</Card>
-				<Card title="WordPress websites">
+				<Card title={m.nav_wordpress()}>
 					<div className="mb-4 flex flex-wrap items-end gap-3">
 						<label className="block min-w-48 space-y-2 text-sm">
-							<span>Target PHP version</span>
+							<span>{m.php_target_version()}</span>
 							<SearchableSelect
-								aria-label="Target PHP version"
+								aria-label={m.php_target_version()}
 								value={version}
 								onChange={(event) =>
 									setVersion(phpVersionSchema.parse(event.target.value))
@@ -412,17 +407,17 @@ export function PhpManagement() {
 							disabled={!wordpress.length || update.isPending}
 							onClick={() => requestUpdate()}
 						>
-							Update all WordPress websites
+							{m.php_update_all_sites()}
 						</Button>
 					</div>
-					{sites.isPending && <p role="status">Loading websites…</p>}
+					{sites.isPending && <p role="status">{m.php_loading_websites()}</p>}
 					{(sites.error || update.error) && (
 						<FieldError>{(sites.error ?? update.error)?.message}</FieldError>
 					)}
 					<DataTable
 						rows={wordpress}
-						searchLabel="Search WordPress websites"
-						empty="No deployed WordPress websites."
+						searchLabel={m.php_search_wordpress()}
+						empty={m.php_empty_wordpress()}
 						bulk={(ids) => (
 							<Button
 								type="button"
@@ -430,13 +425,13 @@ export function PhpManagement() {
 								disabled={update.isPending}
 								onClick={() => requestUpdate(ids)}
 							>
-								Update selected
+								{m.php_update_selected()}
 							</Button>
 						)}
 						columns={[
 							{
 								key: 'name',
-								label: 'Website',
+								label: m.maintenance_col_website(),
 								value: (site) => site.name,
 								render: (site) => (
 									<NavLink href={`/websites/${site.id}`}>{site.name}</NavLink>
@@ -444,17 +439,17 @@ export function PhpManagement() {
 							},
 							{
 								key: 'php',
-								label: 'Observed PHP',
+								label: m.php_col_observed(),
 								value: (site) =>
-									site.observation?.runtime.php.version ?? 'Unavailable',
+									site.observation?.runtime.php.version ?? m.common_unavailable(),
 								render: (site) =>
 									site.observation
 										? branchLabel(site.observation.runtime.php.version)
-										: 'Unavailable',
+										: m.common_unavailable(),
 							},
 							{
 								key: 'desired',
-								label: 'Configured PHP',
+								label: m.php_col_configured(),
 								value: (site) => site.runtime.php.version,
 								render: (site) => {
 									const project = projects.data?.find(
@@ -472,8 +467,8 @@ export function PhpManagement() {
 													<PhpOverrideMark
 														label={
 															project?.defaultPhpVersion
-																? 'Overrides the project PHP default'
-																: 'Overrides the global PHP default'
+																? m.php_overrides_project()
+																: m.php_overrides_global()
 														}
 													/>
 												)}
@@ -484,22 +479,24 @@ export function PhpManagement() {
 							{
 								key: 'status',
 								label: 'Status',
-								value: (site) => site.provisioningStatus,
+								value: (site) => translateStatus(site.provisioningStatus),
 							},
 						]}
 					/>
 					{update.data && (
 						<div className="mt-4 space-y-2 text-sm" role="status">
 							<p>
-								{update.data.filter((result) => result.status === 'queued').length}{' '}
-								queued ·{' '}
-								{
-									update.data.filter((result) => result.status === 'unchanged')
-										.length
-								}{' '}
-								already on target ·{' '}
-								{update.data.filter((result) => result.status === 'skipped').length}{' '}
-								skipped
+								{m.php_update_result_summary({
+									queued: update.data.filter(
+										(result) => result.status === 'queued',
+									).length,
+									unchanged: update.data.filter(
+										(result) => result.status === 'unchanged',
+									).length,
+									skipped: update.data.filter(
+										(result) => result.status === 'skipped',
+									).length,
+								})}
 							</p>
 							{update.data
 								.filter((result) => result.status === 'skipped')

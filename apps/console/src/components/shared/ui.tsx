@@ -168,6 +168,10 @@ const BADGE_STATUS_TONES: Record<string, BadgeTone> = {
 	warning: 'warning',
 	stale: 'warning',
 	waiting: 'warning',
+	interrupted: 'warning',
+	suspended: 'warning',
+	provisioning: 'info',
+	missing: 'danger',
 };
 
 const BADGE_STATUS_LABELS: Record<string, () => string> = {
@@ -225,6 +229,12 @@ const BADGE_STATUS_LABELS: Record<string, () => string> = {
 	exited: () => m.status_exited(),
 	created: () => m.status_created(),
 	inactive: () => m.status_inactive(),
+	suspended: () => m.status_suspended(),
+	provisioning: () => m.status_provisioning(),
+	missing: () => m.status_missing(),
+	interrupted: () => m.status_interrupted(),
+	not_installed: () => m.status_not_installed(),
+	unchanged: () => m.status_unchanged(),
 };
 
 export function translateStatus(status: string): string {
