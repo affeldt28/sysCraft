@@ -263,10 +263,25 @@ export async function register(value: unknown, actor: string) {
 	const id = crypto.randomUUID();
 	await database().db.transaction(async (tx) => {
 		// Registration is serialized to enforce a modest initial enrollment limit.
-		await tx.execute((await import('drizzle-orm')).sql`SELECT pg_advisory_xact_lock(4711822)`);
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(4711822)`);
 		if ((await tx.select({ id: servers.id }).from(servers).limit(20)).length >= 20)
 			throw new ControlError('validation_error');
-		await tx.insert(servers).values({ id, ...input });
+		const [existing] = await tx
+			.select({ id: servers.id })
+			.from(servers)
+			.where(eq(servers.endpointRef, input.endpointRef))
+			.limit(1);
+		if (existing) throw new ControlError('conflict');
+		try {
+			await tx.insert(servers).values({ id, ...input });
+		} catch (error) {
+			const pgCode =
+				typeof error === 'object' && error !== null && 'code' in error
+					? (error as { code?: unknown }).code
+					: undefined;
+			if (pgCode === '23505') throw new ControlError('conflict');
+			throw error;
+		}
 		await tx.insert(auditEvents).values({
 			id: crypto.randomUUID(),
 			actor,

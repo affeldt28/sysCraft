@@ -7,6 +7,9 @@ import { type RuntimeUser, useRuntime } from '@/lib/live-context';
 
 export const settingsTabs = [
 	{ label: 'General', href: '/settings' },
+	{ label: 'Appearance', href: '/settings/appearance' },
+	{ label: 'Account', href: '/settings/account' },
+	{ label: 'Integrations', href: '/settings/api' },
 	{ label: 'Users & Roles', href: '/settings/users' },
 	{ label: 'About', href: '/settings/about' },
 	{ label: 'Credits & AI', href: '/settings/credits' },

@@ -1,5 +1,6 @@
 import type { SystemMetrics } from '@syscraft/api-contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import {
 	Area,
 	AreaChart,
@@ -15,6 +16,7 @@ import {
 	Card,
 	DataTable,
 	Empty,
+	ErrorState,
 	FieldsForm,
 	Metric,
 	NavLink,
@@ -213,6 +215,12 @@ export function LiveDashboard() {
 }
 export function LiveServers() {
 	const query = useOverview();
+	const [selectedServers, setSelectedServers] = useState<string[]>([]);
+	function toggleServer(id: string) {
+		setSelectedServers((current) =>
+			current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+		);
+	}
 	return (
 		<>
 			<PageHeader
@@ -233,6 +241,19 @@ export function LiveServers() {
 						docker: row.docker.state,
 					}))}
 					columns={[
+						{
+							key: 'select',
+							label: 'Select',
+							value: (row) => (selectedServers.includes(row.id) ? 'Selected' : ''),
+							render: (row) => (
+								<input
+									type="checkbox"
+									aria-label={`Select ${row.name}`}
+									checked={selectedServers.includes(row.id)}
+									onChange={() => toggleServer(row.id)}
+								/>
+							),
+						},
 						{
 							key: 'name',
 							label: 'Server',
@@ -258,7 +279,10 @@ export function LiveServers() {
 				/>
 			)}
 			<div className="mt-6">
-				<FleetManagementPanels />
+				<FleetManagementPanels
+					selectedServers={selectedServers}
+					showInventoryTable={false}
+				/>
 			</div>
 		</>
 	);
@@ -728,7 +752,40 @@ export function LiveAudit() {
 		</>
 	);
 }
-export function LiveSettings() {
+export type SettingsSection = 'general' | 'appearance' | 'account' | 'api' | 'advanced';
+
+const settingsHeaderBySection: Record<SettingsSection, { title: string; description: string }> = {
+	general: {
+		title: 'Application settings',
+		description: 'Persistent control-plane configuration and active account session.',
+	},
+	appearance: {
+		title: 'Appearance',
+		description: 'Interface theme preference saved per browser.',
+	},
+	account: {
+		title: 'Account & session',
+		description: 'Signed-in identity, role summary, and session controls.',
+	},
+	api: {
+		title: 'Integrations & API',
+		description: 'External GitHub App integration and connected repositories.',
+	},
+	advanced: {
+		title: 'Advanced settings',
+		description: 'Control-plane diagnostics, enrollment, and operational links.',
+	},
+};
+
+const activeTabHrefBySection: Record<SettingsSection, string> = {
+	general: '/settings',
+	appearance: '/settings/appearance',
+	account: '/settings/account',
+	api: '/settings/api',
+	advanced: '/settings',
+};
+
+export function LiveSettings({ section = 'general' }: { section?: SettingsSection } = {}) {
 	const { user } = useRuntime();
 	const client = useQueryClient();
 	const canManageSettings = Boolean(
@@ -736,17 +793,20 @@ export function LiveSettings() {
 	);
 	const query = useQuery({
 		queryKey: ['preferences'],
-		enabled: canManageSettings,
+		enabled: canManageSettings && (section === 'general' || section === 'advanced'),
 		queryFn: async () => unwrap(await getPreferences()),
 	});
+	const header = settingsHeaderBySection[section];
+	const showAccountCard = section === 'general' || section === 'account';
 	return (
 		<>
-			<PageHeader
-				title="Application settings"
-				description="Persistent control-plane configuration."
+			<PageHeader title={header.title} description={header.description} />
+			<Tabs
+				items={visibleSettingsTabs(user)}
+				active={activeTabHrefBySection[section]}
+				label="Settings sections"
 			/>
-			<Tabs items={visibleSettingsTabs(user)} active="/settings" />
-			{canManageSettings && query.data && (
+			{section === 'general' && canManageSettings && query.data && (
 				<Card>
 					<FieldsForm
 						successMessage="Settings saved."
@@ -777,37 +837,79 @@ export function LiveSettings() {
 					/>
 				</Card>
 			)}
-			<Card title="Appearance">
-				<div className="flex flex-wrap items-center justify-between gap-4">
-					<div>
-						<h3 className="text-sm font-medium">Theme</h3>
-						<p className="text-sm text-muted-foreground mt-1">
-							Choose light, dark or system. Saved on this device.
-						</p>
-					</div>
-					<ThemeSelect />
-				</div>
-			</Card>
-			<Card title="Account">
-				<div className="flex flex-wrap items-center gap-2.5">
-					<p>
-						{user?.name} · {user?.email}
+			{section === 'general' && !canManageSettings && (
+				<Card title="Application configuration">
+					<p className="text-sm text-muted-foreground">
+						Global application configuration requires settings management permission.
+						Use the tabs above to manage your theme and account session.
 					</p>
-					<Badge status={user?.roleName ?? 'Administrator'} />
-				</div>
-				<Button
-					className="mt-4"
-					variant="outline"
-					onClick={async () => {
-						await authClient.signOut();
-						window.location.assign('/login');
-					}}
-				>
-					Sign out
-				</Button>
-			</Card>
-			{canManageSettings && <GithubSettings />}
-			{canManageSettings && query.error && <p role="alert">Settings are unavailable.</p>}
+				</Card>
+			)}
+			{section === 'appearance' && (
+				<Card title="Appearance">
+					<div className="flex flex-wrap items-center justify-between gap-4">
+						<div>
+							<h3 className="text-sm font-medium">Theme</h3>
+							<p className="text-sm text-muted-foreground mt-1">
+								Choose light, dark or system. Saved on this device.
+							</p>
+						</div>
+						<ThemeSelect />
+					</div>
+				</Card>
+			)}
+			{showAccountCard && (
+				<Card title="Account">
+					<div className="flex flex-wrap items-center gap-2.5">
+						<p>
+							{user?.name} · {user?.email}
+						</p>
+						<Badge status={user?.roleName ?? 'Administrator'} />
+					</div>
+					<Button
+						className="mt-4"
+						variant="outline"
+						onClick={async () => {
+							await authClient.signOut();
+							window.location.assign('/login');
+						}}
+					>
+						Sign out
+					</Button>
+				</Card>
+			)}
+			{section === 'api' &&
+				(canManageSettings ? (
+					<GithubSettings />
+				) : (
+					<Card title="Integrations">
+						<p className="text-sm text-muted-foreground">
+							Settings management permission is required to configure external
+							integrations.
+						</p>
+					</Card>
+				))}
+			{section === 'advanced' && (
+				<Card title="Control-plane maintenance & diagnostics">
+					<p className="text-sm text-muted-foreground mb-4">
+						Review system health, enrolled agent connections, and storage backends.
+					</p>
+					<div className="flex flex-wrap gap-2">
+						<Button asChild variant="outline">
+							<NavLink href="/servers">Servers &amp; fleet</NavLink>
+						</Button>
+						<Button asChild variant="outline">
+							<NavLink href="/backups/storage">Backup storage</NavLink>
+						</Button>
+						<Button asChild variant="outline">
+							<NavLink href="/activity">Audit log</NavLink>
+						</Button>
+					</div>
+				</Card>
+			)}
+			{canManageSettings && query.error && (
+				<ErrorState error={query.error} fallback="Settings are unavailable." />
+			)}
 		</>
 	);
 }

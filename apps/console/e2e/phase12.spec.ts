@@ -22,13 +22,17 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 		page.getByRole('link', { name: 'Maintenance', exact: true }).first(),
 	).toBeVisible();
 
-	// Register an enrolled server if not already present (client-side SPA navigation).
+	// Reuse an existing server if one is already registered on the local enrollment, or register one cleanly.
 	await page.getByRole('link', { name: 'Servers', exact: true }).first().click();
-	const existingHost = page.getByRole('link', { name: 'Phase 12 E2E host', exact: true }).first();
-	await expect(
-		existingHost.or(page.getByRole('heading', { name: 'No results found', exact: true })),
-	).toBeVisible({ timeout: 15000 });
-	if ((await existingHost.count()) === 0) {
+	await expect(page.getByRole('heading', { name: 'Servers', exact: true })).toBeVisible();
+	const serverTableLinks = page.locator('table tbody a[href^="/servers/"]');
+	const noResults = page.getByRole('heading', { name: 'No results found', exact: true });
+	await expect(serverTableLinks.first().or(noResults)).toBeVisible({ timeout: 15000 });
+	let targetServerName = 'Phase 12 E2E host';
+	if ((await serverTableLinks.count()) > 0) {
+		targetServerName =
+			((await serverTableLinks.first().textContent()) ?? '').trim() || targetServerName;
+	} else {
 		await page.getByRole('link', { name: 'Register server', exact: true }).first().click();
 		await expect(
 			page.getByRole('textbox', { name: 'Display name', exact: true }),
@@ -40,7 +44,9 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 			.getByRole('textbox', { name: 'Hostname', exact: true })
 			.fill('phase12-e2e.local');
 		await page.getByRole('button', { name: 'Register server', exact: true }).click();
-		await expect(existingHost).toBeVisible();
+		await expect(
+			page.getByRole('link', { name: 'Phase 12 E2E host', exact: true }),
+		).toBeVisible();
 	}
 
 	// 1. Git credentials and Git application creation (/websites/new/deployments)
@@ -68,7 +74,7 @@ test('manages Phase 12 Git deployments, environments, files, maintenance, and no
 	await page.getByLabel('Application name', { exact: true }).fill('phase12-docs');
 	await page.getByLabel('Domain', { exact: true }).fill('phase12-docs.example.test');
 	await page.getByRole('combobox', { name: 'Target server', exact: true }).click();
-	await page.getByRole('option', { name: /Phase 12 E2E host/ }).click();
+	await page.getByRole('option', { name: new RegExp(targetServerName) }).click();
 	await page
 		.getByLabel('Repository URL (HTTPS or SSH)', { exact: true })
 		.fill('https://git.example.org/org/phase12-docs.git');

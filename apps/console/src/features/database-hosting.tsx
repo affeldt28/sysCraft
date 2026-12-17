@@ -42,14 +42,18 @@ function useInstances() {
 		refetchInterval: 20000,
 	});
 }
+export type DatabaseDetailTab = 'overview' | 'users' | 'settings';
+
 export function DatabaseHosting({
 	instanceId,
 	databaseId,
+	tab = 'overview',
 	create,
 	instances = false,
 }: {
 	instanceId?: string;
 	databaseId?: string;
+	tab?: DatabaseDetailTab;
 	create?: 'instance' | 'database';
 	instances?: boolean;
 }) {
@@ -245,6 +249,25 @@ export function DatabaseHosting({
 			)}
 			{selected && (
 				<>
+					{logical && (
+						<Tabs
+							label="Database detail sections"
+							active={
+								tab === 'overview'
+									? `/databases/${logical.id}`
+									: `/databases/${logical.id}/${tab}`
+							}
+							items={[
+								{ label: 'Overview', href: `/databases/${logical.id}` },
+								{
+									label: 'Users & Permissions',
+									href: `/databases/${logical.id}/users`,
+								},
+								{ label: 'Backups', href: `/databases/${logical.id}/backups` },
+								{ label: 'Settings', href: `/databases/${logical.id}/settings` },
+							]}
+						/>
+					)}
 					{catalog.error && (
 						<p role="alert">Catalog unavailable: {catalog.error.message}</p>
 					)}
@@ -254,126 +277,126 @@ export function DatabaseHosting({
 					{selected.observation?.drift?.length ? (
 						<p role="alert">Instance drift: {selected.observation.drift.join(', ')}</p>
 					) : null}
-					<Card title="Instance health">
-						<p>
-							{selected.engine}{' '}
-							{selected.observation?.health?.version ?? selected.version} ·{' '}
-							{selected.serverName} · {selected.observedState}
-						</p>
-						<p className="text-sm mt-2">
-							Connections:{' '}
-							{selected.observation?.metrics?.active_connections ?? 'Unavailable'} /{' '}
-							{selected.observation?.metrics?.maximum_connections ??
-								selected.maxConnections}{' '}
-							· Uptime:{' '}
-							{selected.observation?.metrics?.uptime_seconds == null
-								? 'Unavailable'
-								: `${Math.floor(selected.observation.metrics.uptime_seconds)} seconds`}
-						</p>
-						<p className="text-sm">
-							Sampled:{' '}
-							{selected.observation?.health
-								? new Date(
-										selected.observation.health.sampled_at_unix_seconds * 1000,
-									).toLocaleString()
-								: 'No authenticated sample'}
-						</p>
-						<p className="text-sm">
-							CPU:{' '}
-							{selected.observation?.container_metrics?.cpu_percent == null
-								? 'Unavailable'
-								: `${selected.observation.container_metrics.cpu_percent.toFixed(1)}%`}{' '}
-							· Memory:{' '}
-							{formatBytes(
-								selected.observation?.container_metrics?.memory_used_bytes,
-								{ unit: 'MiB', decimals: 0 },
-							)}
-						</p>
-						<div className="flex gap-2 mt-4">
-							<Button
-								variant="outline"
-								disabled={busy}
-								onClick={() => void command('inspect')}
-							>
-								Refresh health
-							</Button>
-							<Button
-								variant="outline"
-								disabled={busy}
-								onClick={() => void command('start')}
-							>
-								Start
-							</Button>
-						</div>
-					</Card>
+					{(!logical || tab === 'overview') && (
+						<Card title="Instance health">
+							<p>
+								{selected.engine}{' '}
+								{selected.observation?.health?.version ?? selected.version} ·{' '}
+								{selected.serverName} · {selected.observedState}
+							</p>
+							<p className="text-sm mt-2">
+								Connections:{' '}
+								{selected.observation?.metrics?.active_connections ?? 'Unavailable'}{' '}
+								/{' '}
+								{selected.observation?.metrics?.maximum_connections ??
+									selected.maxConnections}{' '}
+								· Uptime:{' '}
+								{selected.observation?.metrics?.uptime_seconds == null
+									? 'Unavailable'
+									: `${Math.floor(selected.observation.metrics.uptime_seconds)} seconds`}
+							</p>
+							<p className="text-sm">
+								Sampled:{' '}
+								{selected.observation?.health
+									? new Date(
+											selected.observation.health.sampled_at_unix_seconds *
+												1000,
+										).toLocaleString()
+									: 'No authenticated sample'}
+							</p>
+							<p className="text-sm">
+								CPU:{' '}
+								{selected.observation?.container_metrics?.cpu_percent == null
+									? 'Unavailable'
+									: `${selected.observation.container_metrics.cpu_percent.toFixed(1)}%`}{' '}
+								· Memory:{' '}
+								{formatBytes(
+									selected.observation?.container_metrics?.memory_used_bytes,
+									{ unit: 'MiB', decimals: 0 },
+								)}
+							</p>
+							<div className="flex gap-2 mt-4">
+								<Button
+									variant="outline"
+									disabled={busy}
+									onClick={() => void command('inspect')}
+								>
+									Refresh health
+								</Button>
+								<Button
+									variant="outline"
+									disabled={busy}
+									onClick={() => void command('start')}
+								>
+									Start
+								</Button>
+							</div>
+						</Card>
+					)}
 					{!logical && (
-						<>
-							<Card title="Databases">
-								<DataTable
-									rows={selected.databases}
-									columns={[
-										{
-											key: 'name',
-											label: 'Database',
-											value: (r) => r.name,
-											render: (r) => (
-												<NavLink href={`/databases/${r.id}`}>
-													{r.name}
-												</NavLink>
-											),
-										},
-										{
-											key: 'status',
-											label: 'Status',
-											value: (r) => r.observedState,
-										},
-									]}
-								/>
-							</Card>
-							<Card title="Create application user">
-								<FieldsForm
-									fields={[
-										{ name: 'username', label: 'Username', required: true },
-										...(selected.engine === 'mariadb'
-											? [
-													{
-														name: 'host',
-														label: 'Allowed address or network/netmask',
-														required: true,
-														hint: 'Use an exact address or IPv4 network/netmask. A wildcard needs explicit acknowledgement.',
-													},
-													{
-														name: 'wildcard',
-														label: 'Acknowledge wildcard host access',
-														options: ['No', 'Yes'],
-													},
-												]
-											: []),
-									]}
-									initial={{ username: '', host: '', wildcard: 'No' }}
-									submit="Create user"
-									successMessage="User creation queued. Follow the operation below."
-									onSave={async (v) => {
-										unwrap(
-											await mutateDatabase({
-												data: {
-													kind: 'create_user',
-													instanceId: selected.id,
-													idempotencyKey: crypto.randomUUID(),
-													username: v.username!,
-													host:
-														selected.engine === 'mariadb'
-															? v.host!
-															: null,
-													acknowledgeWildcard: v.wildcard === 'Yes',
+						<Card title="Databases">
+							<DataTable
+								rows={selected.databases}
+								columns={[
+									{
+										key: 'name',
+										label: 'Database',
+										value: (r) => r.name,
+										render: (r) => (
+											<NavLink href={`/databases/${r.id}`}>{r.name}</NavLink>
+										),
+									},
+									{
+										key: 'status',
+										label: 'Status',
+										value: (r) => r.observedState,
+									},
+								]}
+							/>
+						</Card>
+					)}
+					{(!logical || tab === 'users') && (
+						<Card title="Create application user">
+							<FieldsForm
+								fields={[
+									{ name: 'username', label: 'Username', required: true },
+									...(selected.engine === 'mariadb'
+										? [
+												{
+													name: 'host',
+													label: 'Allowed address or network/netmask',
+													required: true,
+													hint: 'Use an exact address or IPv4 network/netmask. A wildcard needs explicit acknowledgement.',
 												},
-											}),
-										);
-										await client.invalidateQueries({ queryKey: key });
-									}}
-								/>
-							</Card>
-						</>
+												{
+													name: 'wildcard',
+													label: 'Acknowledge wildcard host access',
+													options: ['No', 'Yes'],
+												},
+											]
+										: []),
+								]}
+								initial={{ username: '', host: '', wildcard: 'No' }}
+								submit="Create user"
+								successMessage="User creation queued. Follow the operation below."
+								onSave={async (v) => {
+									unwrap(
+										await mutateDatabase({
+											data: {
+												kind: 'create_user',
+												instanceId: selected.id,
+												idempotencyKey: crypto.randomUUID(),
+												username: v.username!,
+												host:
+													selected.engine === 'mariadb' ? v.host! : null,
+												acknowledgeWildcard: v.wildcard === 'Yes',
+											},
+										}),
+									);
+									await client.invalidateQueries({ queryKey: key });
+								}}
+							/>
+						</Card>
 					)}
 					{revealed && (
 						<Card title="Temporary credential">
@@ -384,289 +407,321 @@ export function DatabaseHosting({
 							</Button>
 						</Card>
 					)}
-					<Card title="Application users">
-						<DataTable
-							rows={selected.users}
-							columns={[
-								{ key: 'username', label: 'User', value: (r) => r.username },
-								{
-									key: 'host',
-									label: 'Account scope',
-									value: (r) => r.accountHost ?? 'Instance role',
-								},
-								{ key: 'status', label: 'Status', value: (r) => r.status },
-								{
-									key: 'actions',
-									label: 'Manage',
-									value: (r) => r.id,
-									render: (r) => (
-										<div className="flex gap-2">
-											<Button
-												variant="outline"
-												disabled={busy || r.status !== 'active'}
-												onClick={() => setConfirmation(`reveal:${r.id}`)}
-											>
-												Reveal password
-											</Button>
-											<Button
-												variant="outline"
-												disabled={busy || r.status !== 'active'}
-												onClick={() => setConfirmation(`rotate:${r.id}`)}
-											>
-												Rotate password
-											</Button>
-											<Button
-												variant="outline"
-												disabled={busy || r.status !== 'active'}
-												onClick={() => setConfirmation(`user:${r.id}`)}
-											>
-												Delete user
-											</Button>
-										</div>
-									),
-								},
-							]}
-						/>
-					</Card>
+					{(!logical || tab === 'overview' || tab === 'users') && (
+						<Card title="Application users">
+							<DataTable
+								rows={selected.users}
+								columns={[
+									{ key: 'username', label: 'User', value: (r) => r.username },
+									{
+										key: 'host',
+										label: 'Account scope',
+										value: (r) => r.accountHost ?? 'Instance role',
+									},
+									{ key: 'status', label: 'Status', value: (r) => r.status },
+									{
+										key: 'actions',
+										label: 'Manage',
+										value: (r) => r.id,
+										render: (r) => (
+											<div className="flex gap-2">
+												<Button
+													variant="outline"
+													disabled={busy || r.status !== 'active'}
+													onClick={() =>
+														setConfirmation(`reveal:${r.id}`)
+													}
+												>
+													Reveal password
+												</Button>
+												<Button
+													variant="outline"
+													disabled={busy || r.status !== 'active'}
+													onClick={() =>
+														setConfirmation(`rotate:${r.id}`)
+													}
+												>
+													Rotate password
+												</Button>
+												<Button
+													variant="outline"
+													disabled={busy || r.status !== 'active'}
+													onClick={() => setConfirmation(`user:${r.id}`)}
+												>
+													Delete user
+												</Button>
+											</div>
+										),
+									},
+								]}
+							/>
+						</Card>
+					)}
 					{logical && (
 						<>
-							<Card title="Private connection">
-								<p>
-									Host: {selected.observation?.hostname ?? 'Unavailable'} · Port:{' '}
-									{selected.engine === 'mariadb' ? 3306 : 5432}
-								</p>
-								<p>Database: {logical.name} · Private Docker network</p>
-								<CopyButton
-									text="Copy connection details"
-									label="Copy connection details"
-									value={`Host: ${selected.observation?.hostname ?? 'Unavailable'}\nPort: ${selected.engine === 'mariadb' ? 3306 : 5432}\nDatabase: ${logical.name}\nNetwork: private Docker`}
-								/>
-								<p className="text-sm">
-									Passwords are never included in database details. Connect an
-									application through an explicit deployment operation.
-								</p>
-							</Card>
-							<Card title="Database storage">
-								<p>
-									{formatBytes(
-										catalog.data?.databases.find((d) => d.id === logical.id)
-											?.information?.bytes,
-										{ unit: 'MiB' },
-									)}{' '}
-									· Connections:{' '}
-									{catalog.data?.databases.find((d) => d.id === logical.id)
-										?.information?.connections ?? 'Unavailable'}
-								</p>
-							</Card>
-							<Card title="Application connections">
-								<p>
-									Network associations do not inject credentials. Configure
-									credentials through an explicit application deployment.
-								</p>
-								{selected.associations
-									.filter((a) => a.databaseId === logical.id)
-									.map((a) => (
-										<p key={a.id}>
-											{a.websiteId ? (
-												<>
-													<NavLink href={`/websites/${a.websiteId}`}>
-														WordPress website {a.websiteId}
-													</NavLink>
-													{a.websiteDeleted && (
-														<Button
-															variant="outline"
-															disabled={busy}
-															onClick={() =>
-																void perform(async () =>
-																	unwrap(
-																		await mutateDatabase({
-																			data: {
-																				kind: 'detach_website',
-																				instanceId:
-																					selected.id,
-																				idempotencyKey:
-																					crypto.randomUUID(),
-																				databaseId:
-																					logical.id,
-																				websiteId:
-																					a.websiteId!,
-																			},
-																		}),
-																	),
-																)
-															}
-														>
-															Detach removed website
-														</Button>
-													)}
-												</>
-											) : (
-												`Container ${a.containerResourceId}`
-											)}
+							{(tab === 'overview' || tab === 'settings') && (
+								<>
+									<Card title="Private connection">
+										<p>
+											Host: {selected.observation?.hostname ?? 'Unavailable'}{' '}
+											· Port: {selected.engine === 'mariadb' ? 3306 : 5432}
 										</p>
-									))}
-								<FieldsForm
-									fields={[
-										{
-											name: 'container',
-											label: 'Managed container',
-											required: true,
-											options: [
-												{ value: '', label: 'Select an application' },
-												...(ownership.data ?? [])
-													.filter((r) => r.kind === 'container')
-													.map((r) => ({ value: r.id, label: r.name })),
-											],
-										},
-										{
-											name: 'action',
-											label: 'Connection action',
-											options: ['Connect', 'Disconnect'],
-										},
-									]}
-									initial={{ container: '', action: 'Connect' }}
-									submit="Update application connection"
-									successMessage="Network connection operation queued."
-									onSave={async (v) => {
-										unwrap(
-											await mutateDatabase({
-												data: {
-													kind: 'associate',
-													instanceId: selected.id,
-													idempotencyKey: crypto.randomUUID(),
-													databaseId: logical.id,
-													containerId: v.container!,
-													detach: v.action === 'Disconnect',
+										<p>Database: {logical.name} · Private Docker network</p>
+										<CopyButton
+											text="Copy connection details"
+											label="Copy connection details"
+											value={`Host: ${selected.observation?.hostname ?? 'Unavailable'}\nPort: ${selected.engine === 'mariadb' ? 3306 : 5432}\nDatabase: ${logical.name}\nNetwork: private Docker`}
+										/>
+										<p className="text-sm">
+											Passwords are never included in database details.
+											Connect an application through an explicit deployment
+											operation.
+										</p>
+									</Card>
+									<Card title="Database storage">
+										<p>
+											{formatBytes(
+												catalog.data?.databases.find(
+													(d) => d.id === logical.id,
+												)?.information?.bytes,
+												{ unit: 'MiB' },
+											)}{' '}
+											· Connections:{' '}
+											{catalog.data?.databases.find(
+												(d) => d.id === logical.id,
+											)?.information?.connections ?? 'Unavailable'}
+										</p>
+									</Card>
+									<Card title="Application connections">
+										<p>
+											Network associations do not inject credentials.
+											Configure credentials through an explicit application
+											deployment.
+										</p>
+										{selected.associations
+											.filter((a) => a.databaseId === logical.id)
+											.map((a) => (
+												<p key={a.id}>
+													{a.websiteId ? (
+														<>
+															<NavLink
+																href={`/websites/${a.websiteId}`}
+															>
+																WordPress website {a.websiteId}
+															</NavLink>
+															{a.websiteDeleted && (
+																<Button
+																	variant="outline"
+																	disabled={busy}
+																	onClick={() =>
+																		void perform(async () =>
+																			unwrap(
+																				await mutateDatabase(
+																					{
+																						data: {
+																							kind: 'detach_website',
+																							instanceId:
+																								selected.id,
+																							idempotencyKey:
+																								crypto.randomUUID(),
+																							databaseId:
+																								logical.id,
+																							websiteId:
+																								a.websiteId!,
+																						},
+																					},
+																				),
+																			),
+																		)
+																	}
+																>
+																	Detach removed website
+																</Button>
+															)}
+														</>
+													) : (
+														`Container ${a.containerResourceId}`
+													)}
+												</p>
+											))}
+										<FieldsForm
+											fields={[
+												{
+													name: 'container',
+													label: 'Managed container',
+													required: true,
+													options: [
+														{
+															value: '',
+															label: 'Select an application',
+														},
+														...(ownership.data ?? [])
+															.filter((r) => r.kind === 'container')
+															.map((r) => ({
+																value: r.id,
+																label: r.name,
+															})),
+													],
 												},
-											}),
-										);
-										await client.invalidateQueries({ queryKey: key });
-									}}
-								/>
-							</Card>
-							<Card title="Database permissions">
-								<pre className="text-xs whitespace-pre-wrap">
-									{JSON.stringify(
-										selected.grants
-											.filter((g) => g.databaseId === logical.id)
-											.map((g) => ({
-												user: selected.users.find((u) => u.id === g.userId)
-													?.username,
-												permissions: g.policy,
-											})),
-										null,
-										2,
-									)}
-								</pre>
-								<FieldsForm
-									fields={[
-										{
-											name: 'userId',
-											label: 'Application user',
-											required: true,
-											options: [
-												{ value: '', label: 'Select a user' },
-												...selected.users
-													.filter((u) => u.status === 'active')
-													.map((u) => ({
-														value: u.id,
-														label: u.username,
-													})),
-											],
-										},
-										{
-											name: 'preset',
-											label: 'Permissions',
-											options: [
-												'read_only',
-												'read_write',
-												'application_owner',
-												'revoke',
-											],
-										},
-									]}
-									initial={{ userId: '', preset: 'read_only' }}
-									submit="Apply permissions"
-									successMessage="Permission change queued."
-									onSave={async (v) => {
-										const policy = databasePermissionPreset(
-											selected.engine,
-											v.preset === 'revoke'
-												? 'read_only'
-												: (v.preset as
-														| 'read_only'
-														| 'read_write'
-														| 'application_owner'),
-										);
-										if (v.preset === 'revoke') {
-											if (policy.engine === 'mariadb') policy.privileges = [];
-											else {
-												policy.database_privileges = [];
-												policy.schema_privileges = [];
-												policy.table_privileges = [];
-												policy.sequence_privileges = [];
-												policy.routine_execute = false;
-												policy.future_objects = false;
+												{
+													name: 'action',
+													label: 'Connection action',
+													options: ['Connect', 'Disconnect'],
+												},
+											]}
+											initial={{ container: '', action: 'Connect' }}
+											submit="Update application connection"
+											successMessage="Network connection operation queued."
+											onSave={async (v) => {
+												unwrap(
+													await mutateDatabase({
+														data: {
+															kind: 'associate',
+															instanceId: selected.id,
+															idempotencyKey: crypto.randomUUID(),
+															databaseId: logical.id,
+															containerId: v.container!,
+															detach: v.action === 'Disconnect',
+														},
+													}),
+												);
+												await client.invalidateQueries({ queryKey: key });
+											}}
+										/>
+									</Card>
+								</>
+							)}
+							{(tab === 'overview' || tab === 'users') && (
+								<Card title="Database permissions">
+									<pre className="text-xs whitespace-pre-wrap">
+										{JSON.stringify(
+											selected.grants
+												.filter((g) => g.databaseId === logical.id)
+												.map((g) => ({
+													user: selected.users.find(
+														(u) => u.id === g.userId,
+													)?.username,
+													permissions: g.policy,
+												})),
+											null,
+											2,
+										)}
+									</pre>
+									<FieldsForm
+										fields={[
+											{
+												name: 'userId',
+												label: 'Application user',
+												required: true,
+												options: [
+													{ value: '', label: 'Select a user' },
+													...selected.users
+														.filter((u) => u.status === 'active')
+														.map((u) => ({
+															value: u.id,
+															label: u.username,
+														})),
+												],
+											},
+											{
+												name: 'preset',
+												label: 'Permissions',
+												options: [
+													'read_only',
+													'read_write',
+													'application_owner',
+													'revoke',
+												],
+											},
+										]}
+										initial={{ userId: '', preset: 'read_only' }}
+										submit="Apply permissions"
+										successMessage="Permission change queued."
+										onSave={async (v) => {
+											const policy = databasePermissionPreset(
+												selected.engine,
+												v.preset === 'revoke'
+													? 'read_only'
+													: (v.preset as
+															| 'read_only'
+															| 'read_write'
+															| 'application_owner'),
+											);
+											if (v.preset === 'revoke') {
+												if (policy.engine === 'mariadb')
+													policy.privileges = [];
+												else {
+													policy.database_privileges = [];
+													policy.schema_privileges = [];
+													policy.table_privileges = [];
+													policy.sequence_privileges = [];
+													policy.routine_execute = false;
+													policy.future_objects = false;
+												}
 											}
-										}
-										unwrap(
-											await mutateDatabase({
-												data: {
-													kind: 'permissions',
-													instanceId: selected.id,
-													idempotencyKey: crypto.randomUUID(),
-													databaseId: logical.id,
-													userId: v.userId!,
-													policy,
-												},
-											}),
-										);
-										await client.invalidateQueries({ queryKey: key });
-									}}
-								/>
-								<details>
-									<summary>Custom permissions</summary>
-									<CustomDatabasePermissions
-										key={`${selected.engine}:${logical.id}`}
-										engine={selected.engine}
-										users={selected.users.filter((u) => u.status === 'active')}
-										onSave={async (userId, policy) => {
 											unwrap(
 												await mutateDatabase({
 													data: {
 														kind: 'permissions',
 														instanceId: selected.id,
-														databaseId: logical.id,
-														userId,
-														policy,
 														idempotencyKey: crypto.randomUUID(),
+														databaseId: logical.id,
+														userId: v.userId!,
+														policy,
 													},
 												}),
 											);
 											await client.invalidateQueries({ queryKey: key });
 										}}
 									/>
-								</details>
-								<p className="text-sm">
-									PostgreSQL future grants apply to objects created by the
-									database owner in the public schema. Ownership cannot be revoked
-									through a permission preset.
-								</p>
-							</Card>
-							<Card title="Delete database">
-								<p>
-									Deletion permanently removes this database. No verified recovery
-									point is available. Associated applications must be detached
-									first.
-								</p>
-								<Button
-									variant="outline"
-									disabled={busy}
-									onClick={() => setConfirmation('database')}
-								>
-									Review deletion
-								</Button>
-							</Card>
+									<details>
+										<summary>Custom permissions</summary>
+										<CustomDatabasePermissions
+											key={`${selected.engine}:${logical.id}`}
+											engine={selected.engine}
+											users={selected.users.filter(
+												(u) => u.status === 'active',
+											)}
+											onSave={async (userId, policy) => {
+												unwrap(
+													await mutateDatabase({
+														data: {
+															kind: 'permissions',
+															instanceId: selected.id,
+															databaseId: logical.id,
+															userId,
+															policy,
+															idempotencyKey: crypto.randomUUID(),
+														},
+													}),
+												);
+												await client.invalidateQueries({ queryKey: key });
+											}}
+										/>
+									</details>
+									<p className="text-sm">
+										PostgreSQL future grants apply to objects created by the
+										database owner in the public schema. Ownership cannot be
+										revoked through a permission preset.
+									</p>
+								</Card>
+							)}
+							{(tab === 'overview' || tab === 'settings') && (
+								<Card title="Delete database">
+									<p>
+										Deletion permanently removes this database. No verified
+										recovery point is available. Associated applications must be
+										detached first.
+									</p>
+									<Button
+										variant="outline"
+										disabled={busy}
+										onClick={() => setConfirmation('database')}
+									>
+										Review deletion
+									</Button>
+								</Card>
+							)}
 						</>
 					)}
 					{!logical && (

@@ -121,7 +121,13 @@ export function FleetSummaryMetrics() {
 	);
 }
 
-export function FleetManagementPanels() {
+export function FleetManagementPanels({
+	selectedServers: controlledSelectedServers,
+	showInventoryTable = true,
+}: {
+	selectedServers?: string[];
+	showInventoryTable?: boolean;
+} = {}) {
 	const client = useQueryClient();
 	const [groupFilter, setGroupFilter] = useState('');
 	const [labelKeyFilter, setLabelKeyFilter] = useState('');
@@ -131,6 +137,7 @@ export function FleetManagementPanels() {
 	const [renameTargetId, setRenameTargetId] = useState('');
 	const [renameValue, setRenameValue] = useState('');
 	const [selectedServers, setSelectedServers] = useState<string[]>([]);
+	const activeSelectedServers = controlledSelectedServers ?? selectedServers;
 	const [fleetOpType, setFleetOpType] = useState<
 		'reconcile_status' | 'rotate_credentials' | 'security_sync' | 'proxy_check'
 	>('reconcile_status');
@@ -217,7 +224,7 @@ export function FleetManagementPanels() {
 				await runFleetOperation({
 					data: {
 						type: fleetOpType,
-						serverIds: selectedServers,
+						serverIds: activeSelectedServers,
 						rolloutStrategy,
 						concurrencyLimit,
 						idempotencyKey: crypto.randomUUID(),
@@ -414,77 +421,86 @@ export function FleetManagementPanels() {
 				)}
 			</Card>
 
-			<Card
-				title="Fleet inventory & telemetry"
-				description="Connection state, transport, labels, capacity, and security/backup health across servers."
-			>
-				<DataTable
-					rows={servers}
-					columns={[
-						{
-							key: 'select',
-							label: 'Select',
-							value: (row) => (selectedServers.includes(row.id) ? 'Selected' : ''),
-							render: (row) => (
-								<input
-									type="checkbox"
-									aria-label={`Select ${row.name}`}
-									checked={selectedServers.includes(row.id)}
-									onChange={() => toggleServer(row.id)}
-								/>
-							),
-						},
-						{
-							key: 'name',
-							label: 'Server',
-							value: (row) => row.name,
-							render: (row) => (
-								<NavLink href={`/servers/${row.id}`} className="font-medium">
-									{row.name}
-								</NavLink>
-							),
-						},
-						{
-							key: 'state',
-							label: 'Connection',
-							value: (row) => row.connectionState,
-							render: (row) => <Badge status={row.connectionState} />,
-						},
-						{
-							key: 'transport',
-							label: 'Transport',
-							value: (row) =>
-								`${row.transportMode} · ${row.agentVersion ?? 'unknown'}`,
-						},
-						{
-							key: 'capacity',
-							label: 'Capacity',
-							value: (row) =>
-								row.telemetry.cpuCores == null
-									? 'Unavailable'
-									: `${row.telemetry.cpuCores} CPU · ${formatGiB(row.telemetry.memoryAvailableBytes)} free`,
-						},
-						{
-							key: 'labels',
-							label: 'Labels',
-							value: (row) =>
-								Object.entries(row.labels)
-									.map(([k, v]) => `${k}=${v}`)
-									.join(', ') || 'None',
-						},
-						{
-							key: 'health',
-							label: 'Backups / Security',
-							value: (row) => `${row.backupHealth} / ${row.securityHealth}`,
-						},
-					]}
-				/>
-			</Card>
+			{showInventoryTable && (
+				<Card
+					title="Fleet inventory & telemetry"
+					description="Connection state, transport, labels, capacity, and security/backup health across servers."
+				>
+					<DataTable
+						rows={servers}
+						columns={[
+							{
+								key: 'select',
+								label: 'Select',
+								value: (row) =>
+									activeSelectedServers.includes(row.id) ? 'Selected' : '',
+								render: (row) => (
+									<input
+										type="checkbox"
+										aria-label={`Select ${row.name}`}
+										checked={activeSelectedServers.includes(row.id)}
+										onChange={() => toggleServer(row.id)}
+									/>
+								),
+							},
+							{
+								key: 'name',
+								label: 'Server',
+								value: (row) => row.name,
+								render: (row) => (
+									<NavLink href={`/servers/${row.id}`} className="font-medium">
+										{row.name}
+									</NavLink>
+								),
+							},
+							{
+								key: 'state',
+								label: 'Connection',
+								value: (row) => row.connectionState,
+								render: (row) => <Badge status={row.connectionState} />,
+							},
+							{
+								key: 'transport',
+								label: 'Transport',
+								value: (row) =>
+									`${row.transportMode} · ${row.agentVersion ?? 'unknown'}`,
+							},
+							{
+								key: 'capacity',
+								label: 'Capacity',
+								value: (row) =>
+									row.telemetry.cpuCores == null
+										? 'Unavailable'
+										: `${row.telemetry.cpuCores} CPU · ${formatGiB(row.telemetry.memoryAvailableBytes)} free`,
+							},
+							{
+								key: 'labels',
+								label: 'Labels',
+								value: (row) =>
+									Object.entries(row.labels)
+										.map(([k, v]) => `${k}=${v}`)
+										.join(', ') || 'None',
+							},
+							{
+								key: 'health',
+								label: 'Backups / Security',
+								value: (row) => `${row.backupHealth} / ${row.securityHealth}`,
+							},
+						]}
+					/>
+				</Card>
+			)}
 
 			<Card
 				title="Fleet operations"
 				description="Run controlled, audited operations across selected servers with parent/child progress and partial-failure visibility."
 			>
+				{!showInventoryTable && activeSelectedServers.length === 0 && (
+					<p className="mb-3 text-xs text-muted-foreground">
+						Select one or more servers from the Servers table above to run a fleet
+						operation.
+					</p>
+				)}
 				<div className="grid sm:grid-cols-3 gap-3 mb-4">
 					<label className="text-sm space-y-1">
 						<span className="text-muted-foreground block">Operation</span>
@@ -530,11 +546,11 @@ export function FleetManagementPanels() {
 					</label>
 				</div>
 				<Button
-					disabled={selectedServers.length === 0 || runFleetOpMutation.isPending}
+					disabled={activeSelectedServers.length === 0 || runFleetOpMutation.isPending}
 					onClick={() => runFleetOpMutation.mutate()}
 				>
-					Run on {selectedServers.length} selected server
-					{selectedServers.length === 1 ? '' : 's'}
+					Run on {activeSelectedServers.length} selected server
+					{activeSelectedServers.length === 1 ? '' : 's'}
 				</Button>
 
 				{(fleetOpsQuery.data ?? []).length > 0 && (

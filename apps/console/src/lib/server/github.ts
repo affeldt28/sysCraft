@@ -115,7 +115,7 @@ export async function beginGithub(actor: string, organization?: string) {
 			name: `SysCraft ${new URL(origin).hostname}`.slice(0, 34),
 			url: origin,
 			redirect_url: `${origin}/api/github/callback`,
-			setup_url: `${origin}/settings`,
+			setup_url: `${origin}/settings/api`,
 			public: false,
 			hook_attributes: { url: `${origin}/api/github/webhook`, active: true },
 			default_permissions: { contents: 'read', metadata: 'read' },

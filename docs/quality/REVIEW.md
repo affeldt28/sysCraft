@@ -101,9 +101,9 @@
 | `/databases/instances/` | `databases.instances.index.tsx` | Pending | Managed instances list |
 | `/databases/instances/new` | `databases.instances.new.tsx` | Pending | Create managed instance |
 | `/databases/instances/$instanceId` | `databases.instances.$instanceId.tsx` | Pending | Instance detail |
-| `/databases/$databaseId/` | `databases.$databaseId.index.tsx` | Confirmed | Shares identical view with settings/users (`F-029`) |
-| `/databases/$databaseId/settings` | `databases.$databaseId.settings.tsx` | Confirmed | Identical props to index (`F-029`) |
-| `/databases/$databaseId/users` | `databases.$databaseId.users.tsx` | Confirmed | Identical props to index (`F-029`) |
+| `/databases/$databaseId/` | `databases.$databaseId.index.tsx` | Verified | Tabbed database detail overview + `Database detail sections` navigation (`F-024`) |
+| `/databases/$databaseId/settings` | `databases.$databaseId.settings.tsx` | Verified | Dedicated database connection/storage/deletion settings tab (`F-024`) |
+| `/databases/$databaseId/users` | `databases.$databaseId.users.tsx` | Verified | Dedicated application users, permissions, and user creation tab (`F-024`) |
 | `/databases/$databaseId/backups` | `databases.$databaseId.backups.tsx` | Pending | Database backups |
 
 ### Backups (4)
@@ -134,7 +134,7 @@
 ### Servers & Reverse Proxy (8)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/servers/` | `servers.index.tsx` | Pending | Servers & fleet overview |
+| `/servers/` | `servers.index.tsx` | Verified | Unified single-link live servers table with selection wiring to Fleet operations (`F-028`) |
 | `/servers/new` | `servers.new.tsx` | Pending | Register / enroll server |
 | `/servers/$serverId/` | `servers.$serverId.index.tsx` | Pending | Server overview |
 | `/servers/$serverId/metrics` | `servers.$serverId.metrics.tsx` | Pending | Server metrics charts |
@@ -159,12 +159,12 @@
 ### Settings (9)
 | Route | File | Review Status | Notes |
 | --- | --- | --- | --- |
-| `/settings/` | `settings.index.tsx` | Confirmed | All 6 settings subroutes render identical view (`F-028`) |
-| `/settings/general` | `settings.general.tsx` | Confirmed | Identical view (`F-028`) |
-| `/settings/account` | `settings.account.tsx` | Confirmed | Identical view (`F-028`) |
-| `/settings/appearance` | `settings.appearance.tsx` | Confirmed | Identical view (`F-028`) |
-| `/settings/api` | `settings.api.tsx` | Confirmed | Identical view (`F-028`) |
-| `/settings/advanced` | `settings.advanced.tsx` | Confirmed | Identical view (`F-028`) |
+| `/settings/` | `settings.index.tsx` | Verified | Section-aware `LiveSettings` (`general`), expanded `settingsTabs` (`F-024`) |
+| `/settings/general` | `settings.general.tsx` | Verified | Section-aware `LiveSettings` (`general`) (`F-024`) |
+| `/settings/account` | `settings.account.tsx` | Verified | Section-aware `LiveSettings` (`account`) (`F-024`) |
+| `/settings/appearance` | `settings.appearance.tsx` | Verified | Section-aware `LiveSettings` (`appearance`) (`F-024`) |
+| `/settings/api` | `settings.api.tsx` | Verified | Section-aware `LiveSettings` (`api`, GitHub integration + callback redirect) (`F-024`) |
+| `/settings/advanced` | `settings.advanced.tsx` | Verified | Section-aware `LiveSettings` (`advanced`) (`F-024`) |
 | `/settings/users` | `settings.users.tsx` | Verified | Sidebar active matching fixed (`6aef0cd`); role badge status mapping fixed (`1e3453a`) |
 | `/settings/about` | `settings.about.tsx` | Pending | About SysCraft |
 | `/settings/credits` | `settings.credits.tsx` | Pending | Contributors & AI share |
@@ -234,13 +234,13 @@
 | `F-020` | P1 | UX / Feedback | `shared/ui.tsx:458` toasts never auto-dismiss, show `<Check>` and `role="status"` on errors, and overwrite concurrent messages. | Typed success/error/info toasts (`role="alert"` + alert icon for errors, persistent errors, 5s auto-dismiss for success/info). | Verified | `1e3453a` |
 | `F-021` | P1 | UX / Status Badges | `Badge` misses `Succeeded`/`Active`/`Online`/`Disabled` etc.; `users-roles.tsx:624` renders `Connected`/`Pending` for role type; `maintenance.tsx:170` renders `Succeeded`/`Stopped`. | Complete semantic status map + optional `tone` prop; fix mislabeled badges. | Verified | `1e3453a` |
 | `F-022` | P2 | UX / Tables & Forms | `DataTable` defaults to 5 rows, uses `SearchableSelect` for 3 page sizes, doesn't rotate sort chevron, evaluates `actions(row)` twice; `FieldsForm` uses hardcoded `text-emerald-600`, ignores updated `initial`, lacks dirty reset. | Default 10 rows (`[10,25,50]`), `NativeSelect`, rotate sort chevron, single `actions` call, resync clean `FieldsForm` + semantic tokens. | Verified | `1e3453a` |
-| `F-023` | P2 | Duplication / Frontend | 9x local `Field`, 11x hand-coded error alerts, 7x drifted website `<Tabs>`, custom inline SVGs, duplicated formatters/copy buttons, unused `charts.tsx`. | Shared `FormField`, `INPUT_CLASS`, `ErrorState`/`LoadingState`, `WebsiteTabs`, `siteType`-aware `HostingTools`, `format.ts`, `CopyButton`, remove unused `charts.tsx`. | Verified | Pending commit |
-| `F-024` | P1 | UX / Routes | 6 Settings subroutes render identical view (`live.tsx:723`); 3 Database detail subroutes render identical view (`database-hosting.tsx:43`); `HostingTools` shows WordPress card on non-WP sites (`website-hosting.tsx:2192`); `website-cloning.tsx` omits tabs. | Section-aware `LiveSettings`, tab-aware `DatabaseHosting`, `siteType`-aware `HostingTools` and `WebsiteTabs`. | Confirmed | - |
+| `F-023` | P2 | Duplication / Frontend | 9x local `Field`, 11x hand-coded error alerts, 7x drifted website `<Tabs>`, custom inline SVGs, duplicated formatters/copy buttons, unused `charts.tsx`. | Shared `FormField`, `INPUT_CLASS`, `ErrorState`/`LoadingState`, `WebsiteTabs`, `siteType`-aware `HostingTools`, `format.ts`, `CopyButton`, remove unused `charts.tsx`. | Verified | `e7a605b` |
+| `F-024` | P1 | UX / Routes | 6 Settings subroutes render identical view (`live.tsx:723`); 3 Database detail subroutes render identical view (`database-hosting.tsx:43`); `HostingTools` shows WordPress card on non-WP sites (`website-hosting.tsx:2192`); `website-cloning.tsx` omits tabs. | Section-aware `LiveSettings`, tab-aware `DatabaseHosting`, `siteType`-aware `HostingTools` and `WebsiteTabs`, matching GitHub setup/callback URLs. | Verified | Pending commit |
 | `F-025` | P1 | UX / Dashboard & Cache | Overview lacks Refresh / quick actions & freezes staleness (`live.tsx:92`); mutations miss invalidations in `docker-management`, `backup-hosting`, `database-hosting`, `github`, `security-*`. | Add Refresh/quick actions, live staleness timer, complete query invalidations & centralized keys. | Confirmed | - |
 | `F-026` | P1 | Accessibility & Safety | `website-files.tsx:279` hidden file input unreachable via keyboard; file editor & dirty forms lack unsaved-changes guard; 7 inconsistent inline phrase confirmations. | Keyboard-accessible file upload, `beforeunload` + navigation/switch confirmation, shared `ConfirmPhraseDialog`, decompose monolithic `backup-hosting`/`website-hosting`. | Confirmed | - |
 | `F-027` | P2 | Docs & Tooling | 11 discrepancies in `docs/{configuration-reference,release-engineering,operations-and-upgrades,docker-management,design-system}.md`; stale `deploy-setup.ts`. | Align docs with verified implementation and clean stale `deploy-setup.ts`. | Confirmed | - |
-| `F-028` | P1 | UX & E2E / Servers | `/servers` (`LiveServers`) renders two separate server tables (`LiveServers` + `FleetOverview` below) with conflicting status (`Connected` vs `Unknown`), raw ISO timestamps, and breaks `monitoring.spec.ts:19` strict mode. | Unify `/servers` inventory into one authoritative live table with formatted timestamps and organized Fleet subsections. | Confirmed | - |
-| `F-029` | P1 | Reliability & UX / Console | `server/infrastructure.ts:register()` does not map PG `23505` unique violation to `conflict`, showing `"internal error"` on duplicate `endpointRef`; `phase12.spec.ts` also fails when an existing server occupies `local`. | Map unique constraint error to `ControlError('conflict')` with unit test and make `phase12.spec.ts` reuse any existing registered server. | Confirmed | - |
+| `F-028` | P1 | UX & E2E / Servers | `/servers` (`LiveServers`) renders two separate server tables (`LiveServers` + `FleetOverview` below) with conflicting status (`Connected` vs `Unknown`), raw ISO timestamps, and breaks `monitoring.spec.ts:19` strict mode. | Unify `/servers` inventory into one authoritative live table with formatted timestamps, selection wiring, and `showInventoryTable={false}` on embedded `FleetManagementPanels`. | Verified | Pending commit |
+| `F-029` | P1 | Reliability & UX / Console | `server/infrastructure.ts:register()` does not map PG `23505` unique violation to `conflict`, showing `"internal error"` on duplicate `endpointRef`; `phase12.spec.ts` also fails when an existing server occupies `local`. | Check existing `endpointRef` & map PG `23505` to `ControlError('conflict')` with PGlite unit test; update `phase12.spec.ts` to reuse any existing registered server. | Verified | Pending commit |
 | `F-030` | P1 | Accessibility / Navigation | `NavLink` in breadcrumbs and nested routes inherits TanStack Router prefix matching, emitting multiple `<nav> a[aria-current="page"]` elements across nearly all routes. | Pass `activeOptions={{ exact: true }}` to ancestor/nav `NavLink` elements so `aria-current="page"` marks only the exact current page. | Verified | `6aef0cd` |
 
 ---
@@ -269,5 +269,6 @@ Captured inside the development container via `bun ops/testing/perf-baseline.ts`
 - **Baseline established:** `cd2e4918e047fe0b82779d36b1b093224b433f6f` (checks, lint, check-types, tests, build passing).
 - **Workstream 4 Live E2E & Route Exploration:** `brand.spec.ts` 12/12 passed (`4` fixture-gated specs skipped); `monitoring.spec.ts:19` failed (`F-028`) and `phase12.spec.ts:43` failed (`F-029`); interactive Chromium crawl across 38 console routes at `1440x900` and `375x812` showed `0` page errors and `0` horizontal overflow (`0px`), confirming `F-017`, `F-018`, `F-024` and uncovering `F-030`.
 - **Workstream 5C Verification (container):** `check_identity.py` (`0` references), Biome `410` files clean, `@syscraft/console` `check-types` clean, Vitest `72 passed (72)` test files, production `bun run build` clean.
+- **Workstream 6A Verification (container):** `check_identity.py` (`0` references), Biome `412` files clean, `@syscraft/console` `check-types` clean, Vitest `74 passed (74)` test files / `183 passed (183)` tests (including `live.test.tsx`, `database-hosting.test.tsx`, `infrastructure.test.ts`), production `bun run build` clean.
 - **Independent Review Pass 1:** Pending.
 - **Independent Review Pass 2:** Pending.

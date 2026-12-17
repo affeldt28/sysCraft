@@ -19,7 +19,7 @@ export const Route = createFileRoute('/api/github/callback')({
 					return new Response(null, {
 						status: 303,
 						headers: {
-							location: '/settings?github=connected',
+							location: '/settings/api?github=connected',
 							'cache-control': 'no-store',
 						},
 					});

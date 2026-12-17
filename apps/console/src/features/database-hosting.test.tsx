@@ -7,7 +7,22 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ command: vi.fn(), logical: vi.fn(), reveal: vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({
 	useNavigate: () => vi.fn(),
-	Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+	Link: ({
+		children,
+		to,
+		activeOptions: _activeOptions,
+		activeProps: _activeProps,
+		...props
+	}: {
+		children: ReactNode;
+		to: string;
+		activeOptions?: unknown;
+		activeProps?: unknown;
+	}) => (
+		<a href={to} {...props}>
+			{children}
+		</a>
+	),
 }));
 vi.mock('./docker-management', () => ({ OperationPanel: () => <p>Persisted operations</p> }));
 vi.mock('@/lib/databases.functions', () => ({
@@ -25,7 +40,14 @@ vi.mock('@/lib/databases.functions', () => ({
 				cpuCores: 1,
 				memoryMib: 512,
 				maxConnections: 50,
-				databases: [],
+				databases: [
+					{
+						id: 'db-1',
+						name: 'app_production',
+						observedState: 'ready',
+						ownerUserId: null,
+					},
+				],
 				users: [],
 				associations: [],
 				grants: [],
@@ -146,4 +168,31 @@ it('submits only selected MariaDB privileges through custom permissions', async 
 		}),
 	);
 	expect(screen.queryByRole('checkbox', { name: /SUPER|GRANT OPTION/ })).toBeNull();
+});
+
+it('partitions logical database views across Overview, Users & Permissions, and Settings tabs', async () => {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const { rerender } = render(
+		<QueryClientProvider client={client}>
+			<DatabaseHosting databaseId="db-1" tab="users" />
+		</QueryClientProvider>,
+	);
+	await screen.findByRole('heading', { name: 'app_production' });
+	expect(
+		screen.getByRole('link', { name: 'Users & Permissions' }).getAttribute('aria-current'),
+	).toBe('page');
+	expect(screen.getByRole('heading', { name: 'Database permissions' })).toBeTruthy();
+	expect(screen.queryByRole('heading', { name: 'Delete database' })).toBeNull();
+
+	rerender(
+		<QueryClientProvider client={client}>
+			<DatabaseHosting databaseId="db-1" tab="settings" />
+		</QueryClientProvider>,
+	);
+	expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe(
+		'page',
+	);
+	expect(screen.getByRole('heading', { name: 'Private connection' })).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'Delete database' })).toBeTruthy();
+	expect(screen.queryByRole('heading', { name: 'Database permissions' })).toBeNull();
 });
