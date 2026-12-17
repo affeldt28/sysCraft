@@ -11,6 +11,8 @@
 			"**",
 			"!dist",
 			"!**/*.svg",
+			"!**/src/paraglide/**",
+			"!**/project.inlang/cache/**",
 			"!**/routeTree.gen.ts"
 		]
 	},

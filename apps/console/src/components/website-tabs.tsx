@@ -1,3 +1,4 @@
+import { m } from '@/paraglide/messages';
 import { Tabs } from './shared/ui';
 
 export type WebsiteTab =
@@ -55,6 +56,35 @@ export function getWebsiteTabNames(siteType?: string): Exclude<WebsiteTab, 'clon
 	];
 }
 
+function getWebsiteTabLabel(tab: Exclude<WebsiteTab, 'clone'>): string {
+	switch (tab) {
+		case 'overview':
+			return m.nav_overview();
+		case 'domains':
+			return m.nav_domains();
+		case 'wordpress':
+			return m.nav_wordpress();
+		case 'staging':
+			return m.nav_staging();
+		case 'maintenance':
+			return m.nav_maintenance();
+		case 'deployments':
+			return m.nav_deployments();
+		case 'environments':
+			return m.nav_environments();
+		case 'files':
+			return m.nav_files();
+		case 'security':
+			return m.nav_security();
+		case 'settings':
+			return m.nav_settings();
+		case 'logs':
+			return m.nav_logs();
+		case 'activity':
+			return m.nav_activity();
+	}
+}
+
 export function WebsiteTabs({
 	id,
 	active,
@@ -72,9 +102,9 @@ export function WebsiteTabs({
 	return (
 		<Tabs
 			active={activeHref}
-			label="Website sections"
+			label={m.website_sections_label()}
 			items={tabNames.map((v) => ({
-				label: v === 'wordpress' ? 'WordPress' : v[0]!.toUpperCase() + v.slice(1),
+				label: getWebsiteTabLabel(v),
 				href: `/websites/${id}${v === 'overview' ? '' : `/${v}`}`,
 			}))}
 		/>

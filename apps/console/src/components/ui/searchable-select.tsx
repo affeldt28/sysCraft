@@ -9,6 +9,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { m } from '@/paraglide/messages';
 import { Icon } from './icon';
 
 // Search belongs in a named dialog, with options inside their own listbox.
@@ -113,7 +114,7 @@ export function SearchableSelect({
 						data-slot="searchable-select-trigger"
 						className={`inline-flex min-h-9 max-w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-input bg-background px-[11px] py-[7px] text-left text-[13px] text-foreground aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:last-child]:shrink-0 [label.block>&]:mt-2 [label.block>&]:flex [label.block>&]:w-full ${className ?? ''}`}
 					>
-						<span>{selected?.label ?? 'Select an option'}</span>
+						<span>{selected?.label ?? m.select_placeholder()}</span>
 						<span aria-hidden="true">
 							<Icon name="chevron-down" size={14} />
 						</span>
@@ -123,7 +124,7 @@ export function SearchableSelect({
 					<Popover.Content
 						id={popupId}
 						role="dialog"
-						aria-label={label ? `${label} options` : 'Select options'}
+						aria-label={label ? m.select_options_for({ label }) : m.select_options()}
 						align="start"
 						sideOffset={5}
 						collisionPadding={12}
@@ -137,8 +138,8 @@ export function SearchableSelect({
 							<Icon name="search" size={15} />
 							<input
 								ref={input}
-								aria-label="Search options"
-								placeholder="Search…"
+								aria-label={m.select_search_aria()}
+								placeholder={m.select_search_placeholder()}
 								value={search}
 								onChange={(event) => setSearch(event.target.value)}
 								onKeyDown={navigate}
@@ -147,7 +148,9 @@ export function SearchableSelect({
 						<div
 							ref={list}
 							role="listbox"
-							aria-label={label ? `Available ${label}` : 'Available options'}
+							aria-label={
+								label ? m.select_available_for({ label }) : m.select_available()
+							}
 							className="max-h-[260px] overflow-y-auto p-1"
 							onKeyDown={navigate}
 						>
@@ -177,7 +180,7 @@ export function SearchableSelect({
 									aria-disabled="true"
 									className="px-3 py-5 text-center text-[13px] text-muted-foreground"
 								>
-									<p role="status">No results found</p>
+									<p role="status">{m.select_no_results()}</p>
 								</div>
 							)}
 						</div>
@@ -213,7 +216,7 @@ export function SearchableSelect({
 					role="alert"
 					className="rounded-md border border-destructive/25 bg-danger-surface px-3 py-2.5 text-xs text-destructive mt-2"
 				>
-					Choose an option.
+					{m.select_required()}
 				</p>
 			)}
 		</>

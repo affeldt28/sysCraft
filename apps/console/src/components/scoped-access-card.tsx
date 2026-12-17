@@ -13,6 +13,7 @@ import {
 	getUsers,
 	upsertRoleAssignment,
 } from '@/lib/users.functions';
+import { m } from '@/paraglide/messages';
 
 export function ScopedAccessCard({
 	scopeType,
@@ -77,7 +78,7 @@ function ScopedAccessCardContent({
 	const assignMut = useMutation({
 		mutationFn: async () => {
 			if (!selectedUserId || !selectedRoleId) {
-				throw new Error('Choose both a user and a role.');
+				throw new Error(m.access_error_choose_both());
 			}
 			const payload =
 				scopeType === 'project'
@@ -100,7 +101,7 @@ function ScopedAccessCardContent({
 				cache.invalidateQueries({ queryKey: ['scoped-access', scopeType, targetId] }),
 				cache.invalidateQueries({ queryKey: ['rbac-users'] }),
 			]);
-			notify('Role assignment saved.');
+			notify(m.access_saved());
 		},
 	});
 
@@ -112,20 +113,22 @@ function ScopedAccessCardContent({
 				cache.invalidateQueries({ queryKey: ['scoped-access', scopeType, targetId] }),
 				cache.invalidateQueries({ queryKey: ['rbac-users'] }),
 			]);
-			notify('Role assignment removed.');
+			notify(m.access_removed());
 		},
 	});
 
 	const direct = accessQuery.data?.direct ?? [];
 	const inherited = accessQuery.data?.inherited ?? [];
+	const scopeLabel =
+		scopeType === 'project' ? m.access_scope_project() : m.access_scope_website();
 
 	return (
 		<Card
-			title="Team & access"
+			title={m.access_card_title()}
 			description={
 				scopeType === 'project'
-					? 'Assign users (for example as Webmaster or a custom role) to manage all websites in this project.'
-					: 'Assign users to this single website. Direct site assignments override project or global roles for this site.'
+					? m.access_card_desc_project()
+					: m.access_card_desc_website()
 			}
 		>
 			{accessQuery.error && (
@@ -142,7 +145,9 @@ function ScopedAccessCardContent({
 			<div className="space-y-4">
 				{direct.length === 0 ? (
 					<p className="text-sm text-muted-foreground">
-						No direct {scopeType === 'project' ? 'project' : 'website'} assignments yet.
+						{scopeType === 'project'
+							? m.access_empty_project()
+							: m.access_empty_website()}
 					</p>
 				) : (
 					<div className="divide-y rounded-md border">
@@ -168,9 +173,13 @@ function ScopedAccessCardContent({
 										disabled={removeMut.isPending}
 										onClick={() =>
 											confirm({
-												title: 'Remove role assignment?',
-												message: `${entry.userName} will lose their direct ${entry.roleName} role for this ${scopeType}.`,
-												label: 'Remove',
+												title: m.access_confirm_title(),
+												message: m.access_confirm_message({
+													user: entry.userName,
+													role: entry.roleName,
+													scope: scopeLabel,
+												}),
+												label: m.common_remove(),
 												action: async () => {
 													await removeMut.mutateAsync(entry.id);
 												},
@@ -178,7 +187,7 @@ function ScopedAccessCardContent({
 										}
 									>
 										<X size={14} aria-hidden="true" />
-										Remove
+										{m.common_remove()}
 									</Button>
 								</div>
 							</div>
@@ -190,7 +199,7 @@ function ScopedAccessCardContent({
 					<div className="space-y-2">
 						<p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
 							<ShieldCheck size={14} aria-hidden="true" />
-							Inherited from project
+							{m.access_inherited_from_project()}
 						</p>
 						<div className="divide-y rounded-md border bg-muted/20">
 							{inherited.map((entry) => (
@@ -206,7 +215,9 @@ function ScopedAccessCardContent({
 											({entry.userEmail})
 										</span>
 									</div>
-									<Badge status={`${entry.roleName} · project`} />
+									<Badge
+										status={m.access_inherited_badge({ role: entry.roleName })}
+									/>
 								</div>
 							))}
 						</div>
@@ -215,10 +226,7 @@ function ScopedAccessCardContent({
 
 				<div className="border-t pt-4">
 					{assignableUsers.length === 0 ? (
-						<p className="text-xs text-muted-foreground">
-							No non-admin users exist yet. Create users under Settings → Users &amp;
-							Roles to assign scoped access.
-						</p>
+						<p className="text-xs text-muted-foreground">{m.access_no_users()}</p>
 					) : (
 						<form
 							className="flex flex-wrap items-end gap-3"
@@ -228,9 +236,11 @@ function ScopedAccessCardContent({
 							}}
 						>
 							<label className="min-w-50 flex-1 space-y-1 text-xs">
-								<span className="font-medium text-muted-foreground">User</span>
+								<span className="font-medium text-muted-foreground">
+									{m.access_user_label()}
+								</span>
 								<SearchableSelect
-									aria-label="Team member"
+									aria-label={m.access_user_aria()}
 									value={selectedUserId}
 									onChange={(event) => setSelectedUserId(event.target.value)}
 									required
@@ -244,10 +254,12 @@ function ScopedAccessCardContent({
 							</label>
 							<label className="min-w-45 flex-1 space-y-1 text-xs">
 								<span className="font-medium text-muted-foreground">
-									{scopeType === 'project' ? 'Project role' : 'Website role'}
+									{scopeType === 'project'
+										? m.access_project_role_label()
+										: m.access_website_role_label()}
 								</span>
 								<SearchableSelect
-									aria-label="Scoped role"
+									aria-label={m.access_role_aria()}
 									value={selectedRoleId}
 									onChange={(event) => setSelectedRoleId(event.target.value)}
 									required
@@ -260,7 +272,7 @@ function ScopedAccessCardContent({
 								</SearchableSelect>
 							</label>
 							<Button type="submit" disabled={assignMut.isPending || !selectedUserId}>
-								{assignMut.isPending ? 'Saving…' : 'Assign role'}
+								{assignMut.isPending ? m.common_saving() : m.access_assign_role()}
 							</Button>
 						</form>
 					)}

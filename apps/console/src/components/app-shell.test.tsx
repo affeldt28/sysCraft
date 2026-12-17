@@ -160,6 +160,7 @@ describe('AppShell navigation, breadcrumbs, search palette, and user menu', () =
 		expect(items.map((el) => el.textContent)).toEqual([
 			'Profile settings',
 			'Workspace preferences',
+			'Switch to Deutsch',
 			'Sign out',
 		]);
 		await user.keyboard('{Escape}');

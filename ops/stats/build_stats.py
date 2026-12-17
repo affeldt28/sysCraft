@@ -41,6 +41,7 @@ EXCLUDED_DIRS = {
     "node_modules",
     "target",
     "dist",
+    "paraglide",
     "__pycache__",
     "test-results",
     "playwright-report",

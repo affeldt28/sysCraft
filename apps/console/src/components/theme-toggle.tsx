@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun } from '@/components/ui/icons';
+import { m } from '@/paraglide/messages';
 import { Button } from './ui/button';
 import { NativeSelect } from './ui/native-select';
 
@@ -67,7 +68,7 @@ export function ThemeToggle() {
 			disabled={!ready}
 			size="icon"
 			onClick={() => update(dark ? 'light' : 'dark')}
-			aria-label={dark ? 'Use light theme' : 'Use dark theme'}
+			aria-label={dark ? m.theme_use_light() : m.theme_use_dark()}
 		>
 			{dark ? <Sun size={16} /> : <Moon size={16} />}
 		</Button>
@@ -78,13 +79,13 @@ export function ThemeSelect() {
 	return (
 		<NativeSelect
 			disabled={!ready}
-			aria-label="Theme preference"
+			aria-label={m.theme_preference_label()}
 			value={theme}
 			onChange={(event) => update(event.target.value as Theme)}
 		>
-			<option value="system">System</option>
-			<option value="light">Light</option>
-			<option value="dark">Dark</option>
+			<option value="system">{m.theme_system()}</option>
+			<option value="light">{m.theme_light()}</option>
+			<option value="dark">{m.theme_dark()}</option>
 		</NativeSelect>
 	);
 }

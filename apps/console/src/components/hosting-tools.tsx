@@ -1,53 +1,59 @@
 import { Activity, ArrowUpRight, Globe, Settings, Shield, Terminal } from '@/components/ui/icons';
+import { m } from '@/paraglide/messages';
 import { NavLink } from './shared/ui';
-
-const tools = [
-	{
-		label: 'Hosting & domains',
-		description: 'Domains and aliases',
-		page: 'domains',
-		icon: Globe,
-	},
-	{
-		label: 'WordPress',
-		description: 'Manage your installation',
-		page: 'wordpress',
-		icon: Terminal,
-	},
-	{
-		label: 'Deployments',
-		description: 'Builds and revisions',
-		page: 'deployments',
-		icon: ArrowUpRight,
-	},
-	{ label: 'Security', description: 'Protection and access', page: 'security', icon: Shield },
-	{
-		label: 'Hosting settings',
-		description: 'PHP and runtime settings',
-		page: 'settings',
-		icon: Settings,
-	},
-	{ label: 'Logs', description: 'Requests and diagnostics', page: 'logs', icon: Activity },
-];
 
 export function HostingTools({ id, siteType }: { id: string; siteType?: string }) {
 	const isGit = siteType === 'git-static' || siteType === 'git-docker';
-	const visibleTools = tools
-		.filter((tool) => {
-			if (tool.page === 'wordpress') return !siteType || siteType === 'wordpress';
-			if (tool.page === 'deployments') return isGit;
-			if (tool.page === 'security') return !isGit;
-			return true;
-		})
-		.map((tool) =>
-			tool.page === 'settings' && isGit
-				? { ...tool, description: 'Runtime and build settings' }
-				: tool,
-		);
+	const tools = [
+		{
+			label: m.website_tool_domains_label(),
+			description: m.website_tool_domains_desc(),
+			page: 'domains',
+			icon: Globe,
+		},
+		{
+			label: m.website_tool_wp_label(),
+			description: m.website_tool_wp_desc(),
+			page: 'wordpress',
+			icon: Terminal,
+		},
+		{
+			label: m.website_tool_deployments_label(),
+			description: m.website_tool_deployments_desc(),
+			page: 'deployments',
+			icon: ArrowUpRight,
+		},
+		{
+			label: m.website_tool_security_label(),
+			description: m.website_tool_security_desc(),
+			page: 'security',
+			icon: Shield,
+		},
+		{
+			label: m.website_tool_settings_label(),
+			description: isGit
+				? m.website_tool_settings_desc_git()
+				: m.website_tool_settings_desc_php(),
+			page: 'settings',
+			icon: Settings,
+		},
+		{
+			label: m.website_tool_logs_label(),
+			description: m.website_tool_logs_desc(),
+			page: 'logs',
+			icon: Activity,
+		},
+	];
+	const visibleTools = tools.filter((tool) => {
+		if (tool.page === 'wordpress') return !siteType || siteType === 'wordpress';
+		if (tool.page === 'deployments') return isGit;
+		if (tool.page === 'security') return !isGit;
+		return true;
+	});
 	return (
 		<section
 			className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] overflow-hidden rounded-lg border bg-card md:mb-6"
-			aria-label="Website management tools"
+			aria-label={m.website_tools_aria()}
 		>
 			{visibleTools.map((tool) => (
 				<NavLink

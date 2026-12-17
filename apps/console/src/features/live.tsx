@@ -12,6 +12,7 @@ import {
 	XAxis,
 	YAxis,
 } from 'recharts';
+import { LanguageSelect } from '@/components/language-select';
 import {
 	Badge,
 	Card,
@@ -44,6 +45,7 @@ import {
 	STALE_AFTER_MS,
 	unwrap,
 } from '@/lib/providers';
+import { m } from '@/paraglide/messages';
 import { visibleSettingsTabs } from './about';
 import { DockerLogs } from './docker-logs';
 import { LifecycleControls, OperationPanel, useOwnership } from './docker-management';
@@ -805,28 +807,35 @@ export function LiveAudit() {
 }
 export type SettingsSection = 'general' | 'appearance' | 'account' | 'api' | 'advanced';
 
-const settingsHeaderBySection: Record<SettingsSection, { title: string; description: string }> = {
-	general: {
-		title: 'Application settings',
-		description: 'Persistent control-plane configuration and active account session.',
-	},
-	appearance: {
-		title: 'Appearance',
-		description: 'Interface theme preference saved per browser.',
-	},
-	account: {
-		title: 'Account & session',
-		description: 'Signed-in identity, role summary, and session controls.',
-	},
-	api: {
-		title: 'Integrations & API',
-		description: 'External GitHub App integration and connected repositories.',
-	},
-	advanced: {
-		title: 'Advanced settings',
-		description: 'Control-plane diagnostics, enrollment, and operational links.',
-	},
-};
+function getSettingsHeader(section: SettingsSection): { title: string; description: string } {
+	switch (section) {
+		case 'general':
+			return {
+				title: 'Application settings',
+				description: 'Persistent control-plane configuration and active account session.',
+			};
+		case 'appearance':
+			return {
+				title: m.settings_appearance_title(),
+				description: m.settings_appearance_desc(),
+			};
+		case 'account':
+			return {
+				title: 'Account & session',
+				description: 'Signed-in identity, role summary, and session controls.',
+			};
+		case 'api':
+			return {
+				title: 'Integrations & API',
+				description: 'External GitHub App integration and connected repositories.',
+			};
+		case 'advanced':
+			return {
+				title: 'Advanced settings',
+				description: 'Control-plane diagnostics, enrollment, and operational links.',
+			};
+	}
+}
 
 const activeTabHrefBySection: Record<SettingsSection, string> = {
 	general: '/settings',
@@ -847,7 +856,7 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 		enabled: canManageSettings && (section === 'general' || section === 'advanced'),
 		queryFn: async () => unwrap(await getPreferences()),
 	});
-	const header = settingsHeaderBySection[section];
+	const header = getSettingsHeader(section);
 	const showAccountCard = section === 'general' || section === 'account';
 	return (
 		<>
@@ -897,15 +906,28 @@ export function LiveSettings({ section = 'general' }: { section?: SettingsSectio
 				</Card>
 			)}
 			{section === 'appearance' && (
-				<Card title="Appearance">
-					<div className="flex flex-wrap items-center justify-between gap-4">
-						<div>
-							<h3 className="text-sm font-medium">Theme</h3>
-							<p className="text-sm text-muted-foreground mt-1">
-								Choose light, dark or system. Saved on this device.
-							</p>
+				<Card title={m.settings_appearance_title()}>
+					<div className="divide-y">
+						<div className="flex flex-wrap items-center justify-between gap-4 pb-4">
+							<div>
+								<h3 className="text-sm font-medium">
+									{m.settings_appearance_theme()}
+								</h3>
+								<p className="text-sm text-muted-foreground mt-1">
+									{m.settings_appearance_theme_desc()}
+								</p>
+							</div>
+							<ThemeSelect />
 						</div>
-						<ThemeSelect />
+						<div className="flex flex-wrap items-center justify-between gap-4 pt-4">
+							<div>
+								<h3 className="text-sm font-medium">{m.lang_label()}</h3>
+								<p className="text-sm text-muted-foreground mt-1">
+									{m.lang_description()}
+								</p>
+							</div>
+							<LanguageSelect />
+						</div>
 					</div>
 				</Card>
 			)}

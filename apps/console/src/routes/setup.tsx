@@ -1,12 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/brand-logo';
+import { LanguageSelect } from '@/components/language-select';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { authClient } from '@/lib/auth-client';
 import { setupDevelopmentAdmin } from '@/lib/setup.functions';
+import { m } from '@/paraglide/messages';
 export const Route = createFileRoute('/setup')({ component: Setup });
 function Setup() {
 	const [hydrated, setHydrated] = useState(false);
@@ -17,14 +19,14 @@ function Setup() {
 		<main className="mx-auto w-full max-w-[460px] px-5 py-6 sm:px-6 sm:py-10 [&_h1]:text-2xl">
 			<div className="mb-6 flex items-center justify-between gap-4 sm:mb-10">
 				<BrandLogo presentation="auth" />
-				<ThemeToggle />
+				<div className="flex items-center gap-2">
+					<LanguageSelect />
+					<ThemeToggle />
+				</div>
 			</div>
 			<section className="rounded-lg border bg-card p-6">
-				<h1 className="text-2xl font-semibold">Welcome to SysCraft</h1>
-				<p className="text-muted-foreground my-4">
-					Create your local administrator to get started. Your account and settings stay
-					saved between restarts.
-				</p>
+				<h1 className="text-2xl font-semibold">{m.setup_title()}</h1>
+				<p className="text-muted-foreground my-4">{m.setup_description()}</p>
 				<form
 					method="post"
 					className="space-y-5"
@@ -46,16 +48,14 @@ function Setup() {
 							const login = await authClient.signIn.email({ email, password });
 							window.location.assign(login.error ? '/login' : '/');
 						} catch {
-							setError(
-								'Unable to complete setup. Try again or sign in if your account was already created.',
-							);
+							setError(m.setup_error_unavailable());
 						} finally {
 							setBusy(false);
 						}
 					}}
 				>
 					<FieldGroup>
-						<label htmlFor="name">Name</label>
+						<label htmlFor="name">{m.setup_name()}</label>
 						<Input
 							disabled={!hydrated}
 							id="name"
@@ -66,7 +66,7 @@ function Setup() {
 						/>
 					</FieldGroup>
 					<FieldGroup>
-						<label htmlFor="email">Email</label>
+						<label htmlFor="email">{m.auth_email()}</label>
 						<Input
 							disabled={!hydrated}
 							id="email"
@@ -77,7 +77,7 @@ function Setup() {
 						/>
 					</FieldGroup>
 					<FieldGroup>
-						<label htmlFor="password">Password</label>
+						<label htmlFor="password">{m.auth_password()}</label>
 						<Input
 							disabled={!hydrated}
 							id="password"
@@ -88,11 +88,11 @@ function Setup() {
 							maxLength={128}
 							required
 						/>
-						<p>At least 12 characters</p>
+						<p>{m.setup_password_hint()}</p>
 					</FieldGroup>
 					{error && <FieldError>{error}</FieldError>}
 					<Button type="submit" disabled={busy || !hydrated}>
-						{busy ? 'Creating administrator…' : 'Create administrator'}
+						{busy ? m.setup_creating() : m.setup_create()}
 					</Button>
 				</form>
 			</section>

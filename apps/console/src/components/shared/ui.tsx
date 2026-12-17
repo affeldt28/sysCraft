@@ -56,6 +56,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { m } from '@/paraglide/messages';
 import { type Confirmation, Feedback, type FeedbackTone } from './feedback-context';
 
 export function NavLink({
@@ -164,6 +165,60 @@ const BADGE_STATUS_TONES: Record<string, BadgeTone> = {
 	waiting: 'warning',
 };
 
+const BADGE_STATUS_LABELS: Record<string, () => string> = {
+	running: () => m.status_running(),
+	connected: () => m.status_connected(),
+	completed: () => m.status_completed(),
+	succeeded: () => m.status_succeeded(),
+	healthy: () => m.status_healthy(),
+	success: () => m.status_success(),
+	enabled: () => m.status_enabled(),
+	active: () => m.status_active(),
+	online: () => m.status_online(),
+	ready: () => m.status_ready(),
+	available: () => m.status_available(),
+	read: () => m.status_read(),
+	verified: () => m.status_verified(),
+	queued: () => m.status_queued(),
+	pending: () => m.status_pending(),
+	'read only': () => m.status_read_only(),
+	system: () => m.status_system(),
+	skipped: () => m.status_skipped(),
+	failed: () => m.status_failed(),
+	error: () => m.status_error(),
+	unhealthy: () => m.status_unhealthy(),
+	denied: () => m.status_denied(),
+	blocked: () => m.status_blocked(),
+	offline: () => m.status_offline(),
+	revoked: () => m.status_revoked(),
+	critical: () => m.status_critical(),
+	deleted: () => m.status_deleted(),
+	installing: () => m.status_installing(),
+	removing: () => m.status_removing(),
+	deploying: () => m.status_deploying(),
+	creating: () => m.status_creating(),
+	restoring: () => m.status_restoring(),
+	unavailable: () => m.status_unavailable(),
+	unread: () => m.status_unread(),
+	degraded: () => m.status_degraded(),
+	warning: () => m.status_warning(),
+	stale: () => m.status_stale(),
+	waiting: () => m.status_waiting(),
+	stopped: () => m.status_stopped(),
+	unknown: () => m.status_unknown(),
+	disabled: () => m.status_disabled(),
+	administrator: () => m.common_administrator(),
+	admin: () => m.status_admin(),
+	webmaster: () => m.status_webmaster(),
+	viewer: () => m.status_viewer(),
+	custom: () => m.status_custom(),
+	none: () => m.status_none(),
+};
+
+export function translateStatus(status: string): string {
+	return BADGE_STATUS_LABELS[status.toLowerCase()]?.() ?? status;
+}
+
 export function Badge({ status, tone }: { status: string; tone?: BadgeTone }) {
 	const resolvedTone = tone ?? BADGE_STATUS_TONES[status.toLowerCase()] ?? 'neutral';
 	return (
@@ -172,7 +227,7 @@ export function Badge({ status, tone }: { status: string; tone?: BadgeTone }) {
 				aria-hidden="true"
 				className="inline-block size-1.25 shrink-0 rounded-full bg-current"
 			/>
-			{status}
+			{translateStatus(status)}
 		</StatusBadge>
 	);
 }
@@ -212,8 +267,8 @@ export function Metric({
 	);
 }
 export function Empty({
-	title = 'No results found',
-	description = 'Try another search or create your first resource.',
+	title,
+	description,
 	children,
 }: {
 	title?: string;
@@ -223,8 +278,8 @@ export function Empty({
 	return (
 		<div className="flex flex-col items-center justify-center gap-2.5 px-5 py-10 text-center text-muted-foreground [&>h3]:text-base [&>h3]:font-semibold [&>h3]:text-foreground [&>p]:max-w-[52ch] [&>p]:text-[13px]">
 			<Inbox size={26} aria-hidden="true" />
-			<h3>{title}</h3>
-			<p>{description}</p>
+			<h3>{title ?? m.empty_title()}</h3>
+			<p>{description ?? m.empty_description()}</p>
 			{children}
 		</div>
 	);
@@ -232,7 +287,7 @@ export function Empty({
 export function Tabs({
 	items,
 	active,
-	label = 'Page sections',
+	label,
 }: {
 	items: { label: string; href: string }[];
 	active: string;
@@ -240,7 +295,7 @@ export function Tabs({
 }) {
 	return (
 		<nav
-			aria-label={label}
+			aria-label={label ?? m.ui_page_sections()}
 			className="mt-1 mb-6 flex gap-5 overflow-x-auto border-b whitespace-nowrap md:gap-6"
 		>
 			{items.map((item) => (
@@ -314,13 +369,7 @@ export function FormField({
 	);
 }
 
-export function LoadingState({
-	message = 'Loading…',
-	className,
-}: {
-	message?: string;
-	className?: string;
-}) {
+export function LoadingState({ message, className }: { message?: string; className?: string }) {
 	return (
 		<div
 			role="status"
@@ -330,14 +379,14 @@ export function LoadingState({
 			)}
 		>
 			<LoaderCircle size={16} className="animate-spin shrink-0" aria-hidden="true" />
-			<span>{message}</span>
+			<span>{message ?? m.common_loading_ellipsis()}</span>
 		</div>
 	);
 }
 
 export function ErrorState({
 	error,
-	fallback = 'Unable to load data.',
+	fallback,
 	onRetry,
 	className,
 }: {
@@ -346,8 +395,13 @@ export function ErrorState({
 	onRetry?: () => void;
 	className?: string;
 }) {
+	const resolvedFallback = fallback ?? m.ui_unable_to_load();
 	const message =
-		typeof error === 'string' ? error : error instanceof Error ? error.message : fallback;
+		typeof error === 'string'
+			? error
+			: error instanceof Error
+				? error.message
+				: resolvedFallback;
 	return (
 		<div
 			role="alert"
@@ -362,7 +416,7 @@ export function ErrorState({
 			</div>
 			{onRetry && (
 				<Button type="button" size="default" variant="outline" onClick={onRetry}>
-					Retry
+					{m.common_retry()}
 				</Button>
 			)}
 		</div>
@@ -371,7 +425,7 @@ export function ErrorState({
 
 export function CopyButton({
 	value,
-	label = 'Copy',
+	label,
 	copiedLabel,
 	text,
 	variant = 'outline',
@@ -397,15 +451,16 @@ export function CopyButton({
 		[],
 	);
 	const copied = copiedValue === value;
-	const resolvedCopiedLabel = copiedLabel ?? `${label} copied`;
+	const resolvedLabel = label ?? m.common_copy();
+	const resolvedCopiedLabel = copiedLabel ?? m.ui_label_copied({ label: resolvedLabel });
 	return (
 		<Button
 			type="button"
 			variant={variant}
 			size={size}
 			className={className}
-			aria-label={copied ? resolvedCopiedLabel : label}
-			title={copied ? resolvedCopiedLabel : label}
+			aria-label={copied ? resolvedCopiedLabel : resolvedLabel}
+			title={copied ? resolvedCopiedLabel : resolvedLabel}
 			onClick={async () => {
 				if (timerRef.current) clearTimeout(timerRef.current);
 				try {
@@ -440,7 +495,7 @@ export function CopyButton({
 					/>
 				</svg>
 			)}
-			{text && <span>{copied ? 'Copied' : text}</span>}
+			{text && <span>{copied ? m.common_copied() : text}</span>}
 		</Button>
 	);
 }
@@ -531,8 +586,8 @@ export function FieldsForm({
 	fields,
 	initial,
 	onSave,
-	submit = 'Save changes',
-	successMessage = 'Settings saved.',
+	submit,
+	successMessage,
 	children,
 	normalizeValues,
 }: {
@@ -571,7 +626,7 @@ export function FieldsForm({
 			setDirty(false);
 			setSaved(true);
 		} catch (error) {
-			setError(error instanceof Error ? error.message : 'Unable to save. Try again.');
+			setError(error instanceof Error ? error.message : m.ui_unable_to_save());
 		} finally {
 			setBusy(false);
 		}
@@ -606,7 +661,7 @@ export function FieldsForm({
 			<div className="flex flex-wrap items-center gap-3">
 				<Button type="submit" disabled={busy}>
 					{busy && <LoaderCircle size={14} className="animate-spin" />}
-					{busy ? 'Saving…' : submit}
+					{busy ? m.common_saving() : (submit ?? m.common_save_changes())}
 				</Button>
 				{dirty && (
 					<Button
@@ -620,12 +675,12 @@ export function FieldsForm({
 							setSaved(false);
 						}}
 					>
-						Reset
+						{m.common_reset()}
 					</Button>
 				)}
 				{saved && (
 					<p role="status" className="text-sm text-success">
-						{successMessage}
+						{successMessage ?? m.ui_settings_saved()}
 					</p>
 				)}
 			</div>
@@ -652,7 +707,7 @@ export function Modal({
 			<DialogContent onCloseAutoFocus={onCloseAutoFocus}>
 				<DialogTitle className="pr-8 text-lg font-semibold">{title}</DialogTitle>
 				<DialogDescription className="mt-2 mb-6 text-sm text-muted-foreground">
-					{description ?? 'Review the details before continuing.'}
+					{description ?? m.ui_modal_default_description()}
 				</DialogDescription>
 				{children}
 			</DialogContent>
@@ -667,7 +722,7 @@ export interface Action {
 }
 export function Actions({
 	items,
-	label = 'Resource actions',
+	label,
 	trigger,
 	header,
 }: {
@@ -679,7 +734,11 @@ export function Actions({
 	return (
 		<DropdownMenu modal={false}>
 			<DropdownMenuTrigger asChild>
-				<Button variant="outline" size={trigger ? 'default' : 'icon'} aria-label={label}>
+				<Button
+					variant="outline"
+					size={trigger ? 'default' : 'icon'}
+					aria-label={label ?? m.ui_resource_actions()}
+				>
 					{trigger ?? <MoreHorizontal size={16} />}
 				</Button>
 			</DropdownMenuTrigger>
@@ -755,17 +814,14 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 		};
 	}, []);
 
-	async function run(action: () => void | Promise<unknown>, message = 'Action completed.') {
+	async function run(action: () => void | Promise<unknown>, message?: string) {
 		setBusy(true);
 		try {
 			await action();
-			notify(message, 'success');
+			notify(message ?? m.ui_action_completed(), 'success');
 			return true;
 		} catch (error) {
-			notify(
-				error instanceof Error ? error.message : 'Action failed. Please try again.',
-				'error',
-			);
+			notify(error instanceof Error ? error.message : m.ui_action_failed_retry(), 'error');
 			return false;
 		} finally {
 			setBusy(false);
@@ -778,9 +834,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 		try {
 			await confirmation.action();
 			setConfirmation(null);
-			notify('Action completed.', 'success');
+			notify(m.ui_action_completed(), 'success');
 		} catch (error) {
-			setError(error instanceof Error ? error.message : 'Action failed.');
+			setError(error instanceof Error ? error.message : m.ui_action_failed());
 		} finally {
 			setBusy(false);
 		}
@@ -818,7 +874,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 						<div className="flex justify-end gap-2">
 							<AlertDialog.Cancel asChild>
 								<Button variant="outline" disabled={busy}>
-									Cancel
+									{m.common_cancel()}
 								</Button>
 							</AlertDialog.Cancel>
 							<Button
@@ -826,7 +882,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 								disabled={busy}
 								className="bg-destructive-fill text-primary-foreground"
 							>
-								{busy ? 'Working…' : (confirmation?.label ?? 'Confirm')}
+								{busy
+									? m.common_working()
+									: (confirmation?.label ?? m.common_confirm())}
 							</Button>
 						</div>
 					</AlertDialog.Content>
@@ -872,7 +930,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 									size="icon"
 									className="size-7 text-muted-foreground hover:text-foreground"
 									onClick={() => dismissToast(item.id)}
-									aria-label="Dismiss notification"
+									aria-label={m.ui_dismiss_notification()}
 								>
 									<X size={16} />
 								</Button>
@@ -910,7 +968,7 @@ export function DataTable<T extends { id: string }>({
 	actions,
 	bulk,
 	filter,
-	searchLabel = 'Search resources',
+	searchLabel,
 	empty,
 	initialSort,
 }: {
@@ -929,6 +987,7 @@ export function DataTable<T extends { id: string }>({
 	const [page, setPage] = useState(1);
 	const [size, setSize] = useState(10);
 	const [selected, setSelected] = useState<string[]>([]);
+	const resolvedSearchLabel = searchLabel ?? m.table_search_resources();
 	const filtered = filterRows(rows, columns, query);
 	const column = columns.find((col) => col.key === sort);
 	const ordered = [...filtered].sort((a, b) => {
@@ -954,8 +1013,8 @@ export function DataTable<T extends { id: string }>({
 				<InputGroup>
 					<Search size={15} />
 					<InputGroupInput
-						aria-label={searchLabel}
-						placeholder={searchLabel}
+						aria-label={resolvedSearchLabel}
+						placeholder={resolvedSearchLabel}
 						value={query}
 						onChange={(event) => {
 							setQuery(event.target.value);
@@ -968,7 +1027,7 @@ export function DataTable<T extends { id: string }>({
 							variant="ghost"
 							size="icon"
 							className="size-7 text-muted-foreground hover:text-foreground"
-							aria-label="Clear search"
+							aria-label={m.table_clear_search()}
 							onClick={() => setQuery('')}
 						>
 							<X size={14} />
@@ -980,11 +1039,11 @@ export function DataTable<T extends { id: string }>({
 					{chosen.length > 0 && (
 						<>
 							<span className="text-xs text-muted-foreground">
-								{chosen.length} selected
+								{m.table_selected_count({ count: chosen.length })}
 							</span>
 							{bulk?.(chosen)}
 							<Button variant="outline" onClick={() => setSelected([])}>
-								Clear selection
+								{m.table_clear_selection()}
 							</Button>
 						</>
 					)}
@@ -997,7 +1056,7 @@ export function DataTable<T extends { id: string }>({
 							<TableHead className="w-10">
 								<Input
 									type="checkbox"
-									aria-label="Select all on this page"
+									aria-label={m.table_select_all()}
 									checked={all}
 									onChange={() =>
 										setSelected(
@@ -1058,7 +1117,7 @@ export function DataTable<T extends { id: string }>({
 						))}
 						{actions && (
 							<TableHead>
-								<span className="sr-only">Actions</span>
+								<span className="sr-only">{m.table_actions_sr()}</span>
 							</TableHead>
 						)}
 					</TableRow>
@@ -1066,6 +1125,7 @@ export function DataTable<T extends { id: string }>({
 				<TableBody>
 					{visible.map((row) => {
 						const rowActions = actions ? actions(row) : undefined;
+						const rowLabel = String(columns[0]?.value(row));
 						const content = (
 							<TableRow
 								key={row.id}
@@ -1076,7 +1136,7 @@ export function DataTable<T extends { id: string }>({
 										<Input
 											type="checkbox"
 											checked={chosen.includes(row.id)}
-											aria-label={`Select ${String(columns[0]?.value(row))}`}
+											aria-label={m.table_select_row({ item: rowLabel })}
 											onChange={() => toggle(row.id)}
 										/>
 									</TableCell>
@@ -1089,7 +1149,7 @@ export function DataTable<T extends { id: string }>({
 								{rowActions && (
 									<TableCell className="text-right">
 										<Actions
-											label={`Actions for ${String(columns[0]?.value(row))}`}
+											label={m.table_actions_for_row({ item: rowLabel })}
 											items={rowActions}
 										/>
 									</TableCell>
@@ -1124,18 +1184,20 @@ export function DataTable<T extends { id: string }>({
 					})}
 				</TableBody>
 			</Table>
-			{visible.length === 0 && (
-				<Empty description={empty ?? 'Try a different search or filter.'} />
-			)}
+			{visible.length === 0 && <Empty description={empty ?? m.table_empty_filter()} />}
 			<div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground [&_button]:px-2.5 [&_button]:text-xs max-md:[&>div]:flex-wrap">
 				<p>
 					{ordered.length === 0
-						? '0 results'
-						: `${(currentPage - 1) * size + 1}-${Math.min(currentPage * size, ordered.length)} of ${ordered.length} results`}
+						? m.table_zero_results()
+						: m.table_results_range({
+								start: (currentPage - 1) * size + 1,
+								end: Math.min(currentPage * size, ordered.length),
+								total: ordered.length,
+							})}
 				</p>
 				<div className="flex gap-2 items-center">
 					<NativeSelect
-						aria-label="Rows per page"
+						aria-label={m.table_rows_per_page()}
 						className="h-8 w-auto min-w-25 py-1 text-xs"
 						value={String(size)}
 						onChange={(e) => {
@@ -1145,7 +1207,7 @@ export function DataTable<T extends { id: string }>({
 					>
 						{[10, 25, 50].map((n) => (
 							<option key={n} value={n}>
-								{n} / page
+								{m.table_n_per_page({ count: n })}
 							</option>
 						))}
 					</NativeSelect>
@@ -1154,7 +1216,7 @@ export function DataTable<T extends { id: string }>({
 						disabled={currentPage === 1}
 						onClick={() => setPage(currentPage - 1)}
 					>
-						Previous
+						{m.table_previous()}
 					</Button>
 					<span>
 						{currentPage} / {pages}
@@ -1164,7 +1226,7 @@ export function DataTable<T extends { id: string }>({
 						disabled={currentPage === pages}
 						onClick={() => setPage(currentPage + 1)}
 					>
-						Next
+						{m.table_next()}
 					</Button>
 				</div>
 			</div>
@@ -1176,8 +1238,8 @@ export function ConfirmPhrasePanel({
 	phrase,
 	inputLabel,
 	acknowledgeLabel,
-	confirmLabel = 'Confirm',
-	cancelLabel = 'Cancel',
+	confirmLabel,
+	cancelLabel,
 	mismatchMessage,
 	pending = false,
 	disabled = false,
@@ -1205,7 +1267,7 @@ export function ConfirmPhrasePanel({
 	const [acknowledged, setAcknowledged] = useState(false);
 	const [validationError, setValidationError] = useState('');
 	const [busy, setBusy] = useState(false);
-	const resolvedLabel = inputLabel ?? `Type ${phrase} to confirm`;
+	const resolvedLabel = inputLabel ?? m.confirm_type_to_confirm({ phrase });
 
 	useEffect(() => {
 		setTyped('');
@@ -1239,7 +1301,9 @@ export function ConfirmPhrasePanel({
 		try {
 			await onConfirm(typed);
 		} catch (err) {
-			setValidationError(err instanceof Error ? err.message : 'Operation unavailable');
+			setValidationError(
+				err instanceof Error ? err.message : m.confirm_operation_unavailable(),
+			);
 		} finally {
 			setBusy(false);
 		}
@@ -1273,11 +1337,11 @@ export function ConfirmPhrasePanel({
 			{activeError ? <ErrorState error={activeError} /> : null}
 			<div className="flex flex-wrap gap-2">
 				<Button type="submit" variant={confirmVariant} disabled={isSubmitDisabled}>
-					{confirmLabel}
+					{confirmLabel ?? m.common_confirm()}
 				</Button>
 				{onCancel && (
 					<Button type="button" variant="outline" onClick={onCancel}>
-						{cancelLabel}
+						{cancelLabel ?? m.common_cancel()}
 					</Button>
 				)}
 			</div>

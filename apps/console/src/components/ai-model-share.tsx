@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table';
 import { formatCount, formatSignedLines, formatTokens } from '@/lib/build-stats';
 import { formatShare, type ModelCredit } from '@/lib/credits';
+import { m } from '@/paraglide/messages';
 
 const MODEL_SEGMENT_CLASSES = [
 	'bg-chart-1',
@@ -21,19 +22,14 @@ const MODEL_SEGMENT_CLASSES = [
 
 export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 	return (
-		<Card
-			title="AI model share breakdown"
-			description="Distribution of AI-attributed commits across detected model versions, with per-model attribution and session usage."
-		>
+		<Card title={m.ai_title()} description={m.ai_description()}>
 			{models.length === 0 ? (
-				<p className="text-sm text-muted-foreground">
-					No AI model attribution traces have been recorded in Git history yet.
-				</p>
+				<p className="text-sm text-muted-foreground">{m.ai_empty()}</p>
 			) : (
 				<div className="flex flex-col gap-5">
 					<div
 						role="img"
-						aria-label={`AI model commit distribution across ${models.length} models`}
+						aria-label={m.ai_chart_aria({ count: models.length })}
 						className="flex h-3 w-full overflow-hidden rounded-sm bg-muted"
 					>
 						{models.map((model, index) => (
@@ -45,7 +41,11 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 								style={{
 									width: `${Math.max(1, model.ai_share_percentage)}%`,
 								}}
-								title={`${model.name}: ${formatCount(model.commit_count)} commits (${formatShare(model.ai_share_percentage)} of AI-assisted commits)`}
+								title={m.ai_bar_title({
+									name: model.name,
+									commits: formatCount(model.commit_count),
+									share: formatShare(model.ai_share_percentage),
+								})}
 							/>
 						))}
 					</div>
@@ -74,7 +74,9 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 										{formatShare(model.ai_share_percentage)}
 									</div>
 									<div className="text-muted-foreground">
-										{formatCount(model.commit_count)} commits
+										{m.ai_commits_short({
+											count: formatCount(model.commit_count),
+										})}
 										{model.tokens !== null
 											? ` · ${formatTokens(model.tokens)}`
 											: ''}
@@ -87,26 +89,26 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 						<Table>
 							<TableHeader>
 								<TableRow>
-									<TableHead scope="col">Model</TableHead>
-									<TableHead scope="col">Family</TableHead>
-									<TableHead scope="col">Agent</TableHead>
+									<TableHead scope="col">{m.ai_col_model()}</TableHead>
+									<TableHead scope="col">{m.ai_col_family()}</TableHead>
+									<TableHead scope="col">{m.ai_col_agent()}</TableHead>
 									<TableHead scope="col" className="text-right">
-										Commits
+										{m.ai_col_commits()}
 									</TableHead>
 									<TableHead scope="col" className="text-right">
-										Share
+										{m.ai_col_share()}
 									</TableHead>
 									<TableHead scope="col" className="text-right">
-										Sessions
+										{m.ai_col_sessions()}
 									</TableHead>
 									<TableHead scope="col" className="text-right">
-										Turns
+										{m.ai_col_turns()}
 									</TableHead>
 									<TableHead scope="col" className="text-right">
-										Tokens
+										{m.ai_col_tokens()}
 									</TableHead>
 									<TableHead scope="col" className="text-right">
-										Lines
+										{m.ai_col_lines()}
 									</TableHead>
 								</TableRow>
 							</TableHeader>
@@ -156,7 +158,9 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 											title={
 												model.tokens === null
 													? undefined
-													: `${formatCount(model.tokens)} tokens`
+													: m.ai_tokens_title({
+															count: formatCount(model.tokens),
+														})
 											}
 										>
 											{formatTokens(model.tokens)}
@@ -174,15 +178,15 @@ export function AiModelShareBreakdown({ models }: { models: ModelCredit[] }) {
 							</TableBody>
 						</Table>
 						<p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-							Synchronized with build statistics via{' '}
+							{m.ai_sync_prefix()}
 							<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
 								sh syscraft stats --write
-							</code>{' '}
-							(also available at{' '}
+							</code>
+							{m.ai_sync_middle()}
 							<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
 								/api/credits
 							</code>
-							).
+							{m.ai_sync_suffix()}
 						</p>
 					</div>
 				</div>

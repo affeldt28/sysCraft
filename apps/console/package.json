@@ -5,14 +5,15 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun ../../tooling/dev/run.ts web",
-		"build": "bun run build:icons && vite build",
-		"check-types": "bun run build:icons && tsr generate && tsc --noEmit",
-		"test": "vitest run --testTimeout=15000",
+		"build": "bun run build:icons && bun run build:i18n && vite build",
+		"check-types": "bun run build:icons && bun run build:i18n && tsr generate && tsc --noEmit",
+		"test": "bun run build:i18n && vitest run --testTimeout=15000",
 		"build:icons": "bun ./other/build-icons.ts",
+		"build:i18n": "bun ./other/build-i18n.ts",
 		"db:generate": "bun other/generate-schema.ts",
 		"admin:setup": "bun --env-file=../../.env other/setup-admin.ts",
 		"test:e2e": "playwright test",
-		"dev:app": "bun run build:icons && vite --host 127.0.0.1 --port 3000 --strictPort",
+		"dev:app": "bun run build:icons && bun run build:i18n && vite --host 127.0.0.1 --port 3000 --strictPort",
 		"db:init": "bun --env-file=../../.env other/initialize-db.ts"
 	},
 	"dependencies": {
@@ -35,6 +36,8 @@
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
+		"@inlang/paraglide-js": "3.5.1",
+		"@inlang/plugin-message-format": "4.6.4",
 		"@playwright/test": "1.64.1",
 		"@syscraft/typescript-config": "workspace:*",
 		"@tailwindcss/vite": "4.3.3",

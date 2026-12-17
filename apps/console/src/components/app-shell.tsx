@@ -28,6 +28,8 @@ import { useRuntime } from '@/lib/live-context';
 import { getNotifications } from '@/lib/notifications.functions';
 import { unwrap } from '@/lib/providers';
 import { cn } from '@/lib/utils';
+import { m } from '@/paraglide/messages';
+import { getLocale, setLocale } from '@/paraglide/runtime';
 import { BrandLogo } from './brand-logo';
 import { Actions, Empty, Modal, NavLink } from './shared/ui';
 import { ThemeToggle } from './theme-toggle';
@@ -122,131 +124,220 @@ function canSeeNavigationItem(href: string, user: RuntimeUser | null | undefined
 	}
 }
 
-const navigationGroups: Array<{ label: string; items: NavEntry[] }> = [
-	{
-		label: 'Hosting',
-		items: [
-			{ label: 'Overview', href: '/', icon: LayoutDashboard },
-			{ label: 'Projects', href: '/projects', icon: Inbox },
-			{ label: 'Websites & Domains', href: '/websites', icon: Globe },
-			{ label: 'Maintenance', href: '/maintenance', icon: RefreshCw },
-			{ label: 'PHP runtimes', href: '/php', icon: Terminal },
-			{ label: 'Databases', href: '/databases', icon: Database },
-			{ label: 'Backups', href: '/backups', icon: Archive },
-		],
-	},
-	{
-		label: 'Server management',
-		items: [
-			{ label: 'Containers', href: '/containers', icon: Box },
-			{ label: 'Servers', href: '/servers', icon: Server },
-			{ label: 'Reverse proxy', href: '/proxy', icon: SlidersHorizontal },
-			{ label: 'Security', href: '/security', icon: Shield },
-		],
-	},
-	{
-		label: 'Administration',
-		items: [
-			{ label: 'Activity', href: '/activity', icon: Activity },
-			{ label: 'Notifications', href: '/notifications', icon: Bell },
-			{ label: 'Users & Roles', href: '/settings/users', icon: User },
-			{ label: 'Settings', href: '/settings', icon: Settings },
-		],
-	},
-];
+function getNavigationGroups(): Array<{ label: string; items: NavEntry[] }> {
+	return [
+		{
+			label: m.nav_group_hosting(),
+			items: [
+				{ label: m.nav_overview(), href: '/', icon: LayoutDashboard },
+				{ label: m.nav_projects(), href: '/projects', icon: Inbox },
+				{ label: m.nav_websites_domains(), href: '/websites', icon: Globe },
+				{ label: m.nav_maintenance(), href: '/maintenance', icon: RefreshCw },
+				{ label: m.nav_php(), href: '/php', icon: Terminal },
+				{ label: m.nav_databases(), href: '/databases', icon: Database },
+				{ label: m.nav_backups(), href: '/backups', icon: Archive },
+			],
+		},
+		{
+			label: m.nav_group_server_management(),
+			items: [
+				{ label: m.nav_containers(), href: '/containers', icon: Box },
+				{ label: m.nav_servers(), href: '/servers', icon: Server },
+				{ label: m.nav_proxy(), href: '/proxy', icon: SlidersHorizontal },
+				{ label: m.nav_security(), href: '/security', icon: Shield },
+			],
+		},
+		{
+			label: m.nav_group_administration(),
+			items: [
+				{ label: m.nav_activity(), href: '/activity', icon: Activity },
+				{ label: m.nav_notifications(), href: '/notifications', icon: Bell },
+				{ label: m.nav_users_roles(), href: '/settings/users', icon: User },
+				{ label: m.nav_settings(), href: '/settings', icon: Settings },
+			],
+		},
+	];
+}
 
-const secondarySearchEntries: NavEntry[] = [
-	{ label: 'Add website', href: '/websites/new', icon: Globe, group: 'Action' },
-	{ label: 'Register server', href: '/servers/new', icon: Server, group: 'Action' },
-	{ label: 'Deploy container', href: '/containers/new', icon: Box, group: 'Action' },
-	{ label: 'Container images', href: '/containers/images', icon: Box, group: 'Containers' },
-	{ label: 'Container networks', href: '/containers/networks', icon: Box, group: 'Containers' },
-	{ label: 'Container volumes', href: '/containers/volumes', icon: Box, group: 'Containers' },
-	{ label: 'Create database', href: '/databases/new', icon: Database, group: 'Action' },
-	{
-		label: 'Database instances',
-		href: '/databases/instances',
-		icon: Database,
-		group: 'Databases',
-	},
-	{ label: 'Backup schedules', href: '/backups/schedules', icon: Archive, group: 'Backups' },
-	{ label: 'Backup storage', href: '/backups/storage', icon: Archive, group: 'Backups' },
-	{
-		label: 'Maintenance schedules',
-		href: '/maintenance/schedules',
-		icon: RefreshCw,
-		group: 'Maintenance',
-	},
-	{ label: 'Security alerts', href: '/security/alerts', icon: Shield, group: 'Security' },
-	{ label: 'Security policies', href: '/security/policies', icon: Shield, group: 'Security' },
-	{ label: 'Account settings', href: '/settings/account', icon: User, group: 'Settings' },
-	{
-		label: 'Appearance & themes',
-		href: '/settings/appearance',
-		icon: Settings,
-		group: 'Settings',
-	},
-	{ label: 'API & integrations', href: '/settings/api', icon: Settings, group: 'Settings' },
-	{ label: 'Advanced settings', href: '/settings/advanced', icon: Settings, group: 'Settings' },
-	{ label: 'About SysCraft', href: '/settings/about', icon: Settings, group: 'Settings' },
-	{ label: 'Credits & AI Models', href: '/settings/credits', icon: Settings, group: 'Settings' },
-];
+function getSecondarySearchEntries(): NavEntry[] {
+	return [
+		{
+			label: m.nav_add_website(),
+			href: '/websites/new',
+			icon: Globe,
+			group: m.shell_search_group_action(),
+		},
+		{
+			label: m.nav_register_server(),
+			href: '/servers/new',
+			icon: Server,
+			group: m.shell_search_group_action(),
+		},
+		{
+			label: m.nav_deploy_container(),
+			href: '/containers/new',
+			icon: Box,
+			group: m.shell_search_group_action(),
+		},
+		{
+			label: m.nav_container_images(),
+			href: '/containers/images',
+			icon: Box,
+			group: m.nav_containers(),
+		},
+		{
+			label: m.nav_container_networks(),
+			href: '/containers/networks',
+			icon: Box,
+			group: m.nav_containers(),
+		},
+		{
+			label: m.nav_container_volumes(),
+			href: '/containers/volumes',
+			icon: Box,
+			group: m.nav_containers(),
+		},
+		{
+			label: m.nav_create_database(),
+			href: '/databases/new',
+			icon: Database,
+			group: m.shell_search_group_action(),
+		},
+		{
+			label: m.nav_database_instances(),
+			href: '/databases/instances',
+			icon: Database,
+			group: m.nav_databases(),
+		},
+		{
+			label: m.nav_backup_schedules(),
+			href: '/backups/schedules',
+			icon: Archive,
+			group: m.nav_backups(),
+		},
+		{
+			label: m.nav_backup_storage(),
+			href: '/backups/storage',
+			icon: Archive,
+			group: m.nav_backups(),
+		},
+		{
+			label: m.nav_maintenance_schedules(),
+			href: '/maintenance/schedules',
+			icon: RefreshCw,
+			group: m.nav_maintenance(),
+		},
+		{
+			label: m.nav_security_alerts(),
+			href: '/security/alerts',
+			icon: Shield,
+			group: m.nav_security(),
+		},
+		{
+			label: m.nav_security_policies(),
+			href: '/security/policies',
+			icon: Shield,
+			group: m.nav_security(),
+		},
+		{
+			label: m.nav_account_settings(),
+			href: '/settings/account',
+			icon: User,
+			group: m.nav_settings(),
+		},
+		{
+			label: m.nav_appearance_themes(),
+			href: '/settings/appearance',
+			icon: Settings,
+			group: m.nav_settings(),
+		},
+		{
+			label: m.nav_api_integrations(),
+			href: '/settings/api',
+			icon: Settings,
+			group: m.nav_settings(),
+		},
+		{
+			label: m.nav_advanced_settings(),
+			href: '/settings/advanced',
+			icon: Settings,
+			group: m.nav_settings(),
+		},
+		{
+			label: m.nav_about_syscraft(),
+			href: '/settings/about',
+			icon: Settings,
+			group: m.nav_settings(),
+		},
+		{
+			label: m.nav_credits_ai_models(),
+			href: '/settings/credits',
+			icon: Settings,
+			group: m.nav_settings(),
+		},
+	];
+}
 
-const SEGMENT_LABELS: Record<string, string> = {
-	php: 'PHP runtimes',
-	api: 'API & integrations',
-	proxy: 'Reverse proxy',
-	users: 'Users & Roles',
-	wordpress: 'WordPress',
-	nginx: 'Nginx',
-	'github-static': 'GitHub static',
-	'github-compose': 'GitHub compose',
-	deployments: 'Deployments',
-	environments: 'Environments',
-	staging: 'Staging',
-	appsec: 'AppSec',
-	allowlists: 'Allowlists',
-	credits: 'Credits & AI',
-	new: 'New',
-	settings: 'Settings',
-	websites: 'Websites',
-	containers: 'Containers',
-	databases: 'Databases',
-	backups: 'Backups',
-	maintenance: 'Maintenance',
-	security: 'Security',
-	projects: 'Projects',
-	servers: 'Servers',
-	activity: 'Activity',
-	notifications: 'Notifications',
-	general: 'General',
-	account: 'Account',
-	appearance: 'Appearance',
-	advanced: 'Advanced',
-	about: 'About',
-	schedules: 'Schedules',
-	history: 'History',
-	storage: 'Storage',
-	instances: 'Instances',
-	images: 'Images',
-	networks: 'Networks',
-	volumes: 'Volumes',
-	logs: 'Logs',
-	metrics: 'Metrics',
-	services: 'Services',
-	domains: 'Domains',
-	files: 'Files',
-	clone: 'Clone',
-	alerts: 'Alerts',
-	decisions: 'Decisions',
-	policies: 'Policies',
-};
+function getSegmentLabels(): Record<string, string> {
+	return {
+		php: m.nav_php(),
+		api: m.nav_api_integrations(),
+		proxy: m.nav_proxy(),
+		users: m.nav_users_roles(),
+		wordpress: m.nav_wordpress(),
+		nginx: m.nav_nginx(),
+		'github-static': m.nav_github_static(),
+		'github-compose': m.nav_github_compose(),
+		deployments: m.nav_deployments(),
+		environments: m.nav_environments(),
+		staging: m.nav_staging(),
+		appsec: m.nav_appsec(),
+		allowlists: m.nav_allowlists(),
+		credits: m.nav_credits_ai(),
+		new: m.nav_new(),
+		settings: m.nav_settings(),
+		websites: m.nav_websites(),
+		containers: m.nav_containers(),
+		databases: m.nav_databases(),
+		backups: m.nav_backups(),
+		maintenance: m.nav_maintenance(),
+		security: m.nav_security(),
+		projects: m.nav_projects(),
+		servers: m.nav_servers(),
+		activity: m.nav_activity(),
+		notifications: m.nav_notifications(),
+		general: m.nav_general(),
+		account: m.nav_account(),
+		appearance: m.nav_appearance(),
+		advanced: m.nav_advanced(),
+		about: m.nav_about(),
+		schedules: m.nav_schedules(),
+		history: m.nav_history(),
+		storage: m.nav_storage(),
+		instances: m.nav_instances(),
+		images: m.nav_images(),
+		networks: m.nav_networks(),
+		volumes: m.nav_volumes(),
+		logs: m.nav_logs(),
+		metrics: m.nav_metrics(),
+		services: m.nav_services(),
+		domains: m.nav_domains(),
+		files: m.nav_files(),
+		clone: m.nav_clone(),
+		alerts: m.nav_alerts(),
+		decisions: m.nav_decisions(),
+		policies: m.nav_policies(),
+	};
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_ID_RE = /^[0-9a-f]{12,64}$/i;
 
-function formatBreadcrumbSegment(segment: string): { label: string; isId: boolean } {
-	const mapped = SEGMENT_LABELS[segment.toLowerCase()];
+function formatBreadcrumbSegment(
+	segment: string,
+	segmentLabels: Record<string, string>,
+): { label: string; isId: boolean } {
+	const mapped = segmentLabels[segment.toLowerCase()];
 	if (mapped) return { label: mapped, isId: false };
 	if (UUID_RE.test(segment) || HEX_ID_RE.test(segment)) {
 		return { label: segment.slice(0, 8), isId: true };
@@ -270,15 +361,32 @@ export function resolveActiveNavHref(pathname: string, items: ReadonlyArray<{ hr
 export function AppShell({ children }: { children: ReactNode }) {
 	const { user } = useRuntime();
 	const canPollInfrastructure = Boolean(user?.isAdmin || hasPerm(user, 'infrastructure.read'));
-	const visibleGroups = navigationGroups
-		.map((group) => ({
-			...group,
-			items: group.items.filter((item) => canSeeNavigationItem(item.href, user)),
-		}))
-		.filter((group) => group.items.length > 0);
-	const navigation = visibleGroups.flatMap((group) =>
-		group.items.map((item) => ({ ...item, group: group.label })),
+	const locale = getLocale();
+	const visibleGroups = useMemo(
+		() =>
+			getNavigationGroups()
+				.map((group) => ({
+					...group,
+					items: group.items.filter((item) => canSeeNavigationItem(item.href, user)),
+				}))
+				.filter((group) => group.items.length > 0),
+		[locale, user],
 	);
+	const navigation = useMemo(
+		() =>
+			visibleGroups.flatMap((group) =>
+				group.items.map((item) => ({ ...item, group: group.label })),
+			),
+		[visibleGroups],
+	);
+	const secondaryEntries = useMemo(() => {
+		void locale;
+		return getSecondarySearchEntries();
+	}, [locale]);
+	const segmentLabels = useMemo(() => {
+		void locale;
+		return getSegmentLabels();
+	}, [locale]);
 	const preferences = useQuery({
 		queryKey: ['preferences'],
 		queryFn: async () => unwrap(await getPreferences()),
@@ -309,14 +417,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const searchableItems = useMemo(() => {
 		const seen = new Set(navigation.map((item) => item.href));
 		const combined: NavEntry[] = [...navigation];
-		for (const item of secondarySearchEntries) {
+		for (const item of secondaryEntries) {
 			if (!seen.has(item.href) && canSeeNavigationItem(item.href, user)) {
 				seen.add(item.href);
 				combined.push(item);
 			}
 		}
 		return combined;
-	}, [navigation, user]);
+	}, [navigation, secondaryEntries, user]);
 
 	const normalizedQuery = query.trim().toLowerCase();
 	const sectionResults = useMemo(
@@ -403,7 +511,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 								? 'flex h-12 items-center justify-center rounded-md'
 								: 'flex h-12 items-center rounded-md px-2'
 						}
-						aria-label="SysCraft home"
+						aria-label={m.shell_home_aria()}
 					>
 						<BrandLogo compact={compact} />
 					</Link>
@@ -415,7 +523,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				</div>
 				<nav
 					data-slot="sidebar-content"
-					aria-label="Main navigation"
+					aria-label={m.shell_main_nav_aria()}
 					className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3"
 				>
 					{visibleGroups.map((group) => (
@@ -457,7 +565,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 													title={
 														compact
 															? isNotifWithUnread
-																? `${item.label} (${unread} unread)`
+																? m.shell_unread_compact_title({
+																		label: item.label,
+																		count: unread,
+																	})
 																: item.label
 															: undefined
 													}
@@ -485,7 +596,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 															}
 														>
 															{compact
-																? `${unread} unread notifications`
+																? m.shell_unread_sr({
+																		count: unread,
+																	})
 																: unread}
 														</span>
 													)}
@@ -504,11 +617,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const segments = pathname.split('/').filter(Boolean);
 	const crumbs = segments.map((segment, index) => ({
 		href: `/${segments.slice(0, index + 1).join('/')}`,
-		...formatBreadcrumbSegment(segment),
+		...formatBreadcrumbSegment(segment, segmentLabels),
 	}));
 	const safeActiveSearchIndex =
 		sectionResults.length === 0 ? -1 : Math.min(activeSearchIndex, sectionResults.length - 1);
-	const userName = user?.name ?? 'Administrator';
+	const userName = user?.name ?? m.common_administrator();
 	const initials = userName
 		.split(' ')
 		.filter(Boolean)
@@ -520,7 +633,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	return (
 		<SidebarProvider collapsed={collapsed}>
 			<a className="fixed -top-25 left-3 z-110 bg-card p-3 focus:top-3" href="#main-content">
-				Skip to content
+				{m.shell_skip_to_content()}
 			</a>
 			<Sidebar collapsed={collapsed}>{sidebar(collapsed)}</Sidebar>
 			<SidebarInset>
@@ -538,7 +651,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<BreadcrumbList>
 								{crumbs.length === 0 ? (
 									<BreadcrumbItem>
-										<BreadcrumbPage>Overview</BreadcrumbPage>
+										<BreadcrumbPage>{m.nav_overview()}</BreadcrumbPage>
 									</BreadcrumbItem>
 								) : (
 									<>
@@ -548,7 +661,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 												activeOptions={{ exact: true }}
 												activeProps={{ 'aria-current': undefined }}
 											>
-												Home
+												{m.nav_home()}
 											</NavLink>
 										</BreadcrumbItem>
 										{crumbs.map((crumb, index) => (
@@ -570,17 +683,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 							variant="outline"
 							className="gap-2 bg-background px-2 text-[13px] text-muted-foreground min-[68.8125rem]:mr-2 min-[68.8125rem]:px-3 max-[68.8125rem]:[&>span]:hidden max-[68.8125rem]:[&>kbd]:hidden"
 							onClick={openSearch}
-							aria-label="Open global search"
+							aria-label={m.shell_open_search_aria()}
 						>
 							<Search size={15} />
-							<span>Search pages…</span>
+							<span>{m.shell_search_trigger()}</span>
 							<kbd className="ml-3.5 rounded-[3px] border px-1 py-0.5 text-xs tracking-normal">
 								⌘ K
 							</kbd>
 						</Button>
 						<ThemeToggle />
 						<Actions
-							label="Open user menu"
+							label={m.shell_open_user_menu_aria()}
 							header={
 								<div className="flex flex-col gap-0.5">
 									<span className="font-medium text-foreground">{userName}</span>
@@ -603,19 +716,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 							}
 							items={[
 								{
-									label: 'Profile settings',
+									label: m.shell_profile_settings(),
 									onClick: () => {
 										void navigate({ to: '/settings/account' });
 									},
 								},
 								{
-									label: 'Workspace preferences',
+									label: m.shell_workspace_preferences(),
 									onClick: () => {
 										void navigate({ to: '/settings/appearance' });
 									},
 								},
 								{
-									label: 'Sign out',
+									label: m.shell_switch_language(),
+									onClick: () => {
+										void setLocale(getLocale() === 'de' ? 'en' : 'de');
+									},
+								},
+								{
+									label: m.shell_sign_out(),
 									danger: true,
 									onClick: () => {
 										void authClient
@@ -636,8 +755,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</div>
 				</main>
 				<footer className="flex flex-wrap justify-between gap-3 border-t px-4 py-3.5 text-xs text-muted-foreground md:px-6 md:py-4 min-[68.8125rem]:px-8">
-					<span>SysCraft · Your systems. Your freedom.</span>
-					<span>Infrastructure management</span>
+					<span>{m.app_tagline()}</span>
+					<span>{m.app_footer_area()}</span>
 				</footer>
 			</SidebarInset>
 			<Modal
@@ -654,20 +773,20 @@ export function AppShell({ children }: { children: ReactNode }) {
 						target.focus();
 					}
 				}}
-				title="Search workspace"
-				description="Find a page or action. Use Up/Down arrows and Enter, or Command/Control + K."
+				title={m.shell_search_title()}
+				description={m.shell_search_description()}
 			>
 				<InputGroup className="w-full mb-4">
 					<Search size={17} />
 					<InputGroupInput
 						ref={searchInputRef}
-						aria-label="Search pages"
+						aria-label={m.shell_search_input_aria()}
 						aria-activedescendant={
 							safeActiveSearchIndex >= 0
 								? `global-search-option-${safeActiveSearchIndex}`
 								: undefined
 						}
-						placeholder="Search pages or actions…"
+						placeholder={m.shell_search_placeholder()}
 						value={query}
 						onChange={(e) => {
 							setQuery(e.target.value);
@@ -698,7 +817,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				</InputGroup>
 				<div
 					role="listbox"
-					aria-label="Search results"
+					aria-label={m.shell_search_results_aria()}
 					className="max-h-87.5 overflow-auto [&>a]:flex [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-md [&>a]:p-3 [&>a]:text-[13px] [&>a:hover]:bg-muted"
 				>
 					{sectionResults.map((item, idx) => (
@@ -723,13 +842,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 							<item.icon size={16} />
 							<span>{item.label}</span>
 							<span className="ml-auto text-xs text-muted-foreground">
-								{item.group ?? 'Page'}
+								{item.group ?? m.shell_search_group_page()}
 							</span>
 						</NavLink>
 					))}
-					{sectionResults.length === 0 && (
-						<Empty description="No matching workspace pages found." />
-					)}
+					{sectionResults.length === 0 && <Empty description={m.shell_search_empty()} />}
 				</div>
 			</Modal>
 		</SidebarProvider>

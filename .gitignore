@@ -1,6 +1,8 @@
 # SysCraft generated outputs
 apps/*/dist/
 apps/*/.tanstack/
+apps/*/src/paraglide/
+apps/*/project.inlang/cache/
 apps/*/src/routeTree.gen.ts
 
 # Browser verification artifacts
