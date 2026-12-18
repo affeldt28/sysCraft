@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import * as m from '@/paraglide/messages';
 export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	const [following, setFollowing] = useState(false),
 		[automatic, setAutomatic] = useState(true),
 		[tail, setTail] = useState(100),
 		[search, setSearch] = useState(''),
-		[status, setStatus] = useState('Paused'),
+		[status, setStatus] = useState<'paused' | 'following' | 'reconnecting'>('paused'),
 		[entries, setEntries] = useState<{ stream: string; message: string }[]>([]);
 	const view = useRef<HTMLPreElement>(null);
 	useEffect(() => {
@@ -15,14 +16,14 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	}, [serverId, id]);
 	useEffect(() => {
 		if (!following) {
-			setStatus('Paused');
+			setStatus('paused');
 			return;
 		}
 		const source = new EventSource(
 			`/api/docker/logs?${new URLSearchParams({ serverId, id, tail: String(tail) })}`,
 		);
-		source.onopen = () => setStatus('Following');
-		source.onerror = () => setStatus('Reconnecting…');
+		source.onopen = () => setStatus('following');
+		source.onerror = () => setStatus('reconnecting');
 		source.onmessage = (event) => {
 			try {
 				const value = JSON.parse(event.data) as { stream: string; message: string };
@@ -58,18 +59,21 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	useEffect(() => {
 		if (automatic && view.current) view.current.scrollTop = view.current.scrollHeight;
 	}, [entries, automatic]);
+	const statusLabel =
+		status === 'following'
+			? m.docker_logs_status_following()
+			: status === 'reconnecting'
+				? m.docker_logs_status_reconnecting()
+				: m.docker_logs_status_paused();
 	return (
-		<Card title="Live container logs">
-			<p className="text-sm text-muted-foreground mb-4">
-				Logs may contain secrets. SysCraft keeps at most 1,000 entries / 64 KiB in this view
-				and does not store their contents. Reconnection retrieves the requested tail.
-			</p>
+		<Card title={m.docker_logs_title()}>
+			<p className="text-sm text-muted-foreground mb-4">{m.docker_logs_privacy_notice()}</p>
 			<div className="flex flex-wrap items-end gap-3 mb-4">
 				<Button onClick={() => setFollowing(!following)}>
-					{following ? 'Pause' : 'Follow logs'}
+					{following ? m.docker_logs_pause() : m.docker_logs_follow()}
 				</Button>
 				<label className="text-sm">
-					Tail lines
+					{m.docker_logs_tail_lines()}
 					<Input
 						className="block"
 						type="number"
@@ -82,7 +86,7 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 					/>
 				</label>
 				<label className="text-sm">
-					Search
+					{m.docker_logs_search()}
 					<Input
 						className="block"
 						value={search}
@@ -95,13 +99,13 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 						checked={automatic}
 						onChange={(e) => setAutomatic(e.target.checked)}
 					/>{' '}
-					Auto-scroll
+					{m.docker_logs_autoscroll()}
 				</label>
 				<Button variant="outline" onClick={() => setEntries([])}>
-					Clear
+					{m.docker_logs_clear()}
 				</Button>
 				<span role="status" className="text-sm">
-					{status}
+					{statusLabel}
 				</span>
 			</div>
 			<pre
@@ -117,7 +121,7 @@ export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 						setAutomatic(false);
 				}}
 				className="terminal whitespace-pre-wrap break-all max-h-96 overflow-auto"
-				aria-label="Container log output"
+				aria-label={m.docker_logs_output_aria()}
 			>
 				{entries
 					.filter((e) => e.message.toLowerCase().includes(search.toLowerCase()))

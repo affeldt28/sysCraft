@@ -1,9 +1,10 @@
-import { Card, DataTable, FieldsForm, NavLink } from '@/components/shared/ui';
+import { Card, DataTable, FieldsForm, NavLink, translateStatus } from '@/components/shared/ui';
 import { createBackupRestore } from '@/lib/backups.functions';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
+import * as m from '@/paraglide/messages';
 import { OperationPanel } from '../docker-management';
-import { type BackupsData, verificationNames } from './shared';
+import { type BackupsData, verificationLabel } from './shared';
 
 export function BackupHistoryAndRestoreSection({
 	data,
@@ -26,52 +27,60 @@ export function BackupHistoryAndRestoreSection({
 }) {
 	return (
 		<>
-			<Card title="Backup history">
+			<Card title={m.backup_history_title()}>
 				<DataTable
 					rows={runs}
 					columns={[
 						{
 							key: 'resource',
-							label: 'Resource',
+							label: m.backup_col_resource(),
 							value: (r) => resourceName(r.resourceId),
 						},
 						{
 							key: 'window',
-							label: 'Window',
-							value: (r) => new Date(r.window).toLocaleString(),
+							label: m.backup_col_window(),
+							value: (r) => formatDateTime(r.window),
 						},
-						{ key: 'status', label: 'Status', value: (r) => r.status },
+						{
+							key: 'status',
+							label: m.backup_col_status(),
+							value: (r) => translateStatus(r.status),
+						},
 						{
 							key: 'size',
-							label: 'Captured data',
+							label: m.backup_col_captured(),
 							value: (r) => formatBytes(r.bytes, { unit: 'MiB' }),
 						},
-						{ key: 'error', label: 'Failure', value: (r) => r.errorCode ?? '—' },
+						{
+							key: 'error',
+							label: m.backup_col_failure(),
+							value: (r) => r.errorCode ?? '—',
+						},
 					]}
 				/>
 			</Card>
-			<Card title="Snapshots">
+			<Card title={m.backup_snapshots_title()}>
 				<DataTable
 					rows={snapshots}
 					columns={[
 						{
 							key: 'resource',
-							label: 'Resource',
+							label: m.backup_col_resource(),
 							value: (s) => resourceName(s.resourceId),
 						},
 						{
 							key: 'created',
-							label: 'Created',
-							value: (s) => new Date(s.createdAt).toLocaleString(),
+							label: m.backup_col_created(),
+							value: (s) => formatDateTime(s.createdAt),
 						},
 						{
 							key: 'verification',
-							label: 'Verification level',
-							value: (s) => verificationNames[s.verification] ?? s.verification,
+							label: m.backup_col_verif_level(),
+							value: (s) => verificationLabel(s.verification),
 						},
 						{
 							key: 'snapshot',
-							label: 'Restic snapshot',
+							label: m.backup_col_snapshot(),
 							value: (s) => s.resticId.slice(0, 12),
 							render: (s) => (
 								<NavLink href={`/backups/${s.id}`}>
@@ -83,30 +92,30 @@ export function BackupHistoryAndRestoreSection({
 				/>
 			</Card>
 			{detailed && (
-				<Card title="Snapshot details">
+				<Card title={m.backup_snapshot_details_title()}>
 					<dl className="grid grid-cols-2 gap-4.5 md:gap-5 [&_dt]:mb-1.5 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere [&_dd]:text-sm">
 						<div>
-							<dt>Snapshot</dt>
+							<dt>{m.backup_detail_snapshot()}</dt>
 							<dd className="break-all">{detailed.resticId}</dd>
 						</div>
 						<div>
-							<dt>Source</dt>
+							<dt>{m.backup_detail_source()}</dt>
 							<dd>{resourceName(detailed.resourceId)}</dd>
 						</div>
 						<div>
-							<dt>Backup format</dt>
+							<dt>{m.backup_detail_format()}</dt>
 							<dd>SysCraft {detailed.format}</dd>
 						</div>
 						<div>
-							<dt>Verification</dt>
-							<dd>{verificationNames[detailed.verification]}</dd>
+							<dt>{m.backup_detail_verification()}</dt>
+							<dd>{verificationLabel(detailed.verification)}</dd>
 						</div>
 					</dl>
 					<FieldsForm
 						fields={[]}
 						initial={{}}
-						submit="Verify snapshot files"
-						successMessage="Snapshot verification queued."
+						submit={m.backup_verify_files_submit()}
+						successMessage={m.backup_verify_files_queued()}
 						onSave={async () => {
 							unwrap(
 								await createBackupRestore({
@@ -114,7 +123,7 @@ export function BackupHistoryAndRestoreSection({
 										idempotencyKey: crypto.randomUUID(),
 										snapshotId: detailed.id,
 										mode: 'files',
-										targetName: 'Snapshot file verification',
+										targetName: m.backup_verify_files_target(),
 										acknowledgeDataLoss: false,
 										acknowledgeDowntime: false,
 									},
@@ -123,18 +132,21 @@ export function BackupHistoryAndRestoreSection({
 							await onRefresh();
 						}}
 					/>
-					<p className="my-2 text-sm">
-						Restores the snapshot into temporary agent storage and checks its files
-						against the backup manifest.
-					</p>
+					<p className="my-2 text-sm">{m.backup_verify_files_note()}</p>
 					{detailed.websiteRestoreAvailable && (
 						<FieldsForm
-							title="Restore as a new WordPress site"
-							description="Creates a separate site on this server with a development hostname and new database credentials."
-							fields={[{ name: 'name', label: 'New website name', required: true }]}
+							title={m.backup_restore_wp_new_title()}
+							description={m.backup_restore_wp_new_desc()}
+							fields={[
+								{
+									name: 'name',
+									label: m.backup_field_new_site_name(),
+									required: true,
+								},
+							]}
 							initial={{ name: '' }}
-							submit="Queue WordPress restore"
-							successMessage="WordPress restore queued."
+							submit={m.backup_restore_wp_new_submit()}
+							successMessage={m.backup_restore_wp_new_queued()}
 							onSave={async ({ name }) => {
 								unwrap(
 									await createBackupRestore({
@@ -155,39 +167,41 @@ export function BackupHistoryAndRestoreSection({
 					{detailed.websiteRestoreAvailable && (
 						<FieldsForm
 							key={`overwrite-${detailed.id}`}
-							title="Overwrite an existing WordPress site"
-							description="SysCraft verifies a staged restore before switching the live hostname. The original site and its data are retained."
+							title={m.backup_restore_wp_overwrite_title()}
+							description={m.backup_restore_wp_overwrite_desc()}
 							fields={[
-								{ name: 'target', label: 'Live primary hostname', required: true },
+								{
+									name: 'target',
+									label: m.backup_field_live_hostname(),
+									required: true,
+								},
 								{
 									name: 'confirmation',
-									label: 'Retype the live primary hostname',
+									label: m.backup_field_retype_live_hostname(),
 									required: true,
 								},
 								{
 									name: 'acknowledge',
-									label: 'Overwrite and service downtime',
+									label: m.backup_field_ack_overwrite(),
 									options: [
 										{
 											value: 'confirmed',
-											label: 'I accept that the staged site will replace the live site and service may be interrupted',
+											label: m.backup_ack_wp_overwrite(),
 										},
 									],
 									required: true,
 								},
 							]}
 							initial={{ target: '', confirmation: '', acknowledge: '' }}
-							submit="Queue WordPress overwrite"
-							successMessage="WordPress overwrite queued."
+							submit={m.backup_restore_wp_overwrite_submit()}
+							successMessage={m.backup_restore_wp_overwrite_queued()}
 							onSave={async ({ target, confirmation, acknowledge }) => {
 								if (
 									!target ||
 									confirmation !== target ||
 									acknowledge !== 'confirmed'
 								) {
-									throw new Error(
-										'Retype the live hostname and acknowledge overwrite and downtime.',
-									);
+									throw new Error(m.backup_ack_wp_error());
 								}
 								unwrap(
 									await createBackupRestore({
@@ -208,12 +222,12 @@ export function BackupHistoryAndRestoreSection({
 					)}
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
-							title="Test volume restore"
-							description="Verifies file contents, ownership, and permissions in an isolated container that is removed after the test."
+							title={m.backup_test_volume_title()}
+							description={m.backup_test_volume_desc()}
 							fields={[]}
 							initial={{}}
-							submit="Queue volume restore test"
-							successMessage="Volume restore test queued."
+							submit={m.backup_test_volume_submit()}
+							successMessage={m.backup_test_volume_queued()}
 							onSave={async () => {
 								unwrap(
 									await createBackupRestore({
@@ -221,7 +235,7 @@ export function BackupHistoryAndRestoreSection({
 											idempotencyKey: crypto.randomUUID(),
 											snapshotId: detailed.id,
 											mode: 'test',
-											targetName: 'Volume restore test',
+											targetName: m.backup_test_volume_target(),
 											acknowledgeDataLoss: false,
 											acknowledgeDowntime: false,
 										},
@@ -233,11 +247,17 @@ export function BackupHistoryAndRestoreSection({
 					)}
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
-							title="Restore as a new volume"
-							fields={[{ name: 'name', label: 'New volume name', required: true }]}
+							title={m.backup_restore_vol_new_title()}
+							fields={[
+								{
+									name: 'name',
+									label: m.backup_field_new_vol_name(),
+									required: true,
+								},
+							]}
 							initial={{ name: '' }}
-							submit="Queue volume restore"
-							successMessage="Volume restore queued."
+							submit={m.backup_restore_vol_new_submit()}
+							successMessage={m.backup_restore_vol_new_queued()}
 							onSave={async ({ name }) => {
 								unwrap(
 									await createBackupRestore({
@@ -258,39 +278,41 @@ export function BackupHistoryAndRestoreSection({
 					{detailed.resourceType === 'volume' && (
 						<FieldsForm
 							key={detailed.id}
-							title="Overwrite an existing volume"
-							description="Detach the managed volume from all containers before restoring. SysCraft keeps its previous contents in a separate rollback volume."
+							title={m.backup_restore_vol_overwrite_title()}
+							description={m.backup_restore_vol_overwrite_desc()}
 							fields={[
-								{ name: 'target', label: 'Existing volume name', required: true },
+								{
+									name: 'target',
+									label: m.backup_field_existing_vol_name(),
+									required: true,
+								},
 								{
 									name: 'confirmation',
-									label: 'Retype the existing volume name',
+									label: m.backup_field_retype_vol_name(),
 									required: true,
 								},
 								{
 									name: 'acknowledge',
-									label: 'Overwrite and service downtime',
+									label: m.backup_field_ack_overwrite(),
 									options: [
 										{
 											value: 'confirmed',
-											label: 'I accept that the target contents will be replaced and the volume must remain detached during restoration',
+											label: m.backup_ack_vol_overwrite(),
 										},
 									],
 									required: true,
 								},
 							]}
 							initial={{ target: '', confirmation: '', acknowledge: '' }}
-							submit="Queue volume overwrite"
-							successMessage="Volume overwrite queued."
+							submit={m.backup_restore_vol_overwrite_submit()}
+							successMessage={m.backup_restore_vol_overwrite_queued()}
 							onSave={async ({ target, confirmation, acknowledge }) => {
 								if (
 									!target ||
 									confirmation !== target ||
 									acknowledge !== 'confirmed'
 								) {
-									throw new Error(
-										'Retype the target name and acknowledge overwrite and downtime.',
-									);
+									throw new Error(m.backup_ack_target_error());
 								}
 								unwrap(
 									await createBackupRestore({
@@ -312,23 +334,27 @@ export function BackupHistoryAndRestoreSection({
 					{detailed.resourceType === 'database' && restoreTargets.length > 0 && (
 						<FieldsForm
 							key={detailed.id}
-							title="Restore as a new database"
-							description="Creates a separate database and credentials on a managed instance of the same engine."
+							title={m.backup_restore_db_new_title()}
+							description={m.backup_restore_db_new_desc()}
 							fields={[
 								{
 									name: 'instance',
-									label: 'Target database instance',
+									label: m.backup_field_target_instance(),
 									options: restoreTargets.map((target) => ({
 										value: target.id,
 										label: target.name,
 									})),
 									required: true,
 								},
-								{ name: 'name', label: 'New database name', required: true },
+								{
+									name: 'name',
+									label: m.backup_field_new_db_name(),
+									required: true,
+								},
 							]}
 							initial={{ instance: '', name: '' }}
-							submit="Queue database restore"
-							successMessage="Database restore queued."
+							submit={m.backup_restore_db_new_submit()}
+							successMessage={m.backup_restore_db_new_queued()}
 							onSave={async (values) => {
 								unwrap(
 									await createBackupRestore({
@@ -350,16 +376,18 @@ export function BackupHistoryAndRestoreSection({
 					{detailed.databaseOverwriteAvailable && restoreTargets.length > 0 && (
 						<FieldsForm
 							key={`overwrite-${detailed.id}`}
-							title={`Overwrite an existing ${detailed.engine === 'mariadb' ? 'MariaDB' : 'PostgreSQL'} database`}
+							title={m.backup_restore_db_overwrite_title({
+								engine: detailed.engine === 'mariadb' ? 'MariaDB' : 'PostgreSQL',
+							})}
 							description={
 								detailed.engine === 'mariadb'
-									? 'Disconnect applications before restoring. Both databases must contain only InnoDB tables, with foreign keys confined to their own schema. SysCraft keeps the previous tables in a rollback schema.'
-									: 'Disconnect applications from the target before restoring. SysCraft keeps the previous database under a separate rollback name.'
+									? m.backup_restore_db_overwrite_desc_mariadb()
+									: m.backup_restore_db_overwrite_desc_postgres()
 							}
 							fields={[
 								{
 									name: 'instance',
-									label: 'Target database instance',
+									label: m.backup_field_target_instance(),
 									options: restoreTargets.map((target) => ({
 										value: target.id,
 										label: target.name,
@@ -368,21 +396,21 @@ export function BackupHistoryAndRestoreSection({
 								},
 								{
 									name: 'target',
-									label: 'Existing database name',
+									label: m.backup_field_existing_db_name(),
 									required: true,
 								},
 								{
 									name: 'confirmation',
-									label: 'Retype the existing database name',
+									label: m.backup_field_retype_db_name(),
 									required: true,
 								},
 								{
 									name: 'acknowledge',
-									label: 'Overwrite and service downtime',
+									label: m.backup_field_ack_overwrite(),
 									options: [
 										{
 											value: 'confirmed',
-											label: 'I accept that the target data will be replaced and applications must disconnect during the restore',
+											label: m.backup_ack_db_overwrite(),
 										},
 									],
 									required: true,
@@ -394,8 +422,8 @@ export function BackupHistoryAndRestoreSection({
 								confirmation: '',
 								acknowledge: '',
 							}}
-							submit="Queue database overwrite"
-							successMessage="Database overwrite queued."
+							submit={m.backup_restore_db_overwrite_submit()}
+							successMessage={m.backup_restore_db_overwrite_queued()}
 							onSave={async ({ instance, target, confirmation, acknowledge }) => {
 								if (
 									!instance ||
@@ -403,9 +431,7 @@ export function BackupHistoryAndRestoreSection({
 									confirmation !== target ||
 									acknowledge !== 'confirmed'
 								) {
-									throw new Error(
-										'Retype the target name and acknowledge overwrite and downtime.',
-									);
+									throw new Error(m.backup_ack_target_error());
 								}
 								unwrap(
 									await createBackupRestore({
@@ -430,15 +456,19 @@ export function BackupHistoryAndRestoreSection({
 							(restore) => restore.snapshotId === detailed.id,
 						)}
 						columns={[
-							{ key: 'status', label: 'Status', value: (restore) => restore.status },
+							{
+								key: 'status',
+								label: m.backup_col_status(),
+								value: (restore) => translateStatus(restore.status),
+							},
 							{
 								key: 'result',
-								label: 'Verification',
+								label: m.backup_detail_verification(),
 								value: (restore) =>
 									restore.resourceVerified
-										? 'Resource restored and verified'
+										? m.backup_verif_resource_ok()
 										: restore.filesVerified
-											? 'Files restored and verified'
+											? m.backup_verif_files_ok()
 											: '—',
 							},
 							...(detailed.resourceType === 'volume' ||
@@ -448,8 +478,8 @@ export function BackupHistoryAndRestoreSection({
 											key: 'rollback',
 											label:
 												detailed.resourceType === 'volume'
-													? 'Rollback volume'
-													: 'Rollback database',
+													? m.backup_col_rollback_volume()
+													: m.backup_col_rollback_db(),
 											value: (
 												restore: NonNullable<
 													typeof data

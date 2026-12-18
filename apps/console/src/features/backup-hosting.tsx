@@ -9,6 +9,7 @@ import {
 } from '@/lib/backups.functions';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
+import * as m from '@/paraglide/messages';
 import { BackupHistoryAndRestoreSection } from './backup-hosting/restore-section';
 import { BackupSchedulesSection } from './backup-hosting/schedule-section';
 import { BackupStorageSection } from './backup-hosting/storage-section';
@@ -77,7 +78,7 @@ export function BackupHosting({
 			await work();
 			await refresh();
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : 'Backup operation unavailable');
+			setError(cause instanceof Error ? cause.message : m.backup_op_unavailable());
 		}
 	}
 	function resourceName(id: string) {
@@ -86,11 +87,11 @@ export function BackupHosting({
 	return (
 		<>
 			<PageHeader
-				title={resourceId ? 'Resource backups' : 'Backups and recovery'}
-				description="Encrypted repositories, persistent backup jobs and explicit verification levels."
+				title={resourceId ? m.backup_title_resource() : m.backup_title()}
+				description={m.backup_desc()}
 			/>
 			<Tabs
-				label="Backup sections"
+				label={m.backup_tabs_aria()}
 				active={
 					section === 'storage'
 						? '/backups/storage'
@@ -99,33 +100,32 @@ export function BackupHosting({
 							: '/backups'
 				}
 				items={[
-					{ label: 'Overview', href: '/backups' },
-					{ label: 'Repositories', href: '/backups/storage' },
-					{ label: 'Schedules', href: '/backups/schedules' },
+					{ label: m.backup_tab_overview(), href: '/backups' },
+					{ label: m.backup_tab_repositories(), href: '/backups/storage' },
+					{ label: m.backup_tab_schedules(), href: '/backups/schedules' },
 				]}
 			/>
 			{(error || query.error) && <p role="alert">{error || query.error?.message}</p>}
-			{query.isPending && <p role="status">Loading backup records…</p>}
+			{query.isPending && <p role="status">{m.backup_loading()}</p>}
 			{data && (
-				<Card title="Recovery health">
+				<Card title={m.backup_health_title()}>
 					<p>
-						{snapshots.length} recorded snapshots ·{' '}
-						{
-							new Set(
-								snapshots
-									.filter((s) => s.verification === 'restore_tested')
-									.map((s) => s.resourceId),
-							).size
-						}{' '}
-						resources with a tested restore ·{' '}
-						{runs.filter((r) => ['Failed', 'Interrupted'].includes(r.status)).length}{' '}
-						failed or interrupted runs
+						{m.backup_health_summary({
+							snapshots: String(snapshots.length),
+							tested: String(
+								new Set(
+									snapshots
+										.filter((s) => s.verification === 'restore_tested')
+										.map((s) => s.resourceId),
+								).size,
+							),
+							failed: String(
+								runs.filter((r) => ['Failed', 'Interrupted'].includes(r.status))
+									.length,
+							),
+						})}
 					</p>
-					<p className="text-sm mt-2">
-						A schedule does not prove recoverability. Repository checks and application
-						restore tests are separate verification levels. Local repositories do not
-						protect against loss of the server.
-					</p>
+					<p className="text-sm mt-2">{m.backup_health_note()}</p>
 				</Card>
 			)}
 			<BackupStorageSection
@@ -167,22 +167,24 @@ export function BackupHosting({
 				<Card
 					title={
 						confirm.kind === 'run'
-							? 'Confirm manual backup'
-							: 'Export sensitive recovery material'
+							? m.backup_confirm_run_title()
+							: m.backup_confirm_recovery_title()
 					}
 				>
 					<p className="mb-4">
 						{confirm.kind === 'run'
-							? 'Maintenance policies stop known writers during capture. Review expected downtime before starting.'
-							: 'This export contains repository passwords and storage access keys. Store it offline, separately from SysCraft. Anyone holding it may access backup contents.'}
+							? m.backup_confirm_run_desc()
+							: m.backup_confirm_recovery_desc()}
 					</p>
 					<ConfirmPhrasePanel
 						phrase={confirm.name}
-						mismatchMessage="Name does not match"
+						mismatchMessage={m.backup_mismatch()}
 						confirmLabel={
-							confirm.kind === 'run' ? 'Start backup' : 'Download recovery material'
+							confirm.kind === 'run'
+								? m.backup_confirm_run_submit()
+								: m.backup_confirm_recovery_submit()
 						}
-						cancelLabel="Cancel"
+						cancelLabel={m.common_cancel()}
 						onCancel={() => setConfirm(null)}
 						onConfirm={async (typedName) => {
 							if (confirm.kind === 'run') {

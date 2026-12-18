@@ -1,12 +1,20 @@
 import { containerConfigSchema, type DockerAction } from '@syscraft/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Card, DataTable, Modal, NavLink, PageHeader, Tabs } from '@/components/shared/ui';
+import {
+	Card,
+	DataTable,
+	Modal,
+	NavLink,
+	PageHeader,
+	Tabs,
+	translateStatus,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import {
 	cancelDockerOperation,
 	getDockerInventory,
@@ -17,6 +25,24 @@ import {
 	submitDockerOperation,
 } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
+import * as m from '@/paraglide/messages';
+
+function dockerActionLabel(action: string): string {
+	switch (action) {
+		case 'container_start':
+			return m.docker_action_start();
+		case 'container_stop':
+			return m.docker_action_stop();
+		case 'container_restart':
+			return m.docker_action_restart();
+		case 'container_delete':
+			return m.docker_action_delete();
+		case 'container_resources':
+			return m.docker_action_resources();
+		default:
+			return action.replaceAll('_', ' ');
+	}
+}
 
 export function useOwnership(serverId?: string) {
 	return useQuery({
@@ -68,13 +94,13 @@ export function OperationPanel({
 		onSuccess: refreshDockerCaches,
 	});
 	return (
-		<Card title="Infrastructure operations">
+		<Card title={m.docker_ops_title()}>
 			{reconciliation.error && <p role="alert">{reconciliation.error.message}</p>}
 			{cancellation.error && <p role="alert">{cancellation.error.message}</p>}
 			{query.error && <p role="alert">{query.error.message}</p>}
-			{query.isPending && <p role="status">Loading operations…</p>}
+			{query.isPending && <p role="status">{m.docker_ops_loading()}</p>}
 			{rows.length === 0 && !query.isPending ? (
-				<p>No operations yet.</p>
+				<p>{m.docker_ops_empty()}</p>
 			) : (
 				<div className="space-y-4">
 					{rows.map((op) => (
@@ -84,30 +110,41 @@ export function OperationPanel({
 									{op.resourceName} · {op.type.replaceAll('_', ' ')}
 								</strong>
 								<span>
-									{op.status} · {op.progress}%
+									{m.docker_ops_status_progress({
+										status: translateStatus(op.status),
+										progress: String(op.progress),
+									})}
 								</span>
 							</div>
 							<progress
-								aria-label={`${op.type} progress`}
+								aria-label={m.docker_ops_progress_aria({ type: op.type })}
 								className="w-full mt-2"
 								value={op.progress}
 								max={100}
 							/>
 							<p className="text-xs text-muted-foreground">
-								{new Date(op.createdAt).toLocaleString()} · Actor{' '}
-								{op.actorName ?? op.requestedBy} · Server{' '}
-								{op.serverName ?? op.serverId}
+								{m.docker_ops_meta({
+									time: formatDateTime(op.createdAt),
+									actor: op.actorName ?? op.requestedBy,
+									server: op.serverName ?? op.serverId,
+								})}
 							</p>
 							{op.failedStep && (
 								<p role="alert">
-									Failed step: {op.failedStep.replaceAll('_', ' ')}
+									{m.docker_ops_failed_step({
+										step: op.failedStep.replaceAll('_', ' '),
+									})}
 								</p>
 							)}
 							{op.safeMessage && <p role="alert">{op.safeMessage}</p>}
 							{op.steps?.length > 0 && (
 								<ul className="text-xs mt-2">
 									{op.steps.map((step) => (
-										<li key={step}>Completed: {step.replaceAll('_', ' ')}</li>
+										<li key={step}>
+											{m.docker_ops_completed_step({
+												step: step.replaceAll('_', ' '),
+											})}
+										</li>
 									))}
 								</ul>
 							)}
@@ -117,14 +154,11 @@ export function OperationPanel({
 									disabled={cancellation.isPending}
 									onClick={() => cancellation.mutate(op.id)}
 								>
-									Cancel queued operation
+									{m.docker_ops_cancel_queued()}
 								</Button>
 							)}
 							{op.manualIntervention && (
-								<p role="alert">
-									Manual inspection required. Any partially created resource has
-									been preserved.
-								</p>
+								<p role="alert">{m.docker_ops_manual_inspection()}</p>
 							)}
 							{op.manualIntervention && (
 								<Button
@@ -133,12 +167,12 @@ export function OperationPanel({
 									onClick={() => reconciliation.mutate(op.id)}
 								>
 									{op.type === 'database_instance_deploy'
-										? 'Resume instance deployment'
+										? m.docker_ops_resume_db_deploy()
 										: op.type === 'database_rotate_password'
-											? 'Resume credential rotation'
+											? m.docker_ops_resume_db_rotate()
 											: op.type === 'database_permissions'
-												? 'Reapply database permissions'
-												: 'Recheck actual state'}
+												? m.docker_ops_resume_db_perms()
+												: m.docker_ops_recheck_state()}
 								</Button>
 							)}
 							{op.status === 'Succeeded' && op.resourceType === 'container' && (
@@ -158,7 +192,9 @@ function ContainerResult({ resourceId, serverId }: { resourceId: string; serverI
 	const owned = useOwnership(serverId);
 	const item = owned.data?.find((r) => r.id === resourceId);
 	return item?.dockerId ? (
-		<NavLink href={`/containers/${serverId}~${item.dockerId}`}>View container</NavLink>
+		<NavLink href={`/containers/${serverId}~${item.dockerId}`}>
+			{m.docker_ops_view_container()}
+		</NavLink>
 	) : null;
 }
 export function useDockerAction(serverId: string, resourceId?: string) {
@@ -215,10 +251,8 @@ export function LifecycleControls({
 	const mutation = useDockerAction(serverId, owned?.id);
 	const [confirm, setConfirm] = useState<DockerAction | null>(null);
 	return (
-		<Card title={owned ? 'SysCraft-managed container' : 'External container · read only'}>
-			{ownership.error && (
-				<p role="alert">Unable to verify ownership. Changes are disabled.</p>
-			)}
+		<Card title={owned ? m.docker_lifecycle_managed() : m.docker_lifecycle_external()}>
+			{ownership.error && <p role="alert">{m.docker_lifecycle_ownership_error()}</p>}
 			{owned ? (
 				<>
 					<div className="flex flex-wrap gap-2">
@@ -241,12 +275,12 @@ export function LifecycleControls({
 								}
 								onClick={() => setConfirm({ action })}
 							>
-								{action.split('_')[1]}
+								{dockerActionLabel(action)}
 							</Button>
 						))}
 					</div>
 					<p className="text-xs text-muted-foreground mt-3">
-						Stop before deleting. Volumes are preserved. Running does not imply healthy.
+						{m.docker_lifecycle_delete_note()}
 					</p>
 					<LimitsForm
 						onSave={(limits) => setConfirm({ action: 'container_resources', limits })}
@@ -254,21 +288,19 @@ export function LifecycleControls({
 				</>
 			) : (
 				<p className="text-sm text-muted-foreground">
-					Only containers created by SysCraft can be changed. Existing resources are never
-					automatically adopted.
+					{m.docker_lifecycle_external_note()}
 				</p>
 			)}
 			{confirm && (
 				<div
 					role="dialog"
 					aria-modal="true"
-					aria-label="Confirm container operation"
+					aria-label={m.docker_confirm_dialog_aria()}
 					className="mt-4 rounded-lg border border-border p-4"
 				>
-					<h3>Confirm {confirm.action.replaceAll('_', ' ')}</h3>
+					<h3>{m.docker_confirm_title({ action: dockerActionLabel(confirm.action) })}</h3>
 					<p className="text-sm my-3">
-						Target container {dockerId.slice(0, 12)} on the selected server. This may
-						cause downtime. Persistent volumes will be preserved.
+						{m.docker_confirm_body({ id: dockerId.slice(0, 12) })}
 					</p>
 					<Button
 						disabled={mutation.isPending}
@@ -277,15 +309,15 @@ export function LifecycleControls({
 							setConfirm(null);
 						}}
 					>
-						Confirm operation
+						{m.common_confirm_operation()}
 					</Button>
 					<Button variant="outline" onClick={() => setConfirm(null)}>
-						Cancel
+						{m.common_cancel()}
 					</Button>
 				</div>
 			)}
 			{mutation.error && <p role="alert">{mutation.error.message}</p>}
-			{mutation.data && <p role="status">Operation queued. Follow its progress below.</p>}
+			{mutation.data && <p role="status">{m.docker_lifecycle_queued()}</p>}
 		</Card>
 	);
 }
@@ -308,7 +340,7 @@ function LimitsForm({
 			}}
 		>
 			<label className="text-sm">
-				CPU cores
+				{m.docker_limits_cpu()}
 				<Input
 					className="block"
 					type="number"
@@ -321,7 +353,7 @@ function LimitsForm({
 				/>
 			</label>
 			<label className="text-sm">
-				Memory MiB
+				{m.docker_limits_memory()}
 				<Input
 					className="block"
 					type="number"
@@ -332,22 +364,21 @@ function LimitsForm({
 					required
 				/>
 			</label>
-			<Button variant="outline">Update runtime limits</Button>
+			<Button variant="outline">{m.docker_limits_update()}</Button>
 			<p className="w-full text-xs text-muted-foreground">
-				Image, ports, environment, command and mounts require recreation. Automatic
-				recreation is deferred.
+				{m.docker_limits_recreation_note()}
 			</p>
 		</form>
 	);
 }
-const steps = [
-	'Server & image',
-	'Ports & environment',
-	'Storage & networks',
-	'Limits & health',
-	'Review',
-];
 export function DeployContainer() {
+	const steps = [
+		m.docker_step_server_image(),
+		m.docker_step_ports_env(),
+		m.docker_step_storage_networks(),
+		m.docker_step_limits_health(),
+		m.docker_step_review(),
+	];
 	const infrastructure = useQuery({
 		queryKey: ['infrastructure', 'overview'],
 		queryFn: async () => unwrap(await getInfrastructure()),
@@ -383,7 +414,7 @@ export function DeployContainer() {
 					.filter(Boolean)
 					.map((line) => {
 						const i = line.indexOf('=');
-						if (i < 1) throw new Error('Environment must use KEY=value, one per line.');
+						if (i < 1) throw new Error(m.docker_deploy_env_error());
 						return [line.slice(0, i), line.slice(i + 1)];
 					}),
 			),
@@ -409,7 +440,7 @@ export function DeployContainer() {
 					.filter(Boolean)
 					.map((line) => {
 						const at = line.indexOf('=');
-						if (at < 1) throw new Error('Labels require KEY=value');
+						if (at < 1) throw new Error(m.docker_deploy_labels_error());
 						return [line.slice(0, at), line.slice(at + 1)];
 					}),
 			),
@@ -443,10 +474,7 @@ export function DeployContainer() {
 	);
 	return (
 		<>
-			<PageHeader
-				title="Deploy container"
-				description="Create a SysCraft-managed container on a registered server."
-			/>
+			<PageHeader title={m.docker_deploy_title()} description={m.docker_deploy_desc()} />
 			<Card>
 				<ol className="flex flex-wrap gap-4 text-sm mb-6">
 					{steps.map((label, i) => (
@@ -463,62 +491,60 @@ export function DeployContainer() {
 					{step === 0 && (
 						<>
 							<label className="block text-sm">
-								Target server
+								{m.docker_deploy_target_server()}
 								<SearchableSelect
 									value={serverId}
 									onChange={(e) => setServerId(e.target.value)}
-									aria-label="Target server"
+									aria-label={m.docker_deploy_target_server()}
 								>
-									<option value="">Select server</option>
+									<option value="">{m.docker_deploy_select_server()}</option>
 									{infrastructure.data?.servers.map((s) => (
 										<option
 											key={s.server.id}
 											value={s.server.id}
 											disabled={s.docker.state !== 'available'}
 										>
-											{s.server.name} · Docker {s.docker.state}
+											{m.docker_deploy_server_state({
+												name: s.server.name,
+												state: translateStatus(s.docker.state),
+											})}
 										</option>
 									))}
 								</SearchableSelect>
 							</label>
-							{field('Container name', name, setName, 'my-app')}
-							{field('Image reference', image, setImage, 'nginx:alpine')}
+							{field(m.docker_deploy_container_name(), name, setName, 'my-app')}
+							{field(m.docker_deploy_image_ref(), image, setImage, 'nginx:alpine')}
 							<p className="text-xs text-muted-foreground">
-								The resolved image identity is recorded at deployment.
+								{m.docker_deploy_image_note()}
 							</p>
 						</>
 					)}
 					{step === 1 && (
 						<>
-							{field('Published ports', ports, setPorts, '8080:80/tcp', true)}
-							<p className="text-xs">
-								One host:container/protocol per line. Published ports listen on all
-								host interfaces.
-							</p>
+							{field(m.docker_deploy_ports(), ports, setPorts, '8080:80/tcp', true)}
+							<p className="text-xs">{m.docker_deploy_ports_note()}</p>
 							{field(
-								'Environment variables',
+								m.docker_deploy_env(),
 								environment,
 								setEnvironment,
 								'KEY=value',
 								true,
 							)}
 							<p className="text-xs text-muted-foreground">
-								Docker environment variables are visible to host administrators and
-								are not a secure secret store. Values are encrypted while queued and
-								redacted from read responses.
+								{m.docker_deploy_env_note()}
 							</p>
 							{field(
-								'Command and arguments',
+								m.docker_deploy_command(),
 								command,
 								setCommand,
-								'One argument per line',
+								m.docker_deploy_command_placeholder(),
 								true,
 							)}
 						</>
 					)}
 					{step === 2 && (
 						<>
-							<h3>Persistent volumes</h3>
+							<h3>{m.docker_deploy_volumes()}</h3>
 							{(ownership.data ?? [])
 								.filter(
 									(r) =>
@@ -558,7 +584,9 @@ export function DeployContainer() {
 											{mount && (
 												<>
 													<Input
-														aria-label={`Mount path ${volume.name}`}
+														aria-label={m.docker_deploy_mount_path_aria(
+															{ name: volume.name },
+														)}
 														value={mount.destination}
 														onChange={(e) =>
 															setMounts(
@@ -593,14 +621,14 @@ export function DeployContainer() {
 																)
 															}
 														/>{' '}
-														Read only
+														{m.docker_deploy_read_only()}
 													</label>
 												</>
 											)}
 										</div>
 									);
 								})}
-							<h3>Bridge networks</h3>
+							<h3>{m.docker_deploy_networks()}</h3>
 							{(ownership.data ?? [])
 								.filter(
 									(r) =>
@@ -625,18 +653,16 @@ export function DeployContainer() {
 									</label>
 								))}
 							<p className="text-sm text-muted-foreground">
-								Only verified SysCraft-managed volumes and networks are offered.
-								Create them from the storage sections first. Host filesystem mounts
-								are disabled.
+								{m.docker_deploy_storage_note()}
 							</p>
 						</>
 					)}
 					{step === 3 && (
 						<>
-							{field('CPU cores', cpu, setCpu)}
-							{field('Memory limit (MiB)', memory, setMemory)}
+							{field(m.docker_limits_cpu(), cpu, setCpu)}
+							{field(m.docker_deploy_memory_limit(), memory, setMemory)}
 							<label className="block text-sm">
-								Restart policy
+								{m.docker_deploy_restart_policy()}
 								<SearchableSelect
 									value={restart}
 									onChange={(e) => setRestart(e.target.value)}
@@ -649,17 +675,17 @@ export function DeployContainer() {
 								</SearchableSelect>
 							</label>
 							{field(
-								'Health command and arguments',
+								m.docker_deploy_health_cmd(),
 								health,
 								setHealth,
-								'One argument per line (no shell)',
+								m.docker_deploy_health_placeholder(),
 								true,
 							)}
 							{field(
-								'Labels',
+								m.docker_deploy_labels(),
 								labels,
 								setLabels,
-								'key=value (io.syscraft.* is reserved)',
+								m.docker_deploy_labels_placeholder(),
 								true,
 							)}
 						</>
@@ -667,29 +693,35 @@ export function DeployContainer() {
 					{step === 4 && (
 						<>
 							<h3 className="font-semibold">
-								Deploy {name} on {target?.server.name}
+								{m.docker_deploy_review_heading({
+									name,
+									server: target?.server.name ?? '',
+								})}
 							</h3>
 							<dl className="text-sm space-y-2">
-								<div>Image: {image}</div>
+								<div>{m.docker_deploy_review_image({ image })}</div>
+								<div>{m.docker_deploy_review_resources({ cpu, memory })}</div>
 								<div>
-									CPU: {cpu} cores · Memory: {memory} MiB
-								</div>
-								<div>Ports: {ports || 'None'}</div>
-								<div>
-									Environment: {environment.split('\n').filter(Boolean).length}{' '}
-									variables (values hidden)
+									{m.docker_deploy_review_ports({
+										ports: ports || m.common_none(),
+									})}
 								</div>
 								<div>
-									{mounts.length} persistent volumes · {networks.length} managed
-									networks
+									{m.docker_deploy_review_env({
+										count: String(
+											environment.split('\n').filter(Boolean).length,
+										),
+									})}
 								</div>
-								<div>Restart: {restart}</div>
+								<div>
+									{m.docker_deploy_review_storage({
+										mounts: String(mounts.length),
+										networks: String(networks.length),
+									})}
+								</div>
+								<div>{m.docker_deploy_review_restart({ restart })}</div>
 							</dl>
-							<p className="text-sm">
-								A running result confirms startup; health is measured separately.
-								Existing resources are preserved on failure and may require manual
-								inspection.
-							</p>
+							<p className="text-sm">{m.docker_deploy_review_note()}</p>
 						</>
 					)}
 				</div>
@@ -706,7 +738,7 @@ export function DeployContainer() {
 							disabled={mutation.isPending}
 							onClick={() => setStep(step - 1)}
 						>
-							Back
+							{m.common_back()}
 						</Button>
 					)}
 					{step < 4 ? (
@@ -718,16 +750,14 @@ export function DeployContainer() {
 									try {
 										config();
 									} catch {
-										setError(
-											'Check the configuration, port syntax, resource limits and mount paths.',
-										);
+										setError(m.docker_deploy_validation_error());
 										return;
 									}
 								}
 								setStep(step + 1);
 							}}
 						>
-							Continue
+							{m.common_continue()}
 						</Button>
 					) : (
 						<Button
@@ -746,15 +776,15 @@ export function DeployContainer() {
 										},
 									);
 								} catch {
-									setError('Invalid configuration. Review the previous steps.');
+									setError(m.docker_deploy_invalid_error());
 								}
 							}}
 						>
 							{mutation.isPending
-								? 'Queuing…'
+								? m.common_queuing()
 								: mutation.data
-									? 'Deployment queued'
-									: 'Deploy container'}
+									? m.docker_deploy_queued()
+									: m.docker_deploy_title()}
 						</Button>
 					)}
 				</div>
@@ -799,9 +829,7 @@ export function ManagedContainerList() {
 			const failures = results.filter((r) => r.status === 'rejected');
 			setConfirmation(null);
 			if (failures.length)
-				throw new Error(
-					`${failures.length} operation(s) could not be queued. Check the operation history.`,
-				);
+				throw new Error(m.docker_bulk_error({ count: String(failures.length) }));
 		},
 		onSettled: async () => {
 			await Promise.all([
@@ -828,7 +856,8 @@ export function ManagedContainerList() {
 					id: `${host.server.id}~${c.id}`,
 					server: host.server.name,
 					serverId: host.server.id,
-					ownership: owned ? 'SysCraft-managed' : 'External',
+					ownershipKind: owned ? 'managed' : 'external',
+					ownership: owned ? m.docker_ownership_managed() : m.docker_ownership_external(),
 					resourceId: owned?.id,
 				};
 			}),
@@ -844,27 +873,24 @@ export function ManagedContainerList() {
 	const filtered = rows.filter(
 		(r) =>
 			(serverFilter === 'all' || r.serverId === serverFilter) &&
-			(ownershipFilter === 'all' || r.ownership === ownershipFilter) &&
+			(ownershipFilter === 'all' || r.ownershipKind === ownershipFilter) &&
 			(stateFilter === 'all' || r.state === stateFilter),
 	);
 	return (
 		<>
-			<PageHeader
-				title="Containers"
-				description="Manage verified SysCraft resources across your servers."
-			>
+			<PageHeader title={m.docker_list_title()} description={m.docker_list_desc()}>
 				<Button asChild>
-					<NavLink href="/containers/new">Deploy container</NavLink>
+					<NavLink href="/containers/new">{m.docker_deploy_title()}</NavLink>
 				</Button>
 			</PageHeader>
 			<DockerSections />
-			{query.isPending && <p role="status">Loading containers…</p>}
+			{query.isPending && <p role="status">{m.docker_list_loading()}</p>}
 			{query.error && <p role="alert">{query.error.message}</p>}
 			{query.data?.servers
 				.filter((h) => h.docker.state !== 'available')
 				.map((h) => (
 					<p key={h.server.id} role="alert">
-						{h.server.name}: Docker unavailable
+						{m.docker_list_unavailable({ server: h.server.name })}
 					</p>
 				))}
 			<DataTable
@@ -872,15 +898,28 @@ export function ManagedContainerList() {
 				columns={[
 					{
 						key: 'name',
-						label: 'Container',
+						label: m.docker_col_container(),
 						value: (r) => r.name,
 						render: (r) => <NavLink href={`/containers/${r.id}`}>{r.name}</NavLink>,
 					},
-					{ key: 'image', label: 'Image', value: (r) => r.image },
-					{ key: 'state', label: 'State', value: (r) => r.state },
-					{ key: 'health', label: 'Health', value: (r) => r.health ?? 'Not reported' },
-					{ key: 'server', label: 'Server', value: (r) => r.server },
-					{ key: 'ownership', label: 'Ownership', value: (r) => r.ownership },
+					{ key: 'image', label: m.docker_col_image(), value: (r) => r.image },
+					{
+						key: 'state',
+						label: m.docker_col_state(),
+						value: (r) => translateStatus(r.state),
+					},
+					{
+						key: 'health',
+						label: m.docker_col_health(),
+						value: (r) =>
+							r.health ? translateStatus(r.health) : m.docker_not_reported(),
+					},
+					{ key: 'server', label: m.docker_col_server(), value: (r) => r.server },
+					{
+						key: 'ownership',
+						label: m.docker_col_ownership(),
+						value: (r) => r.ownership,
+					},
 				]}
 				actions={(row) =>
 					(
@@ -891,7 +930,7 @@ export function ManagedContainerList() {
 							'container_delete',
 						] as const
 					).map((action) => ({
-						label: action.split('_')[1]!,
+						label: dockerActionLabel(action),
 						disabled:
 							!row.resourceId ||
 							(action === 'container_delete' && row.state === 'running'),
@@ -917,7 +956,7 @@ export function ManagedContainerList() {
 								}
 								onClick={() => queue(ids, action)}
 							>
-								{action.split('_')[1]} managed selection
+								{m.docker_bulk_action({ action: dockerActionLabel(action) })}
 							</Button>
 						))}
 					</div>
@@ -925,11 +964,11 @@ export function ManagedContainerList() {
 				filter={
 					<div className="flex flex-wrap gap-2">
 						<SearchableSelect
-							aria-label="Server filter"
+							aria-label={m.docker_filter_server_aria()}
 							value={serverFilter}
 							onChange={(e) => setServerFilter(e.target.value)}
 						>
-							<option value="all">All servers</option>
+							<option value="all">{m.docker_filter_all_servers()}</option>
 							{query.data?.servers.map((h) => (
 								<option key={h.server.id} value={h.server.id}>
 									{h.server.name}
@@ -937,24 +976,23 @@ export function ManagedContainerList() {
 							))}
 						</SearchableSelect>
 						<SearchableSelect
-							aria-label="Ownership filter"
+							aria-label={m.docker_filter_ownership_aria()}
 							value={ownershipFilter}
 							onChange={(e) => setOwnershipFilter(e.target.value)}
 						>
-							{['all', 'SysCraft-managed', 'External'].map((v) => (
-								<option key={v} value={v}>
-									{v === 'all' ? 'All ownership' : v}
-								</option>
-							))}
+							<option value="all">{m.docker_filter_all_ownership()}</option>
+							<option value="managed">{m.docker_ownership_managed()}</option>
+							<option value="external">{m.docker_ownership_external()}</option>
 						</SearchableSelect>
 						<SearchableSelect
-							aria-label="State filter"
+							aria-label={m.docker_filter_state_aria()}
 							value={stateFilter}
 							onChange={(e) => setStateFilter(e.target.value)}
 						>
-							{['all', ...new Set(rows.map((r) => r.state))].map((v) => (
+							<option value="all">{m.docker_filter_all_states()}</option>
+							{[...new Set(rows.map((r) => r.state))].map((v) => (
 								<option key={v} value={v}>
-									{v === 'all' ? 'All states' : v}
+									{translateStatus(v)}
 								</option>
 							))}
 						</SearchableSelect>
@@ -966,20 +1004,24 @@ export function ManagedContainerList() {
 				onOpenChange={(open) => {
 					if (!open) setConfirmation(null);
 				}}
-				title={confirmation ? `Confirm ${confirmation.action.replaceAll('_', ' ')}` : ''}
+				title={
+					confirmation
+						? m.docker_confirm_title({ action: dockerActionLabel(confirmation.action) })
+						: ''
+				}
 				description={
 					confirmation
-						? `${confirmation.rows.length} SysCraft-managed resource(s). External resources are excluded. Stop containers before deletion. Volumes are preserved.`
+						? m.docker_confirm_bulk_desc({ count: String(confirmation.rows.length) })
 						: undefined
 				}
 			>
 				{confirmation && (
 					<div className="flex gap-2">
 						<Button disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-							Confirm operation
+							{m.common_confirm_operation()}
 						</Button>
 						<Button variant="outline" onClick={() => setConfirmation(null)}>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 					</div>
 				)}
@@ -992,12 +1034,14 @@ export function ManagedContainerList() {
 export function DockerSections({ active = '/containers' }: { active?: string }) {
 	return (
 		<Tabs
-			label="Docker sections"
+			label={m.docker_sections_aria()}
 			active={active}
-			items={['containers', 'images', 'volumes', 'networks'].map((section) => ({
-				label: section[0]!.toUpperCase() + section.slice(1),
-				href: section === 'containers' ? '/containers' : `/containers/${section}`,
-			}))}
+			items={[
+				{ label: m.nav_containers(), href: '/containers' },
+				{ label: m.nav_images(), href: '/containers/images' },
+				{ label: m.nav_volumes(), href: '/containers/volumes' },
+				{ label: m.nav_networks(), href: '/containers/networks' },
+			]}
 		/>
 	);
 }
@@ -1070,22 +1114,25 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 			return {
 				...item,
 				resourceId: owned?.id,
-				ownership: owned ? 'SysCraft-managed' : 'External',
+				ownership: owned ? m.docker_ownership_managed() : m.docker_ownership_external(),
 			};
 		}) ?? [];
+	const kindTitle =
+		kind === 'images'
+			? m.nav_images()
+			: kind === 'volumes'
+				? m.nav_volumes()
+				: m.nav_networks();
 	return (
 		<>
-			<PageHeader
-				title={kind[0]!.toUpperCase() + kind.slice(1)}
-				description="Inspect Docker resources. Only unused SysCraft-managed resources can be deleted."
-			/>
+			<PageHeader title={kindTitle} description={m.docker_inventory_desc()} />
 			<DockerSections active={`/containers/${kind}`} />
 			<label className="block text-sm mb-5">
-				Server
+				{m.docker_col_server()}
 				<SearchableSelect
 					value={serverId}
 					onChange={(e) => setServer(e.target.value)}
-					aria-label="Resource server"
+					aria-label={m.docker_inventory_server_aria()}
 				>
 					{hosts.data?.servers.map((h) => (
 						<option key={h.server.id} value={h.server.id}>
@@ -1094,15 +1141,15 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					))}
 				</SearchableSelect>
 			</label>
-			{inventory.isPending && serverId && <p role="status">Loading resources…</p>}
+			{inventory.isPending && serverId && <p role="status">{m.docker_inventory_loading()}</p>}
 			{inventory.error && <p role="alert">{inventory.error.message}</p>}
 			<Card
 				title={
 					kind === 'images'
-						? 'Pull image'
+						? m.docker_inventory_pull_image()
 						: kind === 'volumes'
-							? 'Create persistent volume'
-							: 'Create bridge network'
+							? m.docker_inventory_create_volume()
+							: m.docker_inventory_create_network()
 				}
 			>
 				<form
@@ -1124,7 +1171,9 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					}}
 				>
 					<label className="text-sm">
-						{kind === 'images' ? 'Image reference' : 'Resource name'}
+						{kind === 'images'
+							? m.docker_deploy_image_ref()
+							: m.docker_inventory_resource_name()}
 						<Input
 							className="block"
 							disabled={!ready}
@@ -1135,7 +1184,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					</label>
 					{kind === 'images' && (
 						<label className="text-sm">
-							Registry credential reference (optional)
+							{m.docker_inventory_registry_cred()}
 							<Input
 								className="block"
 								disabled={!ready}
@@ -1146,28 +1195,28 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					)}
 					<Button disabled={!ready || !serverId || mutation.isPending}>
 						{mutation.isPending
-							? 'Queuing…'
+							? m.common_queuing()
 							: kind === 'images'
-								? 'Pull image'
-								: 'Create'}
+								? m.docker_inventory_pull_image()
+								: m.docker_inventory_create()}
 					</Button>
 				</form>
 				<p className="text-xs text-muted-foreground mt-3">
 					{kind === 'images'
-						? 'Credentials are configured privately on the agent by the operator. Existing local images remain external. No pruning is performed.'
+						? m.docker_inventory_hint_images()
 						: kind === 'networks'
-							? 'Only bridge networks with Docker-managed IP address allocation are supported. Docker default networks are protected.'
-							: 'Volumes use the local driver. Host paths and driver options are disabled. Container deletion never deletes volumes.'}
+							? m.docker_inventory_hint_networks()
+							: m.docker_inventory_hint_volumes()}
 				</p>
 				{mutation.error && <p role="alert">{mutation.error.message}</p>}
-				{mutation.data && <p role="status">Operation queued.</p>}
+				{mutation.data && <p role="status">{m.common_operation_queued()}</p>}
 			</Card>
 			<DataTable
 				rows={rows}
 				columns={[
 					{
 						key: 'name',
-						label: 'Name / repository',
+						label: m.docker_inventory_col_name(),
 						value: (r) => r.name,
 						render: (r) => (
 							<Button
@@ -1182,23 +1231,33 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					},
 					{
 						key: 'driver',
-						label: kind === 'images' ? 'Size' : 'Driver',
+						label:
+							kind === 'images'
+								? m.docker_inventory_col_size()
+								: m.docker_inventory_col_driver(),
 						value: (r) =>
 							kind === 'images'
 								? formatBytes(r.size ?? 0, { unit: 'MiB' })
-								: (r.driver ?? 'Unknown'),
+								: (r.driver ?? m.docker_inventory_unknown_driver()),
 					},
 					{
 						key: 'usage',
-						label: 'Usage',
-						value: (r) => `${r.containers.length} containers`,
+						label: m.docker_inventory_col_usage(),
+						value: (r) =>
+							m.docker_inventory_containers_count({
+								count: String(r.containers.length),
+							}),
 					},
-					{ key: 'ownership', label: 'Ownership', value: (r) => r.ownership },
+					{
+						key: 'ownership',
+						label: m.docker_col_ownership(),
+						value: (r) => r.ownership,
+					},
 				]}
 				actions={(r) => [
-					{ label: 'Inspect', onClick: () => setExpanded(r.id) },
+					{ label: m.docker_inventory_inspect(), onClick: () => setExpanded(r.id) },
 					{
-						label: 'Delete',
+						label: m.docker_inventory_delete(),
 						danger: true,
 						disabled: !r.resourceId || r.containers.length > 0,
 						onClick: () => setConfirmation({ id: r.resourceId!, name: r.name }),
@@ -1211,14 +1270,40 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 					.map((r) => (
 						<Card key={r.id} title={r.name}>
 							<dl className="text-sm space-y-2">
-								<div>Docker identity: {r.id}</div>
-								<div>Created: {r.created ?? 'Unavailable'}</div>
-								{r.tags.length > 0 && <div>Tags: {r.tags.join(', ')}</div>}
-								{r.mountpoint && <div>Mount point metadata: {r.mountpoint}</div>}
-								{r.subnets.length > 0 && <div>Subnets: {r.subnets.join(', ')}</div>}
-								<div>Ownership: {r.ownership}</div>
+								<div>{m.docker_inventory_detail_id({ id: r.id })}</div>
 								<div>
-									Containers:{' '}
+									{m.docker_inventory_detail_created({
+										created: r.created ?? m.common_unavailable(),
+									})}
+								</div>
+								{r.tags.length > 0 && (
+									<div>
+										{m.docker_inventory_detail_tags({
+											tags: r.tags.join(', '),
+										})}
+									</div>
+								)}
+								{r.mountpoint && (
+									<div>
+										{m.docker_inventory_detail_mountpoint({
+											mountpoint: r.mountpoint,
+										})}
+									</div>
+								)}
+								{r.subnets.length > 0 && (
+									<div>
+										{m.docker_inventory_detail_subnets({
+											subnets: r.subnets.join(', '),
+										})}
+									</div>
+								)}
+								<div>
+									{m.docker_inventory_detail_ownership({
+										ownership: r.ownership,
+									})}
+								</div>
+								<div>
+									{m.docker_inventory_detail_containers()}{' '}
 									{r.containers.length
 										? r.containers.map((id) => (
 												<NavLink
@@ -1229,7 +1314,7 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 													{id.slice(0, 12)}
 												</NavLink>
 											))
-										: 'Unused'}
+										: m.docker_inventory_unused()}
 								</div>
 							</dl>
 							{kind === 'networks' && r.resourceId && (
@@ -1242,16 +1327,22 @@ export function DockerInventory({ kind }: { kind: 'images' | 'volumes' | 'networ
 				onOpenChange={(open) => {
 					if (!open) setConfirmation(null);
 				}}
-				title={confirmation ? `Delete ${confirmation.name}?` : ''}
-				description={`This permanently removes this unused SysCraft-managed resource.${kind === 'volumes' ? ' All data in the volume will be lost.' : ''} The agent rechecks ownership and usage before deleting.`}
+				title={
+					confirmation ? m.docker_inventory_delete_title({ name: confirmation.name }) : ''
+				}
+				description={
+					kind === 'volumes'
+						? m.docker_inventory_delete_volume_desc()
+						: m.docker_inventory_delete_desc()
+				}
 			>
 				{confirmation && (
 					<div className="flex gap-2">
 						<Button disabled={deletion.isPending} onClick={() => deletion.mutate()}>
-							Confirm deletion
+							{m.docker_inventory_confirm_delete()}
 						</Button>
 						<Button variant="outline" onClick={() => setConfirmation(null)}>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 					</div>
 				)}
@@ -1270,13 +1361,13 @@ function NetworkAttachment({ serverId, resourceId }: { serverId: string; resourc
 		);
 	return (
 		<div className="mt-4 space-y-3">
-			<h3>Container attachment</h3>
+			<h3>{m.docker_network_attachment_title()}</h3>
 			<SearchableSelect
-				aria-label="Managed container"
+				aria-label={m.docker_network_managed_container_aria()}
 				value={container}
 				onChange={(e) => setContainer(e.target.value)}
 			>
-				<option value="">Select managed container</option>
+				<option value="">{m.docker_network_select_container()}</option>
 				{ownership.data
 					?.filter((r) => r.kind === 'container' && r.dockerId)
 					.map((r) => (
@@ -1290,21 +1381,18 @@ function NetworkAttachment({ serverId, resourceId }: { serverId: string; resourc
 				disabled={!container || mutation.isPending}
 				onClick={() => setConfirmation('network_connect')}
 			>
-				Connect
+				{m.common_connect()}
 			</Button>
 			<Button
 				variant="outline"
 				disabled={!container || mutation.isPending}
 				onClick={() => setConfirmation('network_disconnect')}
 			>
-				Disconnect
+				{m.common_disconnect()}
 			</Button>
 			{confirmation && (
-				<div role="dialog" aria-modal="true" aria-label="Confirm network attachment">
-					<p>
-						This changes connectivity for the selected managed container and may
-						interrupt traffic.
-					</p>
+				<div role="dialog" aria-modal="true" aria-label={m.docker_network_confirm_aria()}>
+					<p>{m.docker_network_confirm_desc()}</p>
 					<Button
 						onClick={() => {
 							mutation.mutate({
@@ -1314,10 +1402,10 @@ function NetworkAttachment({ serverId, resourceId }: { serverId: string; resourc
 							setConfirmation(null);
 						}}
 					>
-						Confirm operation
+						{m.common_confirm_operation()}
 					</Button>
 					<Button variant="outline" onClick={() => setConfirmation(null)}>
-						Cancel
+						{m.common_cancel()}
 					</Button>
 				</div>
 			)}

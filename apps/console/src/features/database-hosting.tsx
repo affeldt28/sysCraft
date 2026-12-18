@@ -17,6 +17,7 @@ import {
 	NavLink,
 	PageHeader,
 	Tabs,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,10 +30,11 @@ import {
 	mutateDatabaseInstance,
 	revealDatabasePassword,
 } from '@/lib/databases.functions';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatDateTime } from '@/lib/format';
 import { getDockerOwnership, getInfrastructure } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
+import * as m from '@/paraglide/messages';
 import { OperationPanel } from './docker-management';
 
 const key = keys.databaseInstances;
@@ -113,7 +115,7 @@ export function DatabaseHosting({
 			await refreshResources();
 			return true;
 		} catch (e) {
-			setError(e instanceof Error ? e.message : 'Operation unavailable');
+			setError(e instanceof Error ? e.message : m.common_operation_unavailable());
 			return false;
 		} finally {
 			setBusy(false);
@@ -145,29 +147,31 @@ export function DatabaseHosting({
 				title={
 					logical?.name ??
 					selected?.name ??
-					(instances ? 'Database instances' : 'Databases')
+					(instances ? m.db_title_instances() : m.db_title_list())
 				}
-				description="Managed MariaDB and PostgreSQL hosting."
+				description={m.db_desc()}
 			>
 				<Button asChild>
-					<NavLink href="/databases/new">Create database</NavLink>
+					<NavLink href="/databases/new">{m.db_create_button()}</NavLink>
 				</Button>
 				<Button asChild variant="outline">
-					<NavLink href="/databases/instances/new">Deploy instance</NavLink>
+					<NavLink href="/databases/instances/new">
+						{m.db_deploy_instance_button()}
+					</NavLink>
 				</Button>
 			</PageHeader>
 			<Tabs
-				label="Database sections"
+				label={m.db_tabs_aria()}
 				active={instances || instanceId ? '/databases/instances' : '/databases'}
 				items={[
-					{ label: 'Databases', href: '/databases' },
-					{ label: 'Instances', href: '/databases/instances' },
+					{ label: m.db_tab_databases(), href: '/databases' },
+					{ label: m.db_tab_instances(), href: '/databases/instances' },
 				]}
 			/>
-			{query.isPending && <p role="status">Loading databases…</p>}
+			{query.isPending && <p role="status">{m.db_loading()}</p>}
 			{(query.error || error) && <p role="alert">{error || query.error?.message}</p>}
 			{(instanceId || databaseId) && query.data && !selected && (
-				<p role="alert">Managed resource not found.</p>
+				<p role="alert">{m.db_not_found()}</p>
 			)}
 			{!selected &&
 				query.data &&
@@ -177,7 +181,7 @@ export function DatabaseHosting({
 						columns={[
 							{
 								key: 'name',
-								label: 'Instance',
+								label: m.db_col_instance(),
 								value: (r) => r.name,
 								render: (r) => (
 									<NavLink href={`/databases/instances/${r.id}`}>
@@ -187,14 +191,18 @@ export function DatabaseHosting({
 							},
 							{
 								key: 'engine',
-								label: 'Engine',
+								label: m.db_col_engine(),
 								value: (r) => `${r.engine} ${r.version}`,
 							},
-							{ key: 'server', label: 'Server', value: (r) => r.serverName },
-							{ key: 'state', label: 'Status', value: (r) => r.observedState },
+							{ key: 'server', label: m.db_col_server(), value: (r) => r.serverName },
+							{
+								key: 'state',
+								label: m.db_col_status(),
+								value: (r) => translateStatus(r.observedState),
+							},
 							{
 								key: 'databases',
-								label: 'Databases',
+								label: m.db_col_databases(),
 								value: (r) => String(r.databases.length),
 							},
 						]}
@@ -207,46 +215,59 @@ export function DatabaseHosting({
 						columns={[
 							{
 								key: 'name',
-								label: 'Database',
+								label: m.db_col_database(),
 								value: (r) => r.name,
 								render: (r) => (
 									<NavLink href={`/databases/${r.id}`}>{r.name}</NavLink>
 								),
 							},
-							{ key: 'engine', label: 'Engine', value: (r) => r.instance.engine },
-							{ key: 'instance', label: 'Instance', value: (r) => r.instance.name },
-							{ key: 'server', label: 'Server', value: (r) => r.instance.serverName },
-							{ key: 'status', label: 'Status', value: (r) => r.observedState },
+							{
+								key: 'engine',
+								label: m.db_col_engine(),
+								value: (r) => r.instance.engine,
+							},
+							{
+								key: 'instance',
+								label: m.db_col_instance(),
+								value: (r) => r.instance.name,
+							},
+							{
+								key: 'server',
+								label: m.db_col_server(),
+								value: (r) => r.instance.serverName,
+							},
+							{
+								key: 'status',
+								label: m.db_col_status(),
+								value: (r) => translateStatus(r.observedState),
+							},
 						]}
 					/>
 				))}
 			{!selected && !instances && !create && legacy.data && legacy.data.length > 0 && (
-				<Card title="Existing WordPress databases">
-					<p>
-						Existing databases and credentials remain unchanged. Management adoption
-						requires explicit review.
-					</p>
+				<Card title={m.db_legacy_title()}>
+					<p>{m.db_legacy_desc()}</p>
 					<DataTable
 						rows={legacy.data}
 						columns={[
 							{
 								key: 'database',
-								label: 'Database',
-								value: (r) => r.name ?? 'Not observed',
+								label: m.db_col_database(),
+								value: (r) => r.name ?? m.db_legacy_not_observed(),
 							},
 							{
 								key: 'website',
-								label: 'Website',
+								label: m.db_legacy_col_website(),
 								value: (r) => r.website,
 								render: (r) => (
 									<NavLink href={`/websites/${r.id}`}>{r.website}</NavLink>
 								),
 							},
-							{ key: 'server', label: 'Server', value: (r) => r.serverName },
+							{ key: 'server', label: m.db_col_server(), value: (r) => r.serverName },
 							{
 								key: 'ownership',
-								label: 'Management',
-								value: () => 'Existing · read only',
+								label: m.db_legacy_col_management(),
+								value: () => m.db_legacy_read_only(),
 							},
 						]}
 					/>
@@ -256,69 +277,95 @@ export function DatabaseHosting({
 				<>
 					{logical && (
 						<Tabs
-							label="Database detail sections"
+							label={m.db_detail_tabs_aria()}
 							active={
 								tab === 'overview'
 									? `/databases/${logical.id}`
 									: `/databases/${logical.id}/${tab}`
 							}
 							items={[
-								{ label: 'Overview', href: `/databases/${logical.id}` },
+								{ label: m.db_tab_overview(), href: `/databases/${logical.id}` },
 								{
-									label: 'Users & Permissions',
+									label: m.db_tab_users_permissions(),
 									href: `/databases/${logical.id}/users`,
 								},
-								{ label: 'Backups', href: `/databases/${logical.id}/backups` },
-								{ label: 'Settings', href: `/databases/${logical.id}/settings` },
+								{
+									label: m.db_tab_backups(),
+									href: `/databases/${logical.id}/backups`,
+								},
+								{
+									label: m.db_tab_settings(),
+									href: `/databases/${logical.id}/settings`,
+								},
 							]}
 						/>
 					)}
 					{catalog.error && (
-						<p role="alert">Catalog unavailable: {catalog.error.message}</p>
+						<p role="alert">
+							{m.db_catalog_unavailable({ message: catalog.error.message })}
+						</p>
 					)}
 					{catalog.data?.drift.length ? (
-						<p role="alert">Configuration drift: {catalog.data.drift.join(', ')}</p>
+						<p role="alert">
+							{m.db_config_drift({ items: catalog.data.drift.join(', ') })}
+						</p>
 					) : null}
 					{selected.observation?.drift?.length ? (
-						<p role="alert">Instance drift: {selected.observation.drift.join(', ')}</p>
+						<p role="alert">
+							{m.db_instance_drift({ items: selected.observation.drift.join(', ') })}
+						</p>
 					) : null}
 					{(!logical || tab === 'overview') && (
-						<Card title="Instance health">
+						<Card title={m.db_health_title()}>
 							<p>
 								{selected.engine}{' '}
 								{selected.observation?.health?.version ?? selected.version} ·{' '}
-								{selected.serverName} · {selected.observedState}
+								{selected.serverName} · {translateStatus(selected.observedState)}
 							</p>
 							<p className="text-sm mt-2">
-								Connections:{' '}
-								{selected.observation?.metrics?.active_connections ?? 'Unavailable'}{' '}
-								/{' '}
-								{selected.observation?.metrics?.maximum_connections ??
-									selected.maxConnections}{' '}
-								· Uptime:{' '}
-								{selected.observation?.metrics?.uptime_seconds == null
-									? 'Unavailable'
-									: `${Math.floor(selected.observation.metrics.uptime_seconds)} seconds`}
+								{m.db_health_connections({
+									active: String(
+										selected.observation?.metrics?.active_connections ??
+											m.common_unavailable(),
+									),
+									max: String(
+										selected.observation?.metrics?.maximum_connections ??
+											selected.maxConnections,
+									),
+									uptime:
+										selected.observation?.metrics?.uptime_seconds == null
+											? m.common_unavailable()
+											: m.db_uptime_seconds({
+													seconds: String(
+														Math.floor(
+															selected.observation.metrics
+																.uptime_seconds,
+														),
+													),
+												}),
+								})}
 							</p>
 							<p className="text-sm">
-								Sampled:{' '}
-								{selected.observation?.health
-									? new Date(
-											selected.observation.health.sampled_at_unix_seconds *
-												1000,
-										).toLocaleString()
-									: 'No authenticated sample'}
+								{m.db_health_sampled({
+									sampled: selected.observation?.health
+										? formatDateTime(
+												selected.observation.health
+													.sampled_at_unix_seconds * 1000,
+											)
+										: m.db_health_no_sample(),
+								})}
 							</p>
 							<p className="text-sm">
-								CPU:{' '}
-								{selected.observation?.container_metrics?.cpu_percent == null
-									? 'Unavailable'
-									: `${selected.observation.container_metrics.cpu_percent.toFixed(1)}%`}{' '}
-								· Memory:{' '}
-								{formatBytes(
-									selected.observation?.container_metrics?.memory_used_bytes,
-									{ unit: 'MiB', decimals: 0 },
-								)}
+								{m.db_health_cpu_memory({
+									cpu:
+										selected.observation?.container_metrics?.cpu_percent == null
+											? m.common_unavailable()
+											: `${selected.observation.container_metrics.cpu_percent.toFixed(1)}%`,
+									memory: formatBytes(
+										selected.observation?.container_metrics?.memory_used_bytes,
+										{ unit: 'MiB', decimals: 0 },
+									),
+								})}
 							</p>
 							<div className="flex gap-2 mt-4">
 								<Button
@@ -326,26 +373,26 @@ export function DatabaseHosting({
 									disabled={busy}
 									onClick={() => void command('inspect')}
 								>
-									Refresh health
+									{m.db_refresh_health()}
 								</Button>
 								<Button
 									variant="outline"
 									disabled={busy}
 									onClick={() => void command('start')}
 								>
-									Start
+									{m.db_start()}
 								</Button>
 							</div>
 						</Card>
 					)}
 					{!logical && (
-						<Card title="Databases">
+						<Card title={m.db_title_list()}>
 							<DataTable
 								rows={selected.databases}
 								columns={[
 									{
 										key: 'name',
-										label: 'Database',
+										label: m.db_col_database(),
 										value: (r) => r.name,
 										render: (r) => (
 											<NavLink href={`/databases/${r.id}`}>{r.name}</NavLink>
@@ -353,37 +400,44 @@ export function DatabaseHosting({
 									},
 									{
 										key: 'status',
-										label: 'Status',
-										value: (r) => r.observedState,
+										label: m.db_col_status(),
+										value: (r) => translateStatus(r.observedState),
 									},
 								]}
 							/>
 						</Card>
 					)}
 					{(!logical || tab === 'users') && (
-						<Card title="Create application user">
+						<Card title={m.db_create_user_title()}>
 							<FieldsForm
 								fields={[
-									{ name: 'username', label: 'Username', required: true },
+									{
+										name: 'username',
+										label: m.db_field_username(),
+										required: true,
+									},
 									...(selected.engine === 'mariadb'
 										? [
 												{
 													name: 'host',
-													label: 'Allowed address or network/netmask',
+													label: m.db_field_host(),
 													required: true,
-													hint: 'Use an exact address or IPv4 network/netmask. A wildcard needs explicit acknowledgement.',
+													hint: m.db_field_host_hint(),
 												},
 												{
 													name: 'wildcard',
-													label: 'Acknowledge wildcard host access',
-													options: ['No', 'Yes'],
+													label: m.db_field_wildcard(),
+													options: [
+														{ value: 'No', label: m.common_no() },
+														{ value: 'Yes', label: m.common_yes() },
+													],
 												},
 											]
 										: []),
 								]}
 								initial={{ username: '', host: '', wildcard: 'No' }}
-								submit="Create user"
-								successMessage="User creation queued. Follow the operation below."
+								submit={m.db_create_user_submit()}
+								successMessage={m.db_create_user_queued()}
 								onSave={async (v) => {
 									unwrap(
 										await mutateDatabase({
@@ -404,29 +458,37 @@ export function DatabaseHosting({
 						</Card>
 					)}
 					{revealed && (
-						<Card title="Temporary credential">
-							<p>This password clears after 30 seconds.</p>
+						<Card title={m.db_revealed_title()}>
+							<p>{m.db_revealed_desc()}</p>
 							<code>{revealed}</code>
 							<Button variant="outline" onClick={() => setRevealed('')}>
-								Hide password
+								{m.db_revealed_hide()}
 							</Button>
 						</Card>
 					)}
 					{(!logical || tab === 'overview' || tab === 'users') && (
-						<Card title="Application users">
+						<Card title={m.db_users_title()}>
 							<DataTable
 								rows={selected.users}
 								columns={[
-									{ key: 'username', label: 'User', value: (r) => r.username },
+									{
+										key: 'username',
+										label: m.db_col_user(),
+										value: (r) => r.username,
+									},
 									{
 										key: 'host',
-										label: 'Account scope',
-										value: (r) => r.accountHost ?? 'Instance role',
+										label: m.db_col_scope(),
+										value: (r) => r.accountHost ?? m.db_scope_instance_role(),
 									},
-									{ key: 'status', label: 'Status', value: (r) => r.status },
+									{
+										key: 'status',
+										label: m.db_col_status(),
+										value: (r) => translateStatus(r.status),
+									},
 									{
 										key: 'actions',
-										label: 'Manage',
+										label: m.db_col_manage(),
 										value: (r) => r.id,
 										render: (r) => (
 											<div className="flex gap-2">
@@ -437,7 +499,7 @@ export function DatabaseHosting({
 														setConfirmation(`reveal:${r.id}`)
 													}
 												>
-													Reveal password
+													{m.db_user_reveal()}
 												</Button>
 												<Button
 													variant="outline"
@@ -446,14 +508,14 @@ export function DatabaseHosting({
 														setConfirmation(`rotate:${r.id}`)
 													}
 												>
-													Rotate password
+													{m.db_user_rotate()}
 												</Button>
 												<Button
 													variant="outline"
 													disabled={busy || r.status !== 'active'}
 													onClick={() => setConfirmation(`user:${r.id}`)}
 												>
-													Delete user
+													{m.db_user_delete()}
 												</Button>
 											</div>
 										),
@@ -466,43 +528,53 @@ export function DatabaseHosting({
 						<>
 							{(tab === 'overview' || tab === 'settings') && (
 								<>
-									<Card title="Private connection">
+									<Card title={m.db_private_conn_title()}>
 										<p>
-											Host: {selected.observation?.hostname ?? 'Unavailable'}{' '}
-											· Port: {selected.engine === 'mariadb' ? 3306 : 5432}
+											{m.db_private_conn_host_port({
+												host:
+													selected.observation?.hostname ??
+													m.common_unavailable(),
+												port: String(
+													selected.engine === 'mariadb' ? 3306 : 5432,
+												),
+											})}
 										</p>
-										<p>Database: {logical.name} · Private Docker network</p>
+										<p>{m.db_private_conn_db_net({ name: logical.name })}</p>
 										<CopyButton
-											text="Copy connection details"
-											label="Copy connection details"
-											value={`Host: ${selected.observation?.hostname ?? 'Unavailable'}\nPort: ${selected.engine === 'mariadb' ? 3306 : 5432}\nDatabase: ${logical.name}\nNetwork: private Docker`}
+											text={m.db_copy_connection()}
+											label={m.db_copy_connection()}
+											value={m.db_copy_payload({
+												host:
+													selected.observation?.hostname ??
+													m.common_unavailable(),
+												port: String(
+													selected.engine === 'mariadb' ? 3306 : 5432,
+												),
+												name: logical.name,
+											})}
 										/>
-										<p className="text-sm">
-											Passwords are never included in database details.
-											Connect an application through an explicit deployment
-											operation.
+										<p className="text-sm">{m.db_private_conn_note()}</p>
+									</Card>
+									<Card title={m.db_storage_title()}>
+										<p>
+											{m.db_storage_summary({
+												size: formatBytes(
+													catalog.data?.databases.find(
+														(d) => d.id === logical.id,
+													)?.information?.bytes,
+													{ unit: 'MiB' },
+												),
+												connections: String(
+													catalog.data?.databases.find(
+														(d) => d.id === logical.id,
+													)?.information?.connections ??
+														m.common_unavailable(),
+												),
+											})}
 										</p>
 									</Card>
-									<Card title="Database storage">
-										<p>
-											{formatBytes(
-												catalog.data?.databases.find(
-													(d) => d.id === logical.id,
-												)?.information?.bytes,
-												{ unit: 'MiB' },
-											)}{' '}
-											· Connections:{' '}
-											{catalog.data?.databases.find(
-												(d) => d.id === logical.id,
-											)?.information?.connections ?? 'Unavailable'}
-										</p>
-									</Card>
-									<Card title="Application connections">
-										<p>
-											Network associations do not inject credentials.
-											Configure credentials through an explicit application
-											deployment.
-										</p>
+									<Card title={m.db_apps_title()}>
+										<p>{m.db_apps_note()}</p>
 										{selected.associations
 											.filter((a) => a.databaseId === logical.id)
 											.map((a) => (
@@ -512,7 +584,9 @@ export function DatabaseHosting({
 															<NavLink
 																href={`/websites/${a.websiteId}`}
 															>
-																WordPress website {a.websiteId}
+																{m.db_apps_wordpress({
+																	id: a.websiteId,
+																})}
 															</NavLink>
 															{a.websiteDeleted && (
 																<Button
@@ -540,12 +614,14 @@ export function DatabaseHosting({
 																		)
 																	}
 																>
-																	Detach removed website
+																	{m.db_apps_detach()}
 																</Button>
 															)}
 														</>
 													) : (
-														`Container ${a.containerResourceId}`
+														m.db_apps_container({
+															id: a.containerResourceId ?? '',
+														})
 													)}
 												</p>
 											))}
@@ -553,12 +629,12 @@ export function DatabaseHosting({
 											fields={[
 												{
 													name: 'container',
-													label: 'Managed container',
+													label: m.db_apps_container_label(),
 													required: true,
 													options: [
 														{
 															value: '',
-															label: 'Select an application',
+															label: m.db_apps_select_app(),
 														},
 														...(ownership.data ?? [])
 															.filter((r) => r.kind === 'container')
@@ -570,13 +646,22 @@ export function DatabaseHosting({
 												},
 												{
 													name: 'action',
-													label: 'Connection action',
-													options: ['Connect', 'Disconnect'],
+													label: m.db_apps_action_label(),
+													options: [
+														{
+															value: 'Connect',
+															label: m.common_connect(),
+														},
+														{
+															value: 'Disconnect',
+															label: m.common_disconnect(),
+														},
+													],
 												},
 											]}
 											initial={{ container: '', action: 'Connect' }}
-											submit="Update application connection"
-											successMessage="Network connection operation queued."
+											submit={m.db_apps_submit()}
+											successMessage={m.db_apps_queued()}
 											onSave={async (v) => {
 												unwrap(
 													await mutateDatabase({
@@ -597,7 +682,7 @@ export function DatabaseHosting({
 								</>
 							)}
 							{(tab === 'overview' || tab === 'users') && (
-								<Card title="Database permissions">
+								<Card title={m.db_perms_title()}>
 									<pre className="text-xs whitespace-pre-wrap">
 										{JSON.stringify(
 											selected.grants
@@ -616,10 +701,10 @@ export function DatabaseHosting({
 										fields={[
 											{
 												name: 'userId',
-												label: 'Application user',
+												label: m.db_perms_user_label(),
 												required: true,
 												options: [
-													{ value: '', label: 'Select a user' },
+													{ value: '', label: m.db_perms_select_user() },
 													...selected.users
 														.filter((u) => u.status === 'active')
 														.map((u) => ({
@@ -630,18 +715,30 @@ export function DatabaseHosting({
 											},
 											{
 												name: 'preset',
-												label: 'Permissions',
+												label: m.db_perms_preset_label(),
 												options: [
-													'read_only',
-													'read_write',
-													'application_owner',
-													'revoke',
+													{
+														value: 'read_only',
+														label: m.db_perms_preset_read_only(),
+													},
+													{
+														value: 'read_write',
+														label: m.db_perms_preset_read_write(),
+													},
+													{
+														value: 'application_owner',
+														label: m.db_perms_preset_owner(),
+													},
+													{
+														value: 'revoke',
+														label: m.db_perms_preset_revoke(),
+													},
 												],
 											},
 										]}
 										initial={{ userId: '', preset: 'read_only' }}
-										submit="Apply permissions"
-										successMessage="Permission change queued."
+										submit={m.db_perms_submit()}
+										successMessage={m.db_perms_queued()}
 										onSave={async (v) => {
 											const policy = databasePermissionPreset(
 												selected.engine,
@@ -680,7 +777,7 @@ export function DatabaseHosting({
 										}}
 									/>
 									<details>
-										<summary>Custom permissions</summary>
+										<summary>{m.db_perms_custom_summary()}</summary>
 										<CustomDatabasePermissions
 											key={`${selected.engine}:${logical.id}`}
 											engine={selected.engine}
@@ -704,26 +801,18 @@ export function DatabaseHosting({
 											}}
 										/>
 									</details>
-									<p className="text-sm">
-										PostgreSQL future grants apply to objects created by the
-										database owner in the public schema. Ownership cannot be
-										revoked through a permission preset.
-									</p>
+									<p className="text-sm">{m.db_perms_pg_note()}</p>
 								</Card>
 							)}
 							{(tab === 'overview' || tab === 'settings') && (
-								<Card title="Delete database">
-									<p>
-										Deletion permanently removes this database. No verified
-										recovery point is available. Associated applications must be
-										detached first.
-									</p>
+								<Card title={m.db_delete_title()}>
+									<p>{m.db_delete_desc()}</p>
 									<Button
 										variant="outline"
 										disabled={busy}
 										onClick={() => setConfirmation('database')}
 									>
-										Review deletion
+										{m.db_delete_review()}
 									</Button>
 								</Card>
 							)}
@@ -731,13 +820,13 @@ export function DatabaseHosting({
 					)}
 					{!logical && (
 						<>
-							<Card title="Resource limits">
+							<Card title={m.db_limits_title()}>
 								<FieldsForm
 									key={`${selected.cpuCores}:${selected.memoryMib}`}
 									fields={[
 										{
 											name: 'cpu',
-											label: 'CPU cores',
+											label: m.db_limits_cpu(),
 											type: 'number',
 											min: 0.1,
 											max: 32,
@@ -745,7 +834,7 @@ export function DatabaseHosting({
 										},
 										{
 											name: 'memory',
-											label: 'Memory (MiB)',
+											label: m.db_limits_memory(),
 											type: 'number',
 											min: 256,
 											max: 65536,
@@ -753,8 +842,11 @@ export function DatabaseHosting({
 										},
 										{
 											name: 'acknowledge',
-											label: 'I reviewed all dependent applications and the absence of a verified recovery point',
-											options: ['No', 'Yes'],
+											label: m.db_limits_ack(),
+											options: [
+												{ value: 'No', label: m.common_no() },
+												{ value: 'Yes', label: m.common_yes() },
+											],
 										},
 									]}
 									initial={{
@@ -762,13 +854,11 @@ export function DatabaseHosting({
 										memory: String(selected.memoryMib),
 										acknowledge: 'No',
 									}}
-									submit="Update resource limits"
-									successMessage="Resource update queued."
+									submit={m.db_limits_submit()}
+									successMessage={m.db_limits_queued()}
 									onSave={async (v) => {
 										if (v.acknowledge !== 'Yes')
-											throw Error(
-												'Review dependencies before changing limits',
-											);
+											throw Error(m.db_limits_ack_error());
 										unwrap(
 											await mutateDatabaseInstance({
 												data: {
@@ -785,25 +875,30 @@ export function DatabaseHosting({
 									}}
 								/>
 							</Card>
-							<Card title="Lifecycle and dependencies">
+							<Card title={m.db_lifecycle_title()}>
 								<p>
-									{selected.databases.length} databases · {selected.users.length}{' '}
-									users · {selected.associations.length} application associations
+									{m.db_lifecycle_counts({
+										databases: String(selected.databases.length),
+										users: String(selected.users.length),
+										associations: String(selected.associations.length),
+									})}
 								</p>
-								<p>
-									Stopping or restarting affects all dependent applications.
-									Deletion requires an empty, stopped instance and retains its
-									persistent storage.
-								</p>
+								<p>{m.db_lifecycle_desc()}</p>
 								<div className="flex gap-2 mt-4">
-									{(['stop', 'restart', 'delete'] as const).map((action) => (
+									{(
+										[
+											{ action: 'stop', label: m.docker_action_stop() },
+											{ action: 'restart', label: m.docker_action_restart() },
+											{ action: 'delete', label: m.docker_action_delete() },
+										] as const
+									).map(({ action, label }) => (
 										<Button
 											key={action}
 											variant="outline"
 											disabled={busy}
 											onClick={() => setConfirmation(action)}
 										>
-											{action}
+											{label}
 										</Button>
 									))}
 								</div>
@@ -811,11 +906,8 @@ export function DatabaseHosting({
 						</>
 					)}
 					{confirmation && (
-						<Card title="Confirm operation">
-							<p>
-								This operation changes database service or data. Review dependencies
-								before continuing.
-							</p>
+						<Card title={m.db_confirm_title()}>
+							<p>{m.db_confirm_desc()}</p>
 							<ConfirmPhrasePanel
 								phrase={
 									confirmation === 'database'
@@ -828,13 +920,13 @@ export function DatabaseHosting({
 								}
 								mismatchMessage={
 									confirmation === 'database'
-										? 'Database name does not match'
+										? m.db_mismatch_database()
 										: confirmation.startsWith('user:')
-											? 'Username does not match'
-											: 'Instance name does not match'
+											? m.db_mismatch_user()
+											: m.db_mismatch_instance()
 								}
-								confirmLabel="Confirm operation"
-								cancelLabel="Cancel"
+								confirmLabel={m.common_confirm_operation()}
+								cancelLabel={m.common_cancel()}
 								pending={busy}
 								onCancel={() => setConfirmation('')}
 								onConfirm={async (typedName) => {
@@ -869,7 +961,7 @@ export function DatabaseHosting({
 											await revealDatabasePassword({
 												data: {
 													userId: confirmation.slice(7),
-													reason: 'Administrator requested application connection credentials',
+													reason: m.db_reveal_reason(),
 												},
 											}),
 										);
@@ -893,9 +985,7 @@ export function DatabaseHosting({
 												true,
 											))
 										)
-											throw Error(
-												'Operation was not queued. Review the error above.',
-											);
+											throw Error(m.db_command_not_queued());
 									}
 									setConfirmation('');
 									await refreshResources();
@@ -932,23 +1022,27 @@ function CreateInstance() {
 	return (
 		<>
 			<PageHeader
-				title="Deploy database instance"
-				description="Persistent storage and private networking. No public database ports."
+				title={m.db_create_instance_title()}
+				description={m.db_create_instance_desc()}
 			/>
 			{overview.error && <p role="alert">{overview.error.message}</p>}
 			{!suggestedName || overview.isPending ? (
-				<p role="status">Loading enrolled servers…</p>
+				<p role="status">{m.db_loading_servers()}</p>
 			) : (
 				<FieldsForm
 					fields={[
-						{ name: 'name', label: 'Display name', required: true },
-						{ name: 'engine', label: 'Engine', options: ['mariadb', 'postgres'] },
+						{ name: 'name', label: m.db_field_display_name(), required: true },
+						{
+							name: 'engine',
+							label: m.db_field_engine(),
+							options: ['mariadb', 'postgres'],
+						},
 						{
 							name: 'serverId',
-							label: 'Target server',
+							label: m.db_field_target_server(),
 							required: true,
 							options: [
-								{ value: '', label: 'Choose a server' },
+								{ value: '', label: m.db_field_choose_server() },
 								...servers.map((r) => ({
 									value: r.server.id,
 									label: r.server.name,
@@ -957,7 +1051,7 @@ function CreateInstance() {
 						},
 						{
 							name: 'cpu',
-							label: 'CPU cores',
+							label: m.db_limits_cpu(),
 							type: 'number',
 							required: true,
 							min: 0.1,
@@ -965,7 +1059,7 @@ function CreateInstance() {
 						},
 						{
 							name: 'memory',
-							label: 'Memory (MiB)',
+							label: m.db_limits_memory(),
 							type: 'number',
 							required: true,
 							min: 256,
@@ -973,7 +1067,7 @@ function CreateInstance() {
 						},
 						{
 							name: 'connections',
-							label: 'Maximum connections',
+							label: m.db_field_max_connections(),
 							type: 'number',
 							required: true,
 							min: 10,
@@ -988,8 +1082,8 @@ function CreateInstance() {
 						memory: '512',
 						connections: '50',
 					}}
-					submit="Deploy instance"
-					successMessage="Deployment queued."
+					submit={m.db_deploy_submit()}
+					successMessage={m.db_deploy_queued()}
 					onSave={async (v) => {
 						const engine = v.engine as DatabaseEngine;
 						const job = unwrap(
@@ -1033,15 +1127,15 @@ function CreateDatabase() {
 	return (
 		<>
 			<PageHeader
-				title="Create database"
-				description={`Step ${step} of 3 · Multiple databases share an existing instance.`}
+				title={m.db_create_button()}
+				description={m.db_create_step_desc({ step: String(step) })}
 			/>
 			{(error || query.error) && <p role="alert">{error || query.error?.message}</p>}
 			{step === 1 && (
-				<Card title="Engine and instance">
+				<Card title={m.db_create_step1_title()}>
 					<Field
 						name="engine"
-						label="Engine"
+						label={m.db_field_engine()}
 						options={['mariadb', 'postgres']}
 						value={engine}
 						onChange={(v) => {
@@ -1052,9 +1146,9 @@ function CreateDatabase() {
 					/>
 					<Field
 						name="instance"
-						label="Instance"
+						label={m.db_create_field_instance()}
 						options={[
-							{ value: '', label: 'Select a ready instance' },
+							{ value: '', label: m.db_create_select_instance() },
 							...(query.data ?? [])
 								.filter(
 									(i) =>
@@ -1072,19 +1166,21 @@ function CreateDatabase() {
 					/>
 					<div className="mt-4 flex flex-wrap gap-2">
 						<Button asChild variant="outline">
-							<NavLink href="/databases/instances/new">Deploy a new instance</NavLink>
+							<NavLink href="/databases/instances/new">
+								{m.db_create_deploy_new_instance()}
+							</NavLink>
 						</Button>
 						<Button disabled={!instanceId} onClick={() => setStep(2)}>
-							Next
+							{m.common_next()}
 						</Button>
 					</div>
 				</Card>
 			)}
 			{step === 2 && selected && (
-				<Card title="Database configuration">
+				<Card title={m.db_create_step2_title()}>
 					<Field
 						name="name"
-						label="Database name"
+						label={m.db_create_field_name()}
 						value={name}
 						required
 						onChange={setName}
@@ -1095,44 +1191,41 @@ function CreateDatabase() {
 					{engine === 'postgres' && (
 						<Field
 							name="owner"
-							label="Owner role"
+							label={m.db_create_field_owner()}
 							value={ownerId}
 							onChange={setOwnerId}
 							options={[
-								{ value: '', label: 'Select an existing owner' },
+								{ value: '', label: m.db_create_select_owner() },
 								...selected.users
 									.filter((u) => u.status === 'active')
 									.map((u) => ({ value: u.id, label: u.username })),
 							]}
 						/>
 					)}
-					<p>
-						Create dedicated users on the instance page. Assign database permissions
-						after creation.
-					</p>
+					<p>{m.db_create_step2_note()}</p>
 					<Button variant="outline" onClick={() => setStep(1)}>
-						Back
+						{m.common_back()}
 					</Button>
 					<Button
 						disabled={!name || (engine === 'postgres' && !ownerId)}
 						onClick={() => setStep(3)}
 					>
-						Review
+						{m.db_create_review_btn()}
 					</Button>
 				</Card>
 			)}
 			{step === 3 && selected && (
-				<Card title="Review">
+				<Card title={m.db_create_step3_title()}>
 					<p>
 						{engine} · {selected.name} · {selected.serverName} · {name}
 					</p>
-					<p>Private access. No automatic application credential injection.</p>
+					<p>{m.db_create_step3_note()}</p>
 					<Button
 						variant="outline"
 						disabled={busy || submitted}
 						onClick={() => setStep(2)}
 					>
-						Back
+						{m.common_back()}
 					</Button>
 					<Button
 						disabled={busy || submitted}
@@ -1155,25 +1248,21 @@ function CreateDatabase() {
 									setSubmitted(true);
 									await client.invalidateQueries({ queryKey: key });
 								} catch (e) {
-									setError(
-										e instanceof Error
-											? e.message
-											: 'Unable to create database',
-									);
+									setError(e instanceof Error ? e.message : m.db_create_error());
 								} finally {
 									setBusy(false);
 								}
 							})();
 						}}
 					>
-						Create database
+						{m.db_create_button()}
 					</Button>
 					{submitted && (
 						<>
-							<p role="status">Provisioning queued. Follow actual progress below.</p>
+							<p role="status">{m.db_create_queued()}</p>
 							<OperationPanel serverId={selected.serverId} resourceId={selected.id} />
 							<NavLink href={`/databases/instances/${selected.id}`}>
-								View instance
+								{m.db_create_view_instance()}
 							</NavLink>
 						</>
 					)}
@@ -1181,6 +1270,27 @@ function CreateDatabase() {
 			)}
 		</>
 	);
+}
+
+function permissionGroupLabel(name: string): string {
+	switch (name) {
+		case 'database_privileges':
+			return m.db_perm_group_database_privileges();
+		case 'schema_privileges':
+			return m.db_perm_group_schema_privileges();
+		case 'table_privileges':
+			return m.db_perm_group_table_privileges();
+		case 'sequence_privileges':
+			return m.db_perm_group_sequence_privileges();
+		case 'privileges':
+			return m.db_perm_group_privileges();
+		case 'routine_execute':
+			return m.db_perm_flag_routine_execute();
+		case 'future_objects':
+			return m.db_perm_flag_future_objects();
+		default:
+			return name.replaceAll('_', ' ');
+	}
 }
 
 export function CustomDatabasePermissions({
@@ -1220,13 +1330,11 @@ export function CustomDatabasePermissions({
 				setError('');
 				setMessage('');
 				try {
-					if (!userId) throw Error('Select an application user');
+					if (!userId) throw Error(m.db_custom_select_user_error());
 					await onSave(userId, databasePermissionsSchema.parse(policy));
-					setMessage('Custom permission change queued.');
+					setMessage(m.db_custom_queued());
 				} catch (cause) {
-					setError(
-						cause instanceof Error ? cause.message : 'Permission change unavailable',
-					);
+					setError(cause instanceof Error ? cause.message : m.db_custom_unavailable());
 				} finally {
 					setBusy(false);
 				}
@@ -1234,11 +1342,11 @@ export function CustomDatabasePermissions({
 		>
 			<Field
 				name="custom-user"
-				label="Custom permission user"
+				label={m.db_custom_user_label()}
 				value={userId}
 				onChange={setUserId}
 				options={[
-					{ value: '', label: 'Select a user' },
+					{ value: '', label: m.db_perms_select_user() },
 					...users.map((u) => ({ value: u.id, label: u.username })),
 				]}
 			/>
@@ -1246,7 +1354,7 @@ export function CustomDatabasePermissions({
 				.filter(([name]) => name !== 'engine' && name !== 'database_owner')
 				.map(([name, values]) => {
 					const current = (policy as unknown as Record<string, unknown>)[name];
-					const label = name.replaceAll('_', ' ');
+					const label = permissionGroupLabel(name);
 					return Array.isArray(values) ? (
 						<fieldset key={name} className="space-y-2">
 							<legend className="capitalize">{label}</legend>
@@ -1288,15 +1396,11 @@ export function CustomDatabasePermissions({
 						</label>
 					);
 				})}
-			<p className="text-sm">
-				Applying this selection replaces this user's recorded permissions for this database.
-				Database ownership is managed separately. Future PostgreSQL grants apply to the
-				recorded owner's objects in the public schema.
-			</p>
+			<p className="text-sm">{m.db_custom_note()}</p>
 			{error && <p role="alert">{error}</p>}
 			{message && <p role="status">{message}</p>}
 			<Button type="submit" disabled={busy || !userId}>
-				Apply custom permissions
+				{m.db_custom_submit()}
 			</Button>
 		</form>
 	);

@@ -1,6 +1,8 @@
 import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
 import { saveBackupSchedule } from '@/lib/backups.functions';
+import { formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
+import * as m from '@/paraglide/messages';
 import type { BackupSourcesData, BackupsData } from './shared';
 
 export function BackupSchedulesSection({
@@ -26,54 +28,62 @@ export function BackupSchedulesSection({
 	onConfirmRun: (policy: { id: string; name: string }) => void;
 	onRefresh: () => Promise<void>;
 }) {
+	const retentionLabels: Record<string, () => string> = {
+		last: () => m.backup_keep_last(),
+		hourly: () => m.backup_keep_hourly(),
+		daily: () => m.backup_keep_daily(),
+		weekly: () => m.backup_keep_weekly(),
+		monthly: () => m.backup_keep_monthly(),
+		yearly: () => m.backup_keep_yearly(),
+	};
 	return (
 		<>
-			<Card title="Backup policies">
+			<Card title={m.backup_policies_title()}>
 				<DataTable
 					rows={policies}
 					columns={[
-						{ key: 'name', label: 'Policy', value: (p) => p.name },
+						{ key: 'name', label: m.backup_col_policy(), value: (p) => p.name },
 						{
 							key: 'resource',
-							label: 'Resource',
+							label: m.backup_col_resource(),
 							value: (p) => resourceName(p.resourceId),
 						},
 						{
 							key: 'schedule',
-							label: 'Schedule',
+							label: m.backup_col_schedule(),
 							value: (p) => `${p.cron} · ${p.timezone}`,
 						},
 						{
 							key: 'state',
-							label: 'Automatic backups',
-							value: (p) => (p.enabled ? 'Enabled' : 'Disabled'),
+							label: m.backup_col_auto(),
+							value: (p) => (p.enabled ? m.status_enabled() : m.status_disabled()),
 						},
 						{
 							key: 'next',
-							label: 'Next run',
+							label: m.backup_col_next_run(),
 							value: (p) =>
-								p.enabled ? new Date(p.nextRunAt).toLocaleString() : 'Manual only',
+								p.enabled ? formatDateTime(p.nextRunAt) : m.backup_manual_only(),
 						},
 					]}
 					actions={(p) => [
 						{
-							label: 'Back up now',
+							label: m.backup_back_up_now(),
 							onClick: () => onConfirmRun({ id: p.id, name: p.name }),
 						},
 					]}
 				/>
 			</Card>
 			{ready && (section === 'schedules' || resourceId) && (
-				<Card title="Configure backup policy">
+				<Card title={m.backup_policy_config_title()}>
 					<FieldsForm
 						fields={(v) => [
-							{ name: 'name', label: 'Policy name', required: true },
+							{ name: 'name', label: m.backup_field_policy_name(), required: true },
 							{
 								name: 'repositoryId',
-								label: 'Repository',
+								label: m.backup_field_repository(),
 								required: true,
 								options: [
-									{ value: '', label: 'Choose a repository' },
+									{ value: '', label: m.backup_choose_repository() },
 									...repositories.map((r) => ({
 										value: r.id,
 										label: `${r.name} · ${r.serverName}`,
@@ -82,10 +92,10 @@ export function BackupSchedulesSection({
 							},
 							{
 								name: 'resource',
-								label: 'Source resource',
+								label: m.backup_field_source_resource(),
 								required: true,
 								options: [
-									{ value: '', label: 'Choose a managed resource' },
+									{ value: '', label: m.backup_choose_source_resource() },
 									...sources
 										.filter(
 											(s) =>
@@ -101,40 +111,40 @@ export function BackupSchedulesSection({
 										})),
 								],
 							},
-							{ name: 'cron', label: 'Schedule (five-field cron)', required: true },
-							{ name: 'timezone', label: 'Schedule timezone', required: true },
+							{ name: 'cron', label: m.backup_field_cron(), required: true },
+							{ name: 'timezone', label: m.backup_field_timezone(), required: true },
 							{
 								name: 'consistency',
-								label: 'Consistency',
+								label: m.backup_field_consistency(),
 								options: [
 									{
 										value: 'offline',
-										label: 'Maintenance: stop known writers during capture',
+										label: m.backup_consistency_offline(),
 									},
 									{
 										value: 'best_effort',
-										label: 'Best effort online: files and database may differ',
+										label: m.backup_consistency_best_effort(),
 									},
 								],
 							},
 							{
 								name: 'enabled',
-								label: 'Automatic execution',
+								label: m.backup_field_enabled(),
 								options: [
-									{ value: 'false', label: 'Disabled (manual backups only)' },
-									{ value: 'true', label: 'Enabled' },
+									{ value: 'false', label: m.backup_auto_disabled() },
+									{ value: 'true', label: m.status_enabled() },
 								],
 							},
 							{
 								name: 'temporaryMiB',
-								label: 'Temporary storage limit (MiB)',
+								label: m.backup_field_temp_limit(),
 								type: 'number',
 								min: 1,
 								required: true,
 							},
 							{
 								name: 'timeout',
-								label: 'Execution timeout (seconds)',
+								label: m.backup_field_timeout(),
 								type: 'number',
 								min: 60,
 								max: 480,
@@ -142,7 +152,7 @@ export function BackupSchedulesSection({
 							},
 							{
 								name: 'uploadKiB',
-								label: 'Upload limit (KiB/s; 0 is unlimited)',
+								label: m.backup_field_upload_limit(),
 								type: 'number',
 								min: 0,
 								required: true,
@@ -150,7 +160,7 @@ export function BackupSchedulesSection({
 							...['last', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'].map(
 								(name) => ({
 									name,
-									label: `Keep ${name}`,
+									label: retentionLabels[name]!(),
 									type: 'number',
 									min: 0,
 									max: 10000,
@@ -179,8 +189,8 @@ export function BackupSchedulesSection({
 							monthly: '12',
 							yearly: '1',
 						}}
-						submit="Save backup policy"
-						successMessage="Backup policy saved."
+						submit={m.backup_policy_submit()}
+						successMessage={m.backup_policy_saved()}
 						onSave={async (v) => {
 							const [type, id] = v.resource!.split(':');
 							unwrap(
@@ -220,13 +230,7 @@ export function BackupSchedulesSection({
 							await onRefresh();
 						}}
 					/>
-					<p className="text-sm mt-3">
-						Enabling maintenance schedules permits downtime during capture. Missed
-						windows produce at most one catch-up run. During daylight-saving changes,
-						missing local times are skipped and repeated local times have two separate
-						UTC windows. Retention is saved for review; saving a policy does not delete
-						snapshots.
-					</p>
+					<p className="text-sm mt-3">{m.backup_policy_note()}</p>
 				</Card>
 			)}
 		</>

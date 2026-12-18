@@ -1,7 +1,9 @@
-import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
+import { Card, DataTable, FieldsForm, translateStatus } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { addBackupRepository, mutateBackupRepository } from '@/lib/backups.functions';
+import { formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
+import * as m from '@/paraglide/messages';
 import { OperationPanel } from '../docker-management';
 import type { BackupsData } from './shared';
 
@@ -33,28 +35,36 @@ export function BackupStorageSection({
 	return (
 		<>
 			{section !== 'schedules' && (
-				<Card title="Repositories">
+				<Card title={m.backup_repos_title()}>
 					<DataTable
 						rows={repositories}
 						columns={[
-							{ key: 'name', label: 'Repository', value: (r) => r.name },
-							{ key: 'server', label: 'Server', value: (r) => r.serverName },
+							{ key: 'name', label: m.backup_col_repository(), value: (r) => r.name },
+							{
+								key: 'server',
+								label: m.backup_col_server(),
+								value: (r) => r.serverName,
+							},
 							{
 								key: 'storage',
-								label: 'Storage',
+								label: m.backup_col_storage(),
 								value: (r) =>
 									r.destination.type === 'local'
-										? 'Local filesystem'
-										: 'HTTPS S3 compatible',
+										? m.backup_storage_local()
+										: m.backup_storage_s3(),
 							},
-							{ key: 'health', label: 'Health', value: (r) => r.health },
+							{
+								key: 'health',
+								label: m.backup_col_health(),
+								value: (r) => translateStatus(r.health),
+							},
 							{
 								key: 'check',
-								label: 'Last repository check',
+								label: m.backup_col_last_check(),
 								value: (r) =>
 									r.lastCheckedAt
-										? new Date(r.lastCheckedAt).toLocaleString()
-										: 'Never',
+										? formatDateTime(r.lastCheckedAt)
+										: m.common_never(),
 							},
 						]}
 					/>
@@ -92,10 +102,10 @@ export function BackupStorageSection({
 									>
 										{
 											{
-												inspect: 'Inspect',
-												check: 'Check repository',
-												check_data: 'Check all data',
-												stats: 'Refresh storage usage',
+												inspect: m.backup_repo_cmd_inspect(),
+												check: m.backup_repo_cmd_check(),
+												check_data: m.backup_repo_cmd_check_data(),
+												stats: m.backup_repo_cmd_stats(),
 											}[command]
 										}
 									</Button>
@@ -107,7 +117,7 @@ export function BackupStorageSection({
 									onConfirmRecovery({ id: selected.id, name: selected.name })
 								}
 							>
-								Export sensitive recovery material
+								{m.backup_repo_export_recovery()}
 							</Button>
 						</div>
 					)}
@@ -121,13 +131,13 @@ export function BackupStorageSection({
 				</Card>
 			)}
 			{section === 'storage' && selected && (
-				<Card title="Repository maintenance">
+				<Card title={m.backup_maintenance_title()}>
 					<FieldsForm
 						key={selected.id}
 						fields={[
 							{
 								name: 'policy',
-								label: 'Retention policy',
+								label: m.backup_field_retention_policy(),
 								required: true,
 								options: policies
 									.filter((policy) => policy.repositoryId === selected.id)
@@ -135,8 +145,8 @@ export function BackupStorageSection({
 							},
 						]}
 						initial={{ policy: '' }}
-						submit="Preview retention"
-						successMessage="Retention preview queued."
+						submit={m.backup_preview_retention()}
+						successMessage={m.backup_preview_retention_queued()}
 						onSave={async ({ policy }) => {
 							unwrap(
 								await mutateBackupRepository({
@@ -156,26 +166,32 @@ export function BackupStorageSection({
 						.map((review) => (
 							<div key={review.id} className="my-3 border-t pt-3">
 								<p>
-									{policies.find((policy) => policy.id === review.policyId)?.name}{' '}
-									· {review.snapshotIds.length} snapshots eligible
+									{m.backup_snapshots_eligible({
+										policy:
+											policies.find((policy) => policy.id === review.policyId)
+												?.name ?? '',
+										count: String(review.snapshotIds.length),
+									})}
 								</p>
 								{review.appliedAt ? (
-									<p>Applied</p>
+									<p>{m.backup_review_applied()}</p>
 								) : new Date(review.expiresAt).getTime() <= Date.now() ? (
-									<p>Preview expired</p>
+									<p>{m.backup_review_expired()}</p>
 								) : (
 									review.snapshotIds.length > 0 && (
 										<FieldsForm
 											fields={[
 												{
 													name: 'confirmName',
-													label: `Type ${selected.name} to confirm`,
+													label: m.backup_type_to_confirm({
+														name: selected.name,
+													}),
 													required: true,
 												},
 											]}
 											initial={{ confirmName: '' }}
-											submit="Forget reviewed snapshots"
-											successMessage="Retention application queued."
+											submit={m.backup_forget_snapshots()}
+											successMessage={m.backup_forget_queued()}
 											onSave={async ({ confirmName }) => {
 												unwrap(
 													await mutateBackupRepository({
@@ -193,7 +209,7 @@ export function BackupStorageSection({
 											}}
 										>
 											<details>
-												<summary>Review snapshot IDs</summary>
+												<summary>{m.backup_review_snapshot_ids()}</summary>
 												<ul>
 													{review.snapshotIds.map((id) => (
 														<li
@@ -215,13 +231,13 @@ export function BackupStorageSection({
 						fields={[
 							{
 								name: 'confirmName',
-								label: `Type ${selected.name} to approve pruning`,
+								label: m.backup_type_to_prune({ name: selected.name }),
 								required: true,
 							},
 						]}
 						initial={{ confirmName: '' }}
-						submit="Prune repository"
-						successMessage="Pruning queued."
+						submit={m.backup_prune_submit()}
+						successMessage={m.backup_prune_queued()}
 						onSave={async ({ confirmName }) => {
 							unwrap(
 								await mutateBackupRepository({
@@ -236,21 +252,21 @@ export function BackupStorageSection({
 							await onRefresh();
 						}}
 					>
-						<p>Pruning reclaims data blocks that no retained snapshot references.</p>
+						<p>{m.backup_prune_note()}</p>
 					</FieldsForm>
 				</Card>
 			)}
 			{ready && section === 'storage' && (
-				<Card title="Add encrypted repository">
+				<Card title={m.backup_add_repo_title()}>
 					<FieldsForm
 						fields={(v) => [
-							{ name: 'name', label: 'Repository name', required: true },
+							{ name: 'name', label: m.backup_field_repo_name(), required: true },
 							{
 								name: 'serverId',
-								label: 'Server',
+								label: m.backup_col_server(),
 								required: true,
 								options: [
-									{ value: '', label: 'Choose a server' },
+									{ value: '', label: m.backup_choose_server() },
 									...servers.map((r) => ({
 										value: r.server.id,
 										label: r.server.name,
@@ -259,31 +275,39 @@ export function BackupStorageSection({
 							},
 							{
 								name: 'type',
-								label: 'Storage type',
+								label: m.backup_field_storage_type(),
 								options: [
-									{ value: 'local', label: 'Local filesystem' },
-									{ value: 's3', label: 'S3 compatible (HTTPS)' },
+									{ value: 'local', label: m.backup_storage_local() },
+									{ value: 's3', label: m.backup_storage_opt_s3() },
 								],
 							},
 							...(v.type === 's3'
 								? [
 										{
 											name: 'endpoint',
-											label: 'HTTPS endpoint',
+											label: m.backup_field_endpoint(),
 											required: true,
 											placeholder: 'https://s3.example.com',
 										},
-										{ name: 'bucket', label: 'Bucket', required: true },
-										{ name: 'region', label: 'Region', required: true },
+										{
+											name: 'bucket',
+											label: m.backup_field_bucket(),
+											required: true,
+										},
+										{
+											name: 'region',
+											label: m.backup_field_region(),
+											required: true,
+										},
 										{
 											name: 'accessKey',
-											label: 'Storage access key',
+											label: m.backup_field_access_key(),
 											type: 'password',
 											required: true,
 										},
 										{
 											name: 'secretKey',
-											label: 'Storage secret key',
+											label: m.backup_field_secret_key(),
 											type: 'password',
 											required: true,
 										},
@@ -300,8 +324,8 @@ export function BackupStorageSection({
 							accessKey: '',
 							secretKey: '',
 						}}
-						submit="Initialize encrypted repository"
-						successMessage="Repository initialization queued."
+						submit={m.backup_add_repo_submit()}
+						successMessage={m.backup_add_repo_queued()}
 						onSave={async (v) => {
 							unwrap(
 								await addBackupRepository({
@@ -327,11 +351,7 @@ export function BackupStorageSection({
 							await onRefresh();
 						}}
 					/>
-					<p className="text-sm mt-3">
-						Local paths are managed by the agent. Repository passwords are generated
-						automatically. Export recovery material and keep it separately from
-						SysCraft.
-					</p>
+					<p className="text-sm mt-3">{m.backup_add_repo_note()}</p>
 				</Card>
 			)}
 		</>
