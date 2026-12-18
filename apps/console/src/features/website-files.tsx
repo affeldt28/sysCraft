@@ -16,6 +16,7 @@ import { WebsiteTabs } from '@/components/website-tabs';
 import { unwrap } from '@/lib/providers';
 import { getWebsiteFiles, mutateWebsiteFile, readWebsiteFile } from '@/lib/website-files.functions';
 import { getWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 function bytesToBase64(bytes: Uint8Array): string {
 	let binary = '';
@@ -238,7 +239,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 		event.target.value = '';
 		if (!file) return;
 		if (file.size > MAX_WEBSITE_BINARY_UPLOAD_BYTES) {
-			setUploadError('Uploads are limited to 1 MiB per file.');
+			setUploadError(m.files_err_upload_limit());
 			return;
 		}
 		const buf = await file.arrayBuffer();
@@ -257,12 +258,8 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 	return (
 		<>
 			<PageHeader
-				title={site ? `${site.name} · Files` : 'Website Files'}
-				description={
-					site
-						? `${site.primaryDomain} · Restricted access strictly confined to SysCraft-managed website storage`
-						: undefined
-				}
+				title={site ? m.files_title_named({ name: site.name }) : m.files_default_title()}
+				description={site ? m.files_desc({ domain: site.primaryDomain }) : undefined}
 			>
 				<div className="flex flex-wrap gap-2">
 					<Button
@@ -281,7 +278,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							setEditorOpen(true);
 						}}
 					>
-						New file
+						{m.files_new_file()}
 					</Button>
 					<Button
 						type="button"
@@ -289,7 +286,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						disabled={uploadFile.isPending}
 						onClick={() => fileInputRef.current?.click()}
 					>
-						{uploadFile.isPending ? 'Uploading…' : 'Upload file'}
+						{uploadFile.isPending ? m.files_uploading() : m.files_upload_file()}
 					</Button>
 					<input
 						ref={fileInputRef}
@@ -330,14 +327,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				/>
 			)}
 
-			<Card title="Managed website directory" className="mb-5">
+			<Card title={m.files_card_title()} className="mb-5">
 				<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
 					<nav
-						aria-label="Directory breadcrumb"
+						aria-label={m.files_breadcrumb_aria()}
 						className="flex flex-wrap items-center gap-1 text-sm"
 					>
 						<Button type="button" variant="outline" onClick={() => setCurrentDir('')}>
-							/ (site root)
+							{m.files_site_root()}
 						</Button>
 						{segments.map((seg, idx) => {
 							const target = segments.slice(0, idx + 1).join('/');
@@ -364,23 +361,23 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						<Input
 							value={folderName}
 							onChange={(e) => setFolderName(e.target.value)}
-							placeholder="New folder name"
-							aria-label="New folder name"
+							placeholder={m.files_new_folder_placeholder()}
+							aria-label={m.files_new_folder_placeholder()}
 							required
 						/>
 						<Button type="submit" variant="outline" disabled={createDir.isPending}>
-							Create folder
+							{m.files_create_folder()}
 						</Button>
 					</form>
 				</div>
 
 				<DataTable
 					rows={rows}
-					empty="This directory is empty."
+					empty={m.files_empty_dir()}
 					columns={[
 						{
 							key: 'name',
-							label: 'Name',
+							label: m.common_name(),
 							value: (row) => row.name,
 							render: (row) => (
 								<div className="flex items-center gap-2">
@@ -400,15 +397,22 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								</div>
 							),
 						},
-						{ key: 'kind', label: 'Type', value: (row) => row.kind },
+						{
+							key: 'kind',
+							label: m.common_type(),
+							value: (row) =>
+								row.kind === 'directory'
+									? m.files_kind_directory()
+									: m.files_kind_file(),
+						},
 						{
 							key: 'size',
-							label: 'Size',
+							label: m.files_col_size(),
 							value: (row) => (row.kind === 'directory' ? '—' : `${row.size} B`),
 						},
 						{
 							key: 'actions',
-							label: 'Actions',
+							label: m.common_actions(),
 							value: () => '',
 							render: (row) => (
 								<div className="flex flex-wrap gap-2">
@@ -419,14 +423,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 												variant="outline"
 												onClick={() => openEditor.mutate(row)}
 											>
-												Edit
+												{m.files_edit()}
 											</Button>
 											<Button
 												type="button"
 												variant="outline"
 												onClick={() => downloadFile.mutate(row)}
 											>
-												Download
+												{m.files_download()}
 											</Button>
 										</>
 									)}
@@ -439,7 +443,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 											setAckSensitiveRename(false);
 										}}
 									>
-										Rename
+										{m.fleet_rename()}
 									</Button>
 									<Button
 										type="button"
@@ -449,7 +453,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 											setAckSensitiveDelete(false);
 										}}
 									>
-										Delete
+										{m.common_delete()}
 									</Button>
 								</div>
 							),
@@ -464,8 +468,12 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 					if (!open) requestCloseEditor();
 					else setEditorOpen(true);
 				}}
-				title={editEtag ? `Edit ${editPath}` : 'Create UTF-8 text file'}
-				description="Text edits are UTF-8 validated, capped at 512 KiB, and guarded against concurrent modification."
+				title={
+					editEtag
+						? m.files_modal_edit_title({ path: editPath })
+						: m.files_modal_create_title()
+				}
+				description={m.files_modal_edit_desc()}
 			>
 				<form
 					className="space-y-4"
@@ -474,7 +482,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 						saveText.mutate();
 					}}
 				>
-					<FormField label="Relative file path">
+					<FormField label={m.files_field_rel_path()}>
 						<Input
 							required
 							readOnly={Boolean(editEtag)}
@@ -483,7 +491,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							placeholder="wp-content/custom.css"
 						/>
 					</FormField>
-					<FormField label="File content (UTF-8)">
+					<FormField label={m.files_field_content()}>
 						<textarea
 							className="min-h-64 w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
 							value={editContent}
@@ -498,10 +506,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								checked={ackSensitiveEdit}
 								onChange={(e) => setAckSensitiveEdit(e.target.checked)}
 							/>
-							<span>
-								Confirm modifying protected configuration file ({editPath}); invalid
-								syntax may break the live site.
-							</span>
+							<span>{m.files_ack_sensitive_edit({ path: editPath })}</span>
 						</label>
 					)}
 					{discardConfirmOpen && (
@@ -509,14 +514,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							role="alert"
 							className="space-y-3 rounded-md border border-warning/30 bg-warning-surface p-3 text-xs"
 						>
-							<p>You have unsaved file edits. Discard unsaved changes and close?</p>
+							<p>{m.files_unsaved_prompt()}</p>
 							<div className="flex justify-end gap-2">
 								<Button
 									type="button"
 									variant="outline"
 									onClick={() => setDiscardConfirmOpen(false)}
 								>
-									Keep editing
+									{m.files_keep_editing()}
 								</Button>
 								<Button
 									type="button"
@@ -525,14 +530,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 										setEditorOpen(false);
 									}}
 								>
-									Discard unsaved changes
+									{m.files_discard_changes()}
 								</Button>
 							</div>
 						</div>
 					)}
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="outline" onClick={requestCloseEditor}>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 						<Button
 							type="submit"
@@ -542,7 +547,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								(isEditingSensitive && !ackSensitiveEdit)
 							}
 						>
-							{saveText.isPending ? 'Saving…' : 'Save file'}
+							{saveText.isPending ? m.common_saving() : m.files_save_file()}
 						</Button>
 					</div>
 				</form>
@@ -553,7 +558,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				onOpenChange={(open) => {
 					if (!open) setRenameTarget(null);
 				}}
-				title="Rename file or directory"
+				title={m.files_rename_title()}
 			>
 				{renameTarget && (
 					<form
@@ -563,7 +568,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 							submitRename.mutate();
 						}}
 					>
-						<FormField label="New relative path">
+						<FormField label={m.files_new_rel_path()}>
 							<Input
 								required
 								value={renamePath}
@@ -578,7 +583,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 									checked={ackSensitiveRename}
 									onChange={(e) => setAckSensitiveRename(e.target.checked)}
 								/>
-								Confirm renaming protected configuration file
+								{m.files_ack_sensitive_rename()}
 							</label>
 						)}
 						<div className="flex justify-end gap-2">
@@ -587,7 +592,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								variant="outline"
 								onClick={() => setRenameTarget(null)}
 							>
-								Cancel
+								{m.common_cancel()}
 							</Button>
 							<Button
 								type="submit"
@@ -596,7 +601,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 									(renameTarget.sensitive && !ackSensitiveRename)
 								}
 							>
-								Rename
+								{m.fleet_rename()}
 							</Button>
 						</div>
 					</form>
@@ -608,13 +613,14 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 				onOpenChange={(open) => {
 					if (!open) setDeleteTarget(null);
 				}}
-				title="Confirm file deletion"
-				description="Deleting managed website files is permanent unless covered by backups."
+				title={m.files_delete_title()}
+				description={m.files_delete_desc()}
 			>
 				{deleteTarget && (
 					<div className="space-y-4 text-sm">
 						<p>
-							Delete <code>{deleteTarget.path}</code>?
+							{m.files_delete_prompt_prefix()}
+							<code>{deleteTarget.path}</code>?
 						</p>
 						{deleteTarget.sensitive && (
 							<label className="flex items-center gap-2 text-xs">
@@ -624,7 +630,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 									checked={ackSensitiveDelete}
 									onChange={(e) => setAckSensitiveDelete(e.target.checked)}
 								/>
-								Confirm deleting protected configuration file
+								{m.files_ack_sensitive_delete()}
 							</label>
 						)}
 						<div className="flex justify-end gap-2">
@@ -633,7 +639,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								variant="outline"
 								onClick={() => setDeleteTarget(null)}
 							>
-								Cancel
+								{m.common_cancel()}
 							</Button>
 							<Button
 								type="button"
@@ -643,7 +649,7 @@ export function WebsiteFilesTab({ id }: { id: string }) {
 								}
 								onClick={() => confirmDelete.mutate()}
 							>
-								Confirm delete
+								{m.files_confirm_delete()}
 							</Button>
 						</div>
 					</div>

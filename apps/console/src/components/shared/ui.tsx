@@ -136,6 +136,8 @@ const BADGE_STATUS_TONES: Record<string, BadgeTone> = {
 	online: 'success',
 	ready: 'success',
 	available: 'success',
+	configured: 'success',
+	protected: 'info',
 	read: 'success',
 	verified: 'success',
 	managed: 'success',
@@ -235,6 +237,8 @@ const BADGE_STATUS_LABELS: Record<string, () => string> = {
 	interrupted: () => m.status_interrupted(),
 	not_installed: () => m.status_not_installed(),
 	unchanged: () => m.status_unchanged(),
+	protected: () => m.status_protected(),
+	configured: () => m.status_configured(),
 };
 
 export function translateStatus(status: string): string {

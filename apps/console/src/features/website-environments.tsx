@@ -19,6 +19,7 @@ import {
 } from '@/lib/environments.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	const cache = useQueryClient();
@@ -98,7 +99,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 
 	const saveVar = useMutation({
 		mutationFn: async () => {
-			if (!current) throw new Error('Save environment configuration first.');
+			if (!current) throw new Error(m.env_err_save_first());
 			return unwrap(
 				await upsertEnvironmentVariable({
 					data: {
@@ -126,7 +127,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 
 	const applyRuntime = useMutation({
 		mutationFn: async () => {
-			if (!current) throw new Error('Select a configured environment.');
+			if (!current) throw new Error(m.env_err_select_configured());
 			return unwrap(
 				await applyWebsiteEnvironment({
 					data: {
@@ -149,12 +150,8 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 	return (
 		<>
 			<PageHeader
-				title={site ? `${site.name} · Environments` : 'Environments'}
-				description={
-					site
-						? `${site.primaryDomain} · Application environment configuration & encrypted variables`
-						: undefined
-				}
+				title={site ? m.env_tab_title_named({ name: site.name }) : m.nav_environments()}
+				description={site ? m.env_tab_desc({ domain: site.primaryDomain }) : undefined}
 			>
 				{current && (
 					<Button
@@ -163,10 +160,10 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 						onClick={() => applyRuntime.mutate()}
 					>
 						{applyRuntime.isPending
-							? 'Applying…'
+							? m.env_applying()
 							: current.pendingRestart
-								? 'Apply & restart runtime'
-								: 'Re-apply configuration'}
+								? m.env_apply_restart()
+								: m.env_reapply()}
 					</Button>
 				)}
 			</PageHeader>
@@ -200,13 +197,14 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 					role="status"
 					className="mb-4 rounded-md border border-warning/30 bg-warning-surface px-4 py-3 text-sm"
 				>
-					Saved changes to <strong>{current.label}</strong> require applying and
-					restarting the runtime container to take effect.
+					{m.env_pending_restart_prefix()}
+					<strong>{current.label}</strong>
+					{m.env_pending_restart_suffix()}
 				</div>
 			)}
 
 			<div className="mb-5 grid gap-5 lg:grid-cols-2">
-				<Card title="Environment profile">
+				<Card title={m.env_profile_title()}>
 					<form
 						className="space-y-3"
 						onSubmit={(e) => {
@@ -215,19 +213,21 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Environment scope">
+							<FormField label={m.env_scope()}>
 								<SearchableSelect
 									value={selectedName}
 									onChange={(e) =>
 										setSelectedName(e.target.value as EnvironmentType)
 									}
 								>
-									<option value="production">Production</option>
-									<option value="staging">Staging</option>
-									<option value="development">Development</option>
+									<option value="production">{m.env_scope_production()}</option>
+									<option value="staging">{m.staging_type_staging()}</option>
+									<option value="development">
+										{m.staging_type_development()}
+									</option>
 								</SearchableSelect>
 							</FormField>
-							<FormField label="Display label">
+							<FormField label={m.env_display_label()}>
 								<Input
 									required
 									value={label}
@@ -235,7 +235,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 								/>
 							</FormField>
 						</div>
-						<FormField label="Associated domains (comma-separated)">
+						<FormField label={m.env_associated_domains()}>
 							<Input
 								value={domainsText}
 								onChange={(e) => setDomainsText(e.target.value)}
@@ -243,7 +243,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							/>
 						</FormField>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="CPU cores limit">
+							<FormField label={m.env_cpu_limit()}>
 								<Input
 									type="number"
 									step="0.1"
@@ -253,7 +253,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 									onChange={(e) => setCpuCores(e.target.value)}
 								/>
 							</FormField>
-							<FormField label="Memory limit (MiB)">
+							<FormField label={m.env_memory_limit()}>
 								<Input
 									type="number"
 									min={256}
@@ -264,22 +264,20 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							</FormField>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Access restriction">
+							<FormField label={m.staging_field_access()}>
 								<SearchableSelect
 									value={accessMode}
 									onChange={(e) =>
 										setAccessMode(e.target.value as EnvironmentAccessMode)
 									}
 								>
-									<option value="public">Public</option>
-									<option value="basic_auth">HTTP Basic auth</option>
-									<option value="ip_allowlist">IP allowlist</option>
-									<option value="basic_auth_and_ip">
-										Basic auth & IP allowlist
-									</option>
+									<option value="public">{m.env_access_public()}</option>
+									<option value="basic_auth">{m.env_access_basic()}</option>
+									<option value="ip_allowlist">{m.env_access_ip()}</option>
+									<option value="basic_auth_and_ip">{m.env_access_both()}</option>
 								</SearchableSelect>
 							</FormField>
-							<FormField label="Allowed CIDRs">
+							<FormField label={m.staging_allowed_cidrs()}>
 								<Input
 									value={allowedCidrsText}
 									onChange={(e) => setAllowedCidrsText(e.target.value)}
@@ -288,7 +286,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							</FormField>
 						</div>
 						{isGit && (
-							<FormField label="Tracked deployment branch">
+							<FormField label={m.env_tracked_branch()}>
 								<Input
 									value={autoDeployBranch}
 									onChange={(e) => setAutoDeployBranch(e.target.value)}
@@ -297,12 +295,12 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							</FormField>
 						)}
 						<Button type="submit" disabled={saveEnv.isPending}>
-							{saveEnv.isPending ? 'Saving…' : 'Save environment settings'}
+							{saveEnv.isPending ? m.common_saving() : m.env_save_profile()}
 						</Button>
 					</form>
 				</Card>
 
-				<Card title="Add environment variable">
+				<Card title={m.env_add_var_title()}>
 					<form
 						className="space-y-3"
 						onSubmit={(e) => {
@@ -310,7 +308,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 							saveVar.mutate();
 						}}
 					>
-						<FormField label="Key (uppercase identifier)">
+						<FormField label={m.env_var_key_label()}>
 							<Input
 								required
 								value={varKey}
@@ -318,7 +316,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 								placeholder="DATABASE_URL"
 							/>
 						</FormField>
-						<FormField label="Value">
+						<FormField label={m.env_var_value_label()}>
 							<Input
 								required
 								type={varIsSecret ? 'password' : 'text'}
@@ -333,42 +331,46 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 								checked={varIsSecret}
 								onChange={(e) => setVarIsSecret(e.target.checked)}
 							/>
-							Encrypt as secret (never returned in API responses or logs)
+							{m.env_var_encrypt_label()}
 						</label>
 						<Button type="submit" disabled={!current || saveVar.isPending}>
-							{saveVar.isPending ? 'Saving…' : 'Save variable'}
+							{saveVar.isPending ? m.common_saving() : m.env_save_var()}
 						</Button>
 					</form>
 				</Card>
 			</div>
 
-			<Card title="Configured environment variables">
+			<Card title={m.env_vars_table_title()}>
 				<DataTable<PublicEnvironmentVariable>
 					rows={current?.variables ?? []}
-					empty={
-						current
-							? 'No environment variables defined for this scope.'
-							: 'Save the environment profile above to add variables.'
-					}
+					empty={current ? m.env_vars_empty_scope() : m.env_vars_empty_profile()}
 					columns={[
-						{ key: 'key', label: 'Key', value: (row) => row.key },
+						{ key: 'key', label: m.env_col_key(), value: (row) => row.key },
 						{
 							key: 'visibility',
-							label: 'Visibility',
-							value: (row) => (row.isSecret ? 'Secret' : 'Plain'),
+							label: m.env_col_visibility(),
+							value: (row) => (row.isSecret ? m.env_vis_secret() : m.env_vis_plain()),
 							render: (row) => (
-								<Badge status={row.isSecret ? 'Protected' : 'Configured'} />
+								<Badge
+									status={row.isSecret ? 'Protected' : 'Configured'}
+									tone={row.isSecret ? 'info' : 'success'}
+								/>
 							),
 						},
 						{
 							key: 'value',
-							label: 'Value / Fingerprint',
+							label: m.env_col_value_fp(),
 							value: (row) =>
-								row.isSecret ? (row.fingerprint ?? 'Encrypted') : (row.value ?? ''),
+								row.isSecret
+									? (row.fingerprint ?? m.env_encrypted())
+									: (row.value ?? ''),
 							render: (row) =>
 								row.isSecret ? (
 									<code className="text-xs text-muted-foreground">
-										[Secret · {row.fingerprint?.slice(0, 12) ?? 'sealed'}]
+										{m.env_secret_masked({
+											fingerprint:
+												row.fingerprint?.slice(0, 12) ?? m.env_sealed(),
+										})}
 									</code>
 								) : (
 									<code className="text-xs">{row.value}</code>
@@ -376,7 +378,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 						},
 						{
 							key: 'actions',
-							label: 'Actions',
+							label: m.common_actions(),
 							value: () => '',
 							render: (row) => (
 								<Button
@@ -385,7 +387,7 @@ export function WebsiteEnvironmentsTab({ id }: { id: string }) {
 									disabled={removeVar.isPending}
 									onClick={() => removeVar.mutate(row.id)}
 								>
-									Delete
+									{m.common_delete()}
 								</Button>
 							),
 						},

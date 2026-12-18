@@ -17,11 +17,13 @@ import {
 	LoadingState,
 	NavLink,
 	PageHeader,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { WebsiteTabs } from '@/components/website-tabs';
+import { formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
 import {
 	createStaging,
@@ -32,6 +34,7 @@ import {
 	updateStagingAccess,
 } from '@/lib/staging.functions';
 import { getWebsite, mutateWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 const defaultSafety: StagingSafetyConfig = {
 	wpEnvironmentType: 'staging',
@@ -69,30 +72,32 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 
 	if (siteQ.error) return <p role="alert">{siteQ.error.message}</p>;
 	const site = siteQ.data;
-	if (!site) return <p className="text-sm text-muted-foreground">Loading staging...</p>;
+	if (!site) return <p className="text-sm text-muted-foreground">{m.staging_loading()}</p>;
 
 	if (site.environmentKind === 'staging' && site.sourceWebsiteId) {
 		return (
 			<>
 				<PageHeader
 					title={site.name}
-					description={`${site.primaryDomain} · Staging environment · ${site.observedState}`}
+					description={m.staging_header_single({
+						domain: site.primaryDomain,
+						state: translateStatus(site.observedState),
+					})}
 				/>
 				<WebsiteTabs id={websiteId} siteType={site.type} active="staging" />
-				<Card title="Source production website">
+				<Card title={m.staging_source_card_title()}>
 					<p className="mb-3 text-sm text-muted-foreground">
-						This website is a staging environment. Manage synchronization, access
-						protection, and promotion from its staging detail view.
+						{m.staging_source_card_desc()}
 					</p>
 					<div className="flex flex-wrap gap-3">
 						<Button asChild>
 							<NavLink href={`/websites/${site.sourceWebsiteId}/staging/${site.id}`}>
-								Open staging controls
+								{m.staging_open_controls()}
 							</NavLink>
 						</Button>
 						<Button asChild variant="outline">
 							<NavLink href={`/websites/${site.sourceWebsiteId}`}>
-								View production website
+								{m.staging_view_production()}
 							</NavLink>
 						</Button>
 					</div>
@@ -107,12 +112,12 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 		<>
 			<PageHeader
 				title={site.name}
-				description={`${site.primaryDomain} · Staging environments`}
+				description={m.staging_header_list({ domain: site.primaryDomain })}
 				children={
 					site.type === 'wordpress' ? (
 						<Button asChild>
 							<NavLink href={`/websites/${websiteId}/staging/new`}>
-								Create staging environment
+								{m.staging_create_button()}
 							</NavLink>
 						</Button>
 					) : null
@@ -122,19 +127,17 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 			{listQ.error && <ErrorState error={listQ.error} className="mb-4" />}
 			{refresh.error && <ErrorState error={refresh.error} className="mb-4" />}
 			{site.type !== 'wordpress' ? (
-				<Card title="Staging">
-					<p className="text-sm text-muted-foreground">
-						Isolated WordPress staging is available for managed WordPress websites.
-					</p>
+				<Card title={m.nav_staging()}>
+					<p className="text-sm text-muted-foreground">{m.staging_unsupported_note()}</p>
 				</Card>
 			) : (
-				<Card title="Staging environments">
+				<Card title={m.staging_card_list_title()}>
 					<DataTable
-						empty="No staging environments created yet. Create an isolated copy to test plugins, themes, or content safely before promoting to production."
+						empty={m.staging_list_empty()}
 						columns={[
 							{
 								key: 'name',
-								label: 'Environment',
+								label: m.staging_col_environment(),
 								value: (row) => row.name,
 								render: (row) => (
 									<NavLink href={`/websites/${websiteId}/staging/${row.id}`}>
@@ -144,36 +147,36 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 							},
 							{
 								key: 'hostname',
-								label: 'Hostname',
+								label: m.live_col_hostname(),
 								value: (row) => row.primaryDomain,
 							},
 							{
 								key: 'server',
-								label: 'Server',
+								label: m.github_server_label(),
 								value: (row) => row.serverName,
 							},
 							{
 								key: 'database',
-								label: 'Database',
-								value: (row) => row.databaseName ?? 'Managed',
+								label: m.create_site_col_database(),
+								value: (row) => row.databaseName ?? m.status_managed(),
 							},
 							{
 								key: 'status',
 								label: 'Status',
-								value: (row) => row.observedState,
+								value: (row) => translateStatus(row.observedState),
 								render: (row) => <Badge status={row.observedState} />,
 							},
 							{
 								key: 'synced',
-								label: 'Last synced',
+								label: m.staging_col_last_synced(),
 								value: (row) =>
 									row.lastSyncedAt
-										? new Date(row.lastSyncedAt).toLocaleString()
-										: 'Pending initial sync',
+										? formatDateTime(row.lastSyncedAt)
+										: m.staging_pending_initial_sync(),
 							},
 							{
 								key: 'actions',
-								label: 'Actions',
+								label: m.common_actions(),
 								value: (row) => row.id,
 								render: (row) => (
 									<div className="flex items-center gap-2">
@@ -193,10 +196,10 @@ export function StagingEnvironmentsPanel({ websiteId }: { websiteId: string }) {
 												})
 											}
 										>
-											Refresh from production
+											{m.staging_refresh_from_prod()}
 										</Button>
 										<NavLink href={`/websites/${websiteId}/staging/${row.id}`}>
-											Manage
+											{m.common_manage()}
 										</NavLink>
 									</div>
 								),
@@ -287,7 +290,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 		},
 	});
 
-	if (!site) return <p className="text-sm text-muted-foreground">Loading website...</p>;
+	if (!site) return <p className="text-sm text-muted-foreground">{m.websites_loading_one()}</p>;
 
 	const needsAuth = mode === 'basic_auth' || mode === 'basic_auth_and_ip';
 	const needsIp = mode === 'ip_allowlist' || mode === 'basic_auth_and_ip';
@@ -295,12 +298,12 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 	return (
 		<>
 			<PageHeader
-				title="Create staging environment"
-				description={`Isolated WordPress copy of ${site.primaryDomain}`}
+				title={m.staging_create_button()}
+				description={m.staging_create_subtitle({ domain: site.primaryDomain })}
 				children={
 					<Button asChild variant="outline">
 						<NavLink href={`/websites/${websiteId}/staging`}>
-							Back to staging list
+							{m.staging_back_to_list()}
 						</NavLink>
 					</Button>
 				}
@@ -313,9 +316,9 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 					create.mutate();
 				}}
 			>
-				<Card title="Environment & hostname">
+				<Card title={m.staging_section_env_host()}>
 					<div className="space-y-4">
-						<FormField label="Staging environment name">
+						<FormField label={m.staging_field_name()}>
 							<Input
 								className={INPUT_CLASS}
 								required
@@ -323,7 +326,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 								onChange={(e) => setName(e.target.value)}
 							/>
 						</FormField>
-						<FormField label="Staging hostname">
+						<FormField label={m.staging_field_hostname()}>
 							<Input
 								className={INPUT_CLASS}
 								required
@@ -332,7 +335,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 								onChange={(e) => setHostname(e.target.value)}
 							/>
 						</FormField>
-						<FormField label="Environment classification">
+						<FormField label={m.staging_field_classification()}>
 							<SearchableSelect
 								value={wpEnvironmentType}
 								onChange={(e) =>
@@ -341,33 +344,31 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 									)
 								}
 							>
-								<option value="staging">Staging</option>
-								<option value="development">Development</option>
+								<option value="staging">{m.staging_type_staging()}</option>
+								<option value="development">{m.staging_type_development()}</option>
 							</SearchableSelect>
 						</FormField>
 					</div>
 				</Card>
 
-				<Card title="Access protection & safety controls">
+				<Card title={m.staging_section_protection()}>
 					<div className="space-y-4">
-						<FormField label="Access restriction">
+						<FormField label={m.staging_field_access()}>
 							<SearchableSelect
 								value={mode}
 								onChange={(e) =>
 									setMode(e.target.value as StagingAccessProtection['mode'])
 								}
 							>
-								<option value="basic_auth">HTTP Basic authentication</option>
-								<option value="ip_allowlist">IP / CIDR allowlist</option>
-								<option value="basic_auth_and_ip">
-									Basic Auth and IP allowlist
-								</option>
-								<option value="none">Publicly reachable (noindex header)</option>
+								<option value="basic_auth">{m.staging_access_basic()}</option>
+								<option value="ip_allowlist">{m.staging_access_ip()}</option>
+								<option value="basic_auth_and_ip">{m.staging_access_both()}</option>
+								<option value="none">{m.staging_access_public()}</option>
 							</SearchableSelect>
 						</FormField>
 						{needsAuth && (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<FormField label="Basic Auth username">
+								<FormField label={m.staging_basic_user()}>
 									<Input
 										className={INPUT_CLASS}
 										required
@@ -375,7 +376,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 										onChange={(e) => setBasicAuthUsername(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="Basic Auth password (12+ chars)">
+								<FormField label={m.staging_basic_pass()}>
 									<Input
 										className={INPUT_CLASS}
 										type="password"
@@ -388,7 +389,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 							</div>
 						)}
 						{needsIp && (
-							<FormField label="Allowed IPs / CIDRs (comma-separated)">
+							<FormField label={m.staging_allowed_ips()}>
 								<Input
 									className={INPUT_CLASS}
 									required
@@ -405,7 +406,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 									checked={blockIndexing}
 									onChange={(e) => setBlockIndexing(e.target.checked)}
 								/>
-								Discourage search engines (`X-Robots-Tag: noindex, nofollow`)
+								{m.staging_opt_noindex()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -413,7 +414,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 									checked={disableOutboundMail}
 									onChange={(e) => setDisableOutboundMail(e.target.checked)}
 								/>
-								Block outgoing WordPress emails
+								{m.staging_opt_no_mail()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -421,7 +422,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 									checked={disableWpCron}
 									onChange={(e) => setDisableWpCron(e.target.checked)}
 								/>
-								Disable automated WP-Cron tasks
+								{m.staging_opt_no_cron()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -429,7 +430,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 									checked={blockExternalHttp}
 									onChange={(e) => setBlockExternalHttp(e.target.checked)}
 								/>
-								Block outbound external HTTP/webhook calls
+								{m.staging_opt_no_http()}
 							</label>
 						</div>
 					</div>
@@ -437,9 +438,7 @@ export function CreateStagingEnvironmentPage({ websiteId }: { websiteId: string 
 
 				<div className="lg:col-span-2 flex items-center gap-3">
 					<Button type="submit" disabled={create.isPending}>
-						{create.isPending
-							? 'Provisioning staging...'
-							: 'Provision staging environment'}
+						{create.isPending ? m.staging_provisioning() : m.staging_provision_button()}
 					</Button>
 					{create.error && <p role="alert">{create.error.message}</p>}
 				</div>
@@ -588,17 +587,25 @@ export function StagingEnvironmentDetailPage({
 	});
 
 	if (detailQ.error) return <p role="alert">{detailQ.error.message}</p>;
-	if (!detail) return <LoadingState message="Loading staging details…" />;
+	if (!detail) return <LoadingState message={m.staging_loading_details()} />;
 
 	const busy = ['Pending', 'Running'].includes(detail.provisioningStatus);
 	const needsProtectAuth = protectMode === 'basic_auth' || protectMode === 'basic_auth_and_ip';
 	const needsProtectIp = protectMode === 'ip_allowlist' || protectMode === 'basic_auth_and_ip';
+	const lifecycleLabels = {
+		start: () => m.websites_cmd_start(),
+		stop: () => m.websites_cmd_stop(),
+		restart: () => m.websites_cmd_restart(),
+	};
 
 	return (
 		<>
 			<PageHeader
 				title={detail.name}
-				description={`${detail.primaryDomain} · Staging for ${detail.sourceWebsite.primaryDomain}`}
+				description={m.staging_detail_subtitle({
+					domain: detail.primaryDomain,
+					source: detail.sourceWebsite.primaryDomain,
+				})}
 				children={
 					<div className="flex flex-wrap gap-2">
 						{(['start', 'stop', 'restart'] as const).map((action) => (
@@ -609,12 +616,12 @@ export function StagingEnvironmentDetailPage({
 								disabled={busy || lifecycle.isPending}
 								onClick={() => lifecycle.mutate(action)}
 							>
-								{action[0]!.toUpperCase() + action.slice(1)}
+								{lifecycleLabels[action]()}
 							</Button>
 						))}
 						<Button asChild variant="outline">
 							<NavLink href={`/websites/${websiteId}/staging`}>
-								All staging environments
+								{m.staging_all_environments()}
 							</NavLink>
 						</Button>
 					</div>
@@ -623,58 +630,53 @@ export function StagingEnvironmentDetailPage({
 			<WebsiteTabs id={websiteId} siteType="wordpress" active="staging" />
 
 			<div className="grid gap-5 lg:grid-cols-2">
-				<Card title="Environment summary">
+				<Card title={m.staging_summary_title()}>
 					<dl className="grid grid-cols-2 gap-y-2 text-sm">
-						<dt className="text-muted-foreground">Source production site</dt>
+						<dt className="text-muted-foreground">{m.staging_summary_source()}</dt>
 						<dd>
 							<NavLink href={`/websites/${detail.sourceWebsite.id}`}>
 								{detail.sourceWebsite.name} ({detail.sourceWebsite.primaryDomain})
 							</NavLink>
 						</dd>
-						<dt className="text-muted-foreground">Staging hostname</dt>
+						<dt className="text-muted-foreground">{m.staging_field_hostname()}</dt>
 						<dd>{detail.primaryDomain}</dd>
-						<dt className="text-muted-foreground">Target server</dt>
+						<dt className="text-muted-foreground">{m.git_field_target_server()}</dt>
 						<dd>{detail.serverName}</dd>
 						<dt className="text-muted-foreground">Status</dt>
 						<dd className="flex items-center gap-2">
 							<Badge status={detail.observedState} />
 							<span className="text-xs text-muted-foreground">
-								({detail.provisioningStatus})
+								({translateStatus(detail.provisioningStatus)})
 							</span>
 						</dd>
-						<dt className="text-muted-foreground">Last synced</dt>
-						<dd>
-							{detail.lastSyncedAt
-								? new Date(detail.lastSyncedAt).toLocaleString()
-								: 'Never'}
-						</dd>
-						<dt className="text-muted-foreground">Isolated database</dt>
+						<dt className="text-muted-foreground">{m.staging_col_last_synced()}</dt>
+						<dd>{formatDateTime(detail.lastSyncedAt)}</dd>
+						<dt className="text-muted-foreground">{m.staging_summary_isolated_db()}</dt>
 						<dd>
 							{detail.database
 								? `${detail.database.name} (${detail.database.instanceName})`
-								: 'Provisioning'}
+								: m.status_provisioning()}
 						</dd>
-						<dt className="text-muted-foreground">Managed components</dt>
-						<dd>{detail.components.length} isolated container/volume resources</dd>
+						<dt className="text-muted-foreground">{m.staging_summary_components()}</dt>
+						<dd>{m.staging_components_count({ count: detail.components.length })}</dd>
 					</dl>
 				</Card>
 
-				<Card title="Refresh staging from production">
+				<Card title={m.staging_refresh_title()}>
 					<div className="space-y-4">
 						<p className="text-sm text-muted-foreground">
-							Copy current files and/or database content from{' '}
-							<strong>{detail.sourceWebsite.primaryDomain}</strong> into this staging
-							environment while preserving isolated staging credentials and safety
-							rules.
+							{m.staging_refresh_desc_prefix()}
+							<strong>{detail.sourceWebsite.primaryDomain}</strong>
+							{m.staging_refresh_desc_suffix()}
 						</p>
-						<FormField label="Synchronization scope">
+						<FormField label={m.staging_sync_scope()}>
 							<SearchableSelect
 								value={refreshMode}
 								onChange={(e) => setRefreshMode(e.target.value as StagingSyncMode)}
 							>
-								<option value="files_and_database">Files and database</option>
-								<option value="files_only">WordPress files only</option>
-								<option value="database_only">Database only</option>
+								<option value="files_and_database">{m.staging_sync_both()}</option>
+								<option value="files_only">{m.staging_sync_files()}</option>
+								<option value="database_only">{m.staging_sync_db()}</option>
 							</SearchableSelect>
 						</FormField>
 						<Button
@@ -683,14 +685,14 @@ export function StagingEnvironmentDetailPage({
 							onClick={() => refreshMut.mutate()}
 						>
 							{refreshMut.isPending
-								? 'Queueing refresh...'
-								: 'Refresh from production'}
+								? m.staging_queuing_refresh()
+								: m.staging_refresh_from_prod()}
 						</Button>
 						{refreshMut.error && <p role="alert">{refreshMut.error.message}</p>}
 					</div>
 				</Card>
 
-				<Card title="Access protection & safety rules">
+				<Card title={m.staging_protection_detail_title()}>
 					<form
 						className="space-y-4"
 						onSubmit={(e) => {
@@ -698,7 +700,7 @@ export function StagingEnvironmentDetailPage({
 							protectMut.mutate();
 						}}
 					>
-						<FormField label="Access restriction">
+						<FormField label={m.staging_field_access()}>
 							<SearchableSelect
 								value={protectMode}
 								onChange={(e) =>
@@ -707,17 +709,15 @@ export function StagingEnvironmentDetailPage({
 									)
 								}
 							>
-								<option value="basic_auth">HTTP Basic authentication</option>
-								<option value="ip_allowlist">IP / CIDR allowlist</option>
-								<option value="basic_auth_and_ip">
-									Basic Auth and IP allowlist
-								</option>
-								<option value="none">No gateway restriction</option>
+								<option value="basic_auth">{m.staging_access_basic()}</option>
+								<option value="ip_allowlist">{m.staging_access_ip()}</option>
+								<option value="basic_auth_and_ip">{m.staging_access_both()}</option>
+								<option value="none">{m.staging_access_none()}</option>
 							</SearchableSelect>
 						</FormField>
 						{needsProtectAuth && (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<FormField label="Username">
+								<FormField label={m.staging_field_username()}>
 									<Input
 										className={INPUT_CLASS}
 										required
@@ -725,7 +725,7 @@ export function StagingEnvironmentDetailPage({
 										onChange={(e) => setProtectUsername(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="New Basic Auth password (12+ chars)">
+								<FormField label={m.staging_new_basic_pass()}>
 									<Input
 										className={INPUT_CLASS}
 										type="password"
@@ -738,7 +738,7 @@ export function StagingEnvironmentDetailPage({
 							</div>
 						)}
 						{needsProtectIp && (
-							<FormField label="Allowed CIDRs">
+							<FormField label={m.staging_allowed_cidrs()}>
 								<Input
 									className={INPUT_CLASS}
 									required
@@ -754,7 +754,7 @@ export function StagingEnvironmentDetailPage({
 									checked={protectNoindex}
 									onChange={(e) => setProtectNoindex(e.target.checked)}
 								/>
-								Send `X-Robots-Tag: noindex, nofollow`
+								{m.staging_send_noindex()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -767,7 +767,7 @@ export function StagingEnvironmentDetailPage({
 										})
 									}
 								/>
-								Block outbound WordPress emails
+								{m.staging_block_mail()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -780,7 +780,7 @@ export function StagingEnvironmentDetailPage({
 										})
 									}
 								/>
-								Disable WP-Cron
+								{m.staging_disable_cron()}
 							</label>
 							<label className="flex items-center gap-2">
 								<Input
@@ -793,17 +793,17 @@ export function StagingEnvironmentDetailPage({
 										})
 									}
 								/>
-								Block external HTTP/webhook calls
+								{m.staging_block_http()}
 							</label>
 						</div>
 						<Button type="submit" disabled={busy || protectMut.isPending}>
-							Save protection & safety settings
+							{m.staging_save_protection()}
 						</Button>
 						{protectMut.error && <p role="alert">{protectMut.error.message}</p>}
 					</form>
 				</Card>
 
-				<Card title="Push changes to production">
+				<Card title={m.staging_promote_title()}>
 					<form
 						className="space-y-4"
 						onSubmit={(e) => {
@@ -812,38 +812,38 @@ export function StagingEnvironmentDetailPage({
 						}}
 					>
 						<p className="text-sm text-muted-foreground">
-							Promotion replaces production files and/or database contents with the
-							selected staging state. Pushing the database overwrites content created
-							on <strong>{detail.sourceWebsite.primaryDomain}</strong> since staging
-							was last synchronized (full replacement; partial database merging is not
-							performed).
+							{m.staging_promote_desc_prefix()}
+							<strong>{detail.sourceWebsite.primaryDomain}</strong>
+							{m.staging_promote_desc_suffix()}
 						</p>
 						<p className="text-sm">
-							Production backup status:{' '}
+							{m.staging_backup_status_label()}
 							{detail.hasRecentProductionBackup ? (
 								<strong className="text-success">
-									Verified (
-									{new Date(detail.latestProductionBackupAt!).toLocaleString()})
+									{m.staging_backup_verified({
+										time: formatDateTime(detail.latestProductionBackupAt!),
+									})}
 								</strong>
 							) : (
 								<strong role="alert" className="text-destructive">
-									No recent completed production backup found within 72 hours.
-									Create a backup before promoting.
+									{m.staging_backup_missing()}
 								</strong>
 							)}
 						</p>
-						<FormField label="Changes to push">
+						<FormField label={m.staging_changes_to_push()}>
 							<SearchableSelect
 								value={promoteMode}
 								onChange={(e) => setPromoteMode(e.target.value as StagingSyncMode)}
 							>
-								<option value="files_and_database">Push files and database</option>
-								<option value="files_only">Push WordPress files only</option>
-								<option value="database_only">Push database only</option>
+								<option value="files_and_database">{m.staging_push_both()}</option>
+								<option value="files_only">{m.staging_push_files()}</option>
+								<option value="database_only">{m.staging_push_db()}</option>
 							</SearchableSelect>
 						</FormField>
 						<FormField
-							label={`Type ${detail.sourceWebsite.primaryDomain} to confirm overwrite`}
+							label={m.staging_confirm_overwrite_label({
+								domain: detail.sourceWebsite.primaryDomain,
+							})}
 						>
 							<Input
 								className={INPUT_CLASS}
@@ -858,7 +858,7 @@ export function StagingEnvironmentDetailPage({
 								checked={ackOverwrite}
 								onChange={(e) => setAckOverwrite(e.target.checked)}
 							/>
-							I confirm production data will be replaced using the selected mode.
+							{m.staging_confirm_overwrite_ack()}
 						</label>
 						<Button
 							type="submit"
@@ -872,49 +872,54 @@ export function StagingEnvironmentDetailPage({
 							}
 						>
 							{promoteMut.isPending
-								? 'Queueing promotion...'
-								: 'Push staging to production'}
+								? m.staging_queuing_promotion()
+								: m.staging_push_button()}
 						</Button>
 						{promoteMut.error && <p role="alert">{promoteMut.error.message}</p>}
 					</form>
 				</Card>
 
-				<Card title="Recent staging operations">
+				<Card title={m.staging_recent_ops()}>
 					<DataTable
-						empty="No staging operations recorded yet."
+						empty={m.staging_recent_ops_empty()}
 						columns={[
-							{ key: 'type', label: 'Operation', value: (op) => op.type },
+							{
+								key: 'type',
+								label: m.packages_col_operation(),
+								value: (op) => op.type,
+							},
 							{
 								key: 'status',
 								label: 'Status',
-								value: (op) => op.status,
+								value: (op) => translateStatus(op.status),
 								render: (op) => <Badge status={op.status} />,
 							},
 							{
 								key: 'progress',
-								label: 'Progress',
+								label: m.staging_col_progress(),
 								value: (op) => `${op.progress}%`,
 							},
 							{
 								key: 'createdAt',
-								label: 'Started',
-								value: (op) => new Date(op.createdAt).toLocaleString(),
+								label: m.maintenance_col_started(),
+								value: (op) => formatDateTime(op.createdAt),
 							},
 						]}
 						rows={detail.operations}
 					/>
 				</Card>
 
-				<Card title="Delete staging environment">
+				<Card title={m.staging_delete_title()}>
 					<div className="space-y-3 text-sm">
 						<p className="text-muted-foreground">
-							Removes this staging container and its Traefik route without touching{' '}
-							<strong>{detail.sourceWebsite.primaryDomain}</strong>.
+							{m.staging_delete_desc_prefix()}
+							<strong>{detail.sourceWebsite.primaryDomain}</strong>
+							{m.staging_delete_desc_suffix()}
 						</p>
 						<ConfirmPhrasePanel
 							phrase={detail.name}
-							inputLabel={`Type ${detail.name} to confirm deletion`}
-							confirmLabel="Delete staging environment"
+							inputLabel={m.staging_delete_phrase_label({ name: detail.name })}
+							confirmLabel={m.staging_delete_title()}
 							confirmVariant="outline"
 							disabled={busy}
 							pending={lifecycle.isPending}
@@ -926,7 +931,7 @@ export function StagingEnvironmentDetailPage({
 									checked={purgeData}
 									onChange={(e) => setPurgeData(e.target.checked)}
 								/>
-								Delete isolated staging files volume
+								{m.staging_delete_purge_volume()}
 							</label>
 						</ConfirmPhrasePanel>
 					</div>

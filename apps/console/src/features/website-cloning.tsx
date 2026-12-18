@@ -18,6 +18,7 @@ import { WebsiteTabs } from '@/components/website-tabs';
 import { getCloneTargets, startWebsiteClone } from '@/lib/cloning.functions';
 import { unwrap } from '@/lib/providers';
 import { getWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 	const navigate = useNavigate();
@@ -80,7 +81,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 
 	if (siteQ.error) return <ErrorState error={siteQ.error} />;
 	if (!site || !targets) {
-		return <LoadingState message="Loading website cloning targets…" />;
+		return <LoadingState message={m.clone_loading_targets()} />;
 	}
 
 	const crossServer = targetServerId !== '' && targetServerId !== site.serverId;
@@ -91,21 +92,21 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 	return (
 		<>
 			<PageHeader
-				title={`Clone ${site.name}`}
-				description={`Duplicate ${site.primaryDomain} with isolated storage, database, and credentials`}
+				title={m.clone_title_named({ name: site.name })}
+				description={m.clone_desc({ domain: site.primaryDomain })}
 				children={
 					<Button asChild variant="outline">
-						<NavLink href={`/websites/${websiteId}`}>Back to website</NavLink>
+						<NavLink href={`/websites/${websiteId}`}>
+							{m.clone_back_to_website()}
+						</NavLink>
 					</Button>
 				}
 			/>
 			<WebsiteTabs id={websiteId} siteType={site.type} active="clone" />
 
 			{site.type !== 'wordpress' ? (
-				<Card title="Website cloning">
-					<p className="text-sm text-muted-foreground">
-						Managed website cloning is currently supported for WordPress websites.
-					</p>
+				<Card title={m.clone_card_title()}>
+					<p className="text-sm text-muted-foreground">{m.clone_unsupported_note()}</p>
 				</Card>
 			) : (
 				<form
@@ -115,9 +116,9 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 						cloneMut.mutate();
 					}}
 				>
-					<Card title="Destination & domain">
+					<Card title={m.clone_section_dest()}>
 						<div className="space-y-4">
-							<FormField label="Target server">
+							<FormField label={m.git_field_target_server()}>
 								<SearchableSelect
 									value={targetServerId}
 									onChange={(e) => setTargetServerId(e.target.value)}
@@ -125,18 +126,19 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 									{targets.servers.map((srv) => (
 										<option key={srv.id} value={srv.id}>
 											{srv.name} ({srv.hostname})
-											{srv.id === site.serverId ? ' — Current server' : ''}
+											{srv.id === site.serverId
+												? m.clone_current_server_suffix()
+												: ''}
 										</option>
 									))}
 								</SearchableSelect>
 							</FormField>
 							{missingTargetDb && (
 								<p role="alert" className="text-sm text-destructive">
-									The selected target server does not have a ready MariaDB hosting
-									instance.
+									{m.clone_missing_mariadb()}
 								</p>
 							)}
-							<FormField label="Cloned website name">
+							<FormField label={m.clone_field_name()}>
 								<Input
 									className={INPUT_CLASS}
 									required
@@ -144,14 +146,14 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 									onChange={(e) => setName(e.target.value)}
 								/>
 							</FormField>
-							<FormField label="Cloned website title">
+							<FormField label={m.clone_field_title()}>
 								<Input
 									className={INPUT_CLASS}
 									value={title}
 									onChange={(e) => setTitle(e.target.value)}
 								/>
 							</FormField>
-							<FormField label="Target hostname">
+							<FormField label={m.clone_field_hostname()}>
 								<Input
 									className={INPUT_CLASS}
 									required
@@ -162,42 +164,40 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 						</div>
 					</Card>
 
-					<Card title="Isolation & transfer method">
+					<Card title={m.clone_section_transfer()}>
 						<div className="space-y-4">
-							<FormField label="Target environment kind">
+							<FormField label={m.clone_field_env_kind()}>
 								<SearchableSelect
 									value={environmentKind}
 									onChange={(e) =>
 										setEnvironmentKind(e.target.value as WebsiteEnvironmentKind)
 									}
 								>
-									<option value="production">Production</option>
-									<option value="staging">Staging</option>
-									<option value="development">Development</option>
+									<option value="production">{m.env_scope_production()}</option>
+									<option value="staging">{m.staging_type_staging()}</option>
+									<option value="development">
+										{m.staging_type_development()}
+									</option>
 								</SearchableSelect>
 							</FormField>
 							<div className="rounded-md border p-3 text-sm text-muted-foreground">
 								{crossServer ? (
 									<p>
-										<strong>Cross-server clone:</strong> SysCraft exports a
-										verified encrypted Restic snapshot from the source server to
-										S3 and provisions the clone on the target server without
-										exposing database ports.
+										<strong>{m.clone_cross_server_title()}</strong>{' '}
+										{m.clone_cross_server_desc()}
 									</p>
 								) : (
 									<p>
-										<strong>Same-server clone:</strong> SysCraft provisions an
-										independent database, user, and volume on the same host with
-										fresh credentials and WordPress URL rewriting.
+										<strong>{m.clone_same_server_title()}</strong>{' '}
+										{m.clone_same_server_desc()}
 									</p>
 								)}
 							</div>
 							{crossServer && (
-								<FormField label="Portable S3 transfer repository">
+								<FormField label={m.clone_s3_repo_label()}>
 									{missingS3Repo ? (
 										<p role="alert" className="text-sm text-destructive">
-											Cross-server cloning requires an initialized S3 backup
-											repository configured on the source server.
+											{m.clone_missing_s3_repo()}
 										</p>
 									) : (
 										<SearchableSelect
@@ -221,7 +221,7 @@ export function WebsiteClonePage({ websiteId }: { websiteId: string }) {
 							type="submit"
 							disabled={cloneMut.isPending || missingTargetDb || missingS3Repo}
 						>
-							{cloneMut.isPending ? 'Starting clone...' : 'Clone website'}
+							{cloneMut.isPending ? m.clone_starting() : m.clone_button()}
 						</Button>
 						{cloneMut.error && <p role="alert">{cloneMut.error.message}</p>}
 					</div>

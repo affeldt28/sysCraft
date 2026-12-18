@@ -15,12 +15,14 @@ import {
 	Modal,
 	NavLink,
 	PageHeader,
+	translateStatus,
 } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { WebsiteTabs } from '@/components/website-tabs';
+import { formatDateTime } from '@/lib/format';
 import {
 	createGitCredential,
 	createGitWebsite,
@@ -36,6 +38,7 @@ import { unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
 import { generateDefaultHostname } from '@/lib/website-defaults';
 import { getWebsite } from '@/lib/websites.functions';
+import { m } from '@/paraglide/messages';
 
 import { DeploymentProjectPicker } from './deployment-project-picker';
 
@@ -66,7 +69,7 @@ function DeploymentLogModal({
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title="Deployment build logs"
+			title={m.git_log_modal_title()}
 			description={
 				deployment
 					? `${deployment.branch}${deployment.commitSha ? ` · ${deployment.commitSha.slice(0, 12)}` : ''}`
@@ -75,11 +78,11 @@ function DeploymentLogModal({
 		>
 			<div className="space-y-4">
 				<pre className="max-h-96 overflow-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
-					{deployment?.logExcerpt || 'No build log output recorded yet.'}
+					{deployment?.logExcerpt || m.git_log_empty()}
 				</pre>
 				<div className="flex justify-end">
 					<Button type="button" variant="outline" onClick={onClose}>
-						Close
+						{m.common_close()}
 					</Button>
 				</div>
 			</div>
@@ -237,14 +240,11 @@ export function GitDeploymentsConsole({
 
 	return (
 		<>
-			<PageHeader
-				title="Git Deployments"
-				description="Deploy static applications and Docker containers from Git repositories using isolated containerized builds."
-			>
+			<PageHeader title={m.git_console_title()} description={m.git_console_desc()}>
 				{onBack && (
 					<Button type="button" variant="outline" onClick={onBack}>
 						<ArrowLeft size={14} aria-hidden="true" />
-						All website types
+						{m.github_all_website_types()}
 					</Button>
 				)}
 			</PageHeader>
@@ -259,7 +259,7 @@ export function GitDeploymentsConsole({
 			)}
 
 			<div className="mb-6 grid gap-5 lg:grid-cols-2">
-				<Card title="Deploy Git application">
+				<Card title={m.git_deploy_card_title()}>
 					<form
 						className="space-y-3"
 						onSubmit={(e) => {
@@ -268,7 +268,7 @@ export function GitDeploymentsConsole({
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Application name">
+							<FormField label={m.git_field_app_name()}>
 								<Input
 									required
 									value={appName}
@@ -291,7 +291,7 @@ export function GitDeploymentsConsole({
 							</FormField>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Target server">
+							<FormField label={m.git_field_target_server()}>
 								<SearchableSelect
 									value={effectiveServerId}
 									onChange={(e) => {
@@ -300,7 +300,7 @@ export function GitDeploymentsConsole({
 									}}
 									required
 								>
-									<option value="">Select server</option>
+									<option value="">{m.git_select_server()}</option>
 									{servers.map((srv) => (
 										<option key={srv.id} value={srv.id}>
 											{srv.name} ({srv.hostname})
@@ -313,19 +313,21 @@ export function GitDeploymentsConsole({
 								onChange={setProjectId}
 								serverId={effectiveServerId}
 							/>
-							<FormField label="Build strategy">
+							<FormField label={m.git_field_build_strategy()}>
 								<SearchableSelect
 									value={buildStrategy}
 									onChange={(e) =>
 										setBuildStrategy(e.target.value as GitBuildStrategy)
 									}
 								>
-									<option value="static">Static site build</option>
-									<option value="dockerfile">Dockerfile build</option>
+									<option value="static">{m.git_strategy_static()}</option>
+									<option value="dockerfile">
+										{m.git_strategy_dockerfile()}
+									</option>
 								</SearchableSelect>
 							</FormField>
 						</div>
-						<FormField label="Repository URL (HTTPS or SSH)">
+						<FormField label={m.git_field_repo_url()}>
 							<Input
 								required
 								value={repoUrl}
@@ -334,26 +336,26 @@ export function GitDeploymentsConsole({
 							/>
 						</FormField>
 						<div className="grid gap-3 sm:grid-cols-3">
-							<FormField label="Branch">
+							<FormField label={m.github_field_branch()}>
 								<Input
 									required
 									value={branch}
 									onChange={(e) => setBranch(e.target.value)}
 								/>
 							</FormField>
-							<FormField label="Tag (optional)">
+							<FormField label={m.git_field_tag_optional()}>
 								<Input
 									value={tag}
 									onChange={(e) => setTag(e.target.value)}
 									placeholder="v1.0.0"
 								/>
 							</FormField>
-							<FormField label="Repository credential">
+							<FormField label={m.git_field_repo_cred()}>
 								<SearchableSelect
 									value={credentialId}
 									onChange={(e) => setCredentialId(e.target.value)}
 								>
-									<option value="">Public repository</option>
+									<option value="">{m.git_public_repo()}</option>
 									{credentials.map((cred) => (
 										<option key={cred.id} value={cred.id}>
 											{cred.name} ({cred.authType})
@@ -364,19 +366,19 @@ export function GitDeploymentsConsole({
 						</div>
 						{buildStrategy === 'static' ? (
 							<div className="grid gap-3 sm:grid-cols-3">
-								<FormField label="Root directory">
+								<FormField label={m.git_field_root_dir()}>
 									<Input
 										value={rootDirectory}
 										onChange={(e) => setRootDirectory(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="Build command">
+								<FormField label={m.github_field_build_command()}>
 									<Input
 										value={buildCommand}
 										onChange={(e) => setBuildCommand(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="Output directory">
+								<FormField label={m.github_field_output_dir()}>
 									<Input
 										value={outputDirectory}
 										onChange={(e) => setOutputDirectory(e.target.value)}
@@ -385,19 +387,19 @@ export function GitDeploymentsConsole({
 							</div>
 						) : (
 							<div className="grid gap-3 sm:grid-cols-3">
-								<FormField label="Root directory">
+								<FormField label={m.git_field_root_dir()}>
 									<Input
 										value={rootDirectory}
 										onChange={(e) => setRootDirectory(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="Dockerfile path">
+								<FormField label={m.git_field_dockerfile_path()}>
 									<Input
 										value={dockerfilePath}
 										onChange={(e) => setDockerfilePath(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="Container port">
+								<FormField label={m.git_field_container_port()}>
 									<Input
 										type="number"
 										min={1}
@@ -409,14 +411,14 @@ export function GitDeploymentsConsole({
 							</div>
 						)}
 						{buildStrategy === 'static' && (
-							<FormField label="Builder container image">
+							<FormField label={m.git_field_builder_image()}>
 								<Input
 									value={buildImage}
 									onChange={(e) => setBuildImage(e.target.value)}
 								/>
 							</FormField>
 						)}
-						<FormField label="Environment variables (KEY=value per line, encrypted at rest)">
+						<FormField label={m.git_field_env_vars()}>
 							<textarea
 								className={`${INPUT_CLASS} min-h-20 font-mono text-xs`}
 								value={envLines}
@@ -425,12 +427,14 @@ export function GitDeploymentsConsole({
 							/>
 						</FormField>
 						<Button type="submit" disabled={deploySite.isPending || !effectiveServerId}>
-							{deploySite.isPending ? 'Queuing deployment…' : 'Create & deploy'}
+							{deploySite.isPending
+								? m.github_queuing_deployment()
+								: m.git_create_deploy()}
 						</Button>
 					</form>
 				</Card>
 
-				<Card title="Repository credentials">
+				<Card title={m.git_creds_card_title()}>
 					<form
 						className="mb-5 space-y-3"
 						onSubmit={(e) => {
@@ -439,36 +443,36 @@ export function GitDeploymentsConsole({
 						}}
 					>
 						<div className="grid gap-3 sm:grid-cols-2">
-							<FormField label="Credential name">
+							<FormField label={m.git_cred_name()}>
 								<Input
 									required
 									value={credName}
 									onChange={(e) => setCredName(e.target.value)}
-									placeholder="Private deploy token"
+									placeholder={m.git_cred_name_placeholder()}
 								/>
 							</FormField>
-							<FormField label="Authentication type">
+							<FormField label={m.git_cred_auth_type()}>
 								<SearchableSelect
 									value={credAuthType}
 									onChange={(e) =>
 										setCredAuthType(e.target.value as 'https_token' | 'ssh_key')
 									}
 								>
-									<option value="https_token">HTTPS token</option>
-									<option value="ssh_key">SSH private key</option>
+									<option value="https_token">{m.git_auth_https()}</option>
+									<option value="ssh_key">{m.git_auth_ssh()}</option>
 								</SearchableSelect>
 							</FormField>
 						</div>
 						{credAuthType === 'https_token' ? (
 							<div className="grid gap-3 sm:grid-cols-2">
-								<FormField label="Username (optional)">
+								<FormField label={m.git_cred_username_opt()}>
 									<Input
 										value={credUsername}
 										onChange={(e) => setCredUsername(e.target.value)}
 										placeholder="oauth2"
 									/>
 								</FormField>
-								<FormField label="Access token">
+								<FormField label={m.git_cred_access_token()}>
 									<Input
 										required
 										type="password"
@@ -479,7 +483,7 @@ export function GitDeploymentsConsole({
 							</div>
 						) : (
 							<>
-								<FormField label="SSH private key">
+								<FormField label={m.git_cred_ssh_key()}>
 									<textarea
 										required
 										className={`${INPUT_CLASS} min-h-24 font-mono text-xs`}
@@ -487,7 +491,7 @@ export function GitDeploymentsConsole({
 										onChange={(e) => setCredSshKey(e.target.value)}
 									/>
 								</FormField>
-								<FormField label="SSH known_hosts entry (recommended)">
+								<FormField label={m.git_cred_known_hosts()}>
 									<Input
 										value={credKnownHosts}
 										onChange={(e) => setCredKnownHosts(e.target.value)}
@@ -497,27 +501,27 @@ export function GitDeploymentsConsole({
 							</>
 						)}
 						<Button type="submit" variant="outline" disabled={saveCredential.isPending}>
-							Save encrypted credential
+							{m.git_cred_save()}
 						</Button>
 					</form>
 
 					<DataTable<PublicGitCredential>
 						rows={credentials}
-						empty="No repository credentials configured."
+						empty={m.git_creds_empty()}
 						columns={[
 							{
 								key: 'name',
-								label: 'Name',
+								label: m.common_name(),
 								value: (row) => row.name,
 							},
 							{
 								key: 'authType',
-								label: 'Type',
+								label: m.common_type(),
 								value: (row) => row.authType,
 							},
 							{
 								key: 'fingerprint',
-								label: 'Fingerprint',
+								label: m.fleet_fingerprint(),
 								value: (row) => row.fingerprint,
 								render: (row) => (
 									<code className="text-xs">{row.fingerprint.slice(0, 12)}</code>
@@ -525,7 +529,7 @@ export function GitDeploymentsConsole({
 							},
 							{
 								key: 'actions',
-								label: 'Actions',
+								label: m.common_actions(),
 								value: () => '',
 								render: (row) => (
 									<Button
@@ -534,7 +538,7 @@ export function GitDeploymentsConsole({
 										disabled={removeCredential.isPending}
 										onClick={() => removeCredential.mutate(row.id)}
 									>
-										Delete
+										{m.common_delete()}
 									</Button>
 								),
 							},
@@ -543,14 +547,14 @@ export function GitDeploymentsConsole({
 				</Card>
 			</div>
 
-			<Card title="Recent deployments">
+			<Card title={m.git_recent_deployments()}>
 				<DataTable<PublicDeploymentRecord>
 					rows={data?.deployments ?? []}
-					empty="No Git deployments recorded yet."
+					empty={m.git_recent_empty()}
 					columns={[
 						{
 							key: 'website',
-							label: 'Website',
+							label: m.maintenance_col_website(),
 							value: (row) => row.websiteId,
 							render: (row) => {
 								const site = data?.websites.find((w) => w.id === row.websiteId);
@@ -565,7 +569,7 @@ export function GitDeploymentsConsole({
 						},
 						{
 							key: 'ref',
-							label: 'Ref & commit',
+							label: m.git_col_ref_commit(),
 							value: (row) => `${row.branch} ${row.commitSha ?? ''}`,
 							render: (row) => (
 								<span className="font-mono text-xs">
@@ -577,7 +581,7 @@ export function GitDeploymentsConsole({
 						{
 							key: 'status',
 							label: 'Status',
-							value: (row) => row.deploymentStatus,
+							value: (row) => translateStatus(row.deploymentStatus),
 							render: (row) => (
 								<div className="flex items-center gap-2">
 									<Badge status={row.deploymentStatus} />
@@ -587,7 +591,7 @@ export function GitDeploymentsConsole({
 						},
 						{
 							key: 'logs',
-							label: 'Logs',
+							label: m.nav_logs(),
 							value: () => '',
 							render: (row) => (
 								<Button
@@ -595,7 +599,7 @@ export function GitDeploymentsConsole({
 									variant="outline"
 									onClick={() => setLogRecord(row)}
 								>
-									Inspect logs
+									{m.git_inspect_logs()}
 								</Button>
 							),
 						},
@@ -652,7 +656,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 
 	const rollback = useMutation({
 		mutationFn: async () => {
-			if (!rollbackTarget) throw new Error('Select a revision first.');
+			if (!rollbackTarget) throw new Error(m.git_err_select_revision());
 			return unwrap(
 				await rollbackGitDeployment({
 					data: {
@@ -680,7 +684,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 	return (
 		<>
 			<PageHeader
-				title={site ? `${site.name} · Deployments` : 'Deployments'}
+				title={site ? m.git_tab_title_named({ name: site.name }) : m.nav_deployments()}
 				description={
 					site?.runtime.git
 						? `${site.runtime.git.repositoryUrl} (${site.runtime.git.buildStrategy})`
@@ -697,7 +701,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 			)}
 
 			{site?.runtime.git && (
-				<Card title="Trigger new deployment" className="mb-5">
+				<Card title={m.git_trigger_card_title()} className="mb-5">
 					<form
 						className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end"
 						onSubmit={(e) => {
@@ -705,21 +709,21 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 							trigger.mutate();
 						}}
 					>
-						<FormField label="Branch">
+						<FormField label={m.github_field_branch()}>
 							<Input
 								value={branch}
 								onChange={(e) => setBranch(e.target.value)}
 								placeholder={site.runtime.git.branch}
 							/>
 						</FormField>
-						<FormField label="Tag (optional)">
+						<FormField label={m.git_field_tag_optional()}>
 							<Input
 								value={tag}
 								onChange={(e) => setTag(e.target.value)}
 								placeholder="v1.0.1"
 							/>
 						</FormField>
-						<FormField label="Commit SHA (optional)">
+						<FormField label={m.git_field_commit_sha()}>
 							<Input
 								value={commitSha}
 								onChange={(e) => setCommitSha(e.target.value)}
@@ -727,20 +731,20 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 							/>
 						</FormField>
 						<Button type="submit" disabled={trigger.isPending}>
-							{trigger.isPending ? 'Queuing…' : 'Deploy revision'}
+							{trigger.isPending ? m.git_queuing_short() : m.git_deploy_revision()}
 						</Button>
 					</form>
 				</Card>
 			)}
 
-			<Card title="Deployment history">
+			<Card title={m.git_history_title()}>
 				<DataTable<PublicDeploymentRecord>
 					rows={history}
-					empty="No deployments recorded for this website."
+					empty={m.git_history_empty()}
 					columns={[
 						{
 							key: 'revision',
-							label: 'Revision',
+							label: m.git_col_revision(),
 							value: (row) => `${row.branch} ${row.commitSha ?? ''}`,
 							render: (row) => (
 								<div className="space-y-1">
@@ -750,7 +754,9 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 									</div>
 									{row.rollbackOfDeploymentId && (
 										<span className="text-xs text-muted-foreground">
-											Rollback of {row.rollbackOfDeploymentId.slice(0, 8)}
+											{m.git_rollback_of({
+												sha: row.rollbackOfDeploymentId.slice(0, 8),
+											})}
 										</span>
 									)}
 								</div>
@@ -758,20 +764,20 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 						},
 						{
 							key: 'image',
-							label: 'Artifact',
+							label: m.git_col_artifact(),
 							value: (row) => row.imageDigest ?? row.imageTag ?? '',
 							render: (row) => (
 								<span className="font-mono text-xs">
 									{row.imageDigest?.slice(0, 19) ??
 										row.imageTag?.split(':').at(-1) ??
-										'Pending'}
+										m.status_pending()}
 								</span>
 							),
 						},
 						{
 							key: 'status',
 							label: 'Status',
-							value: (row) => row.deploymentStatus,
+							value: (row) => translateStatus(row.deploymentStatus),
 							render: (row) => (
 								<div className="flex items-center gap-2">
 									<Badge status={row.deploymentStatus} />
@@ -781,12 +787,12 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 						},
 						{
 							key: 'createdAt',
-							label: 'Started',
-							value: (row) => row.startedAt ?? row.createdAt,
+							label: m.maintenance_col_started(),
+							value: (row) => formatDateTime(row.startedAt ?? row.createdAt),
 						},
 						{
 							key: 'actions',
-							label: 'Actions',
+							label: m.common_actions(),
 							value: () => '',
 							render: (row) => (
 								<div className="flex gap-2">
@@ -795,7 +801,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 										variant="outline"
 										onClick={() => setLogRecord(row)}
 									>
-										Build logs
+										{m.git_build_logs()}
 									</Button>
 									{!row.isActive &&
 										row.deploymentStatus === 'Succeeded' &&
@@ -808,7 +814,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 													setRollbackTarget(row);
 												}}
 											>
-												Roll back
+												{m.git_roll_back()}
 											</Button>
 										)}
 								</div>
@@ -828,20 +834,19 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 						setAckDbUnchanged(false);
 					}
 				}}
-				title="Confirm application rollback"
-				description="Rollback switches the active container image revision after health checks pass."
+				title={m.git_rollback_title()}
+				description={m.git_rollback_desc()}
 			>
 				{rollbackTarget && (
 					<div className="space-y-4 text-sm">
 						<div className="rounded-md border border-warning/30 bg-warning-surface p-3 text-xs">
-							Application rollback restores the previous container image only.
-							Database migrations and persistent volume data are not rolled back
-							automatically; restore a verified backup separately if schema changes
-							are incompatible.
+							{m.git_rollback_warning()}
 						</div>
 						<dl className="grid grid-cols-2 gap-3 text-xs">
 							<div>
-								<dt className="text-muted-foreground">Target revision</dt>
+								<dt className="text-muted-foreground">
+									{m.git_rollback_target_rev()}
+								</dt>
 								<dd className="font-mono">
 									{rollbackTarget.tag ?? rollbackTarget.branch}
 									{rollbackTarget.commitSha
@@ -850,7 +855,9 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 								</dd>
 							</div>
 							<div>
-								<dt className="text-muted-foreground">Image artifact</dt>
+								<dt className="text-muted-foreground">
+									{m.git_rollback_artifact()}
+								</dt>
 								<dd className="font-mono break-all">{rollbackTarget.imageTag}</dd>
 							</div>
 						</dl>
@@ -861,10 +868,7 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 								checked={ackDbUnchanged}
 								onChange={(e) => setAckDbUnchanged(e.target.checked)}
 							/>
-							<span>
-								I understand this rolls back the application container revision only
-								and does not revert database or persistent volume data.
-							</span>
+							<span>{m.git_rollback_ack()}</span>
 						</label>
 						<div className="flex justify-end gap-2">
 							<Button
@@ -875,14 +879,16 @@ export function WebsiteDeploymentsTab({ id }: { id: string }) {
 									setAckDbUnchanged(false);
 								}}
 							>
-								Cancel
+								{m.common_cancel()}
 							</Button>
 							<Button
 								type="button"
 								disabled={!ackDbUnchanged || rollback.isPending}
 								onClick={() => rollback.mutate()}
 							>
-								{rollback.isPending ? 'Rolling back…' : 'Confirm rollback'}
+								{rollback.isPending
+									? m.git_rolling_back()
+									: m.git_confirm_rollback()}
 							</Button>
 						</div>
 					</div>
