@@ -1,9 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Card, DataTable, NavLink, PageHeader } from '@/components/shared/ui';
+import {
+	Badge,
+	Card,
+	DataTable,
+	NavLink,
+	PageHeader,
+	translateStatus,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { getNotifications, markNotificationsRead } from '@/lib/notifications.functions';
 import { unwrap } from '@/lib/providers';
 import { getSecurityNotifications, markSecurityNotificationsRead } from '@/lib/security.functions';
+import * as m from '@/paraglide/messages';
 
 export function useSecurityNotifications(enabled = true) {
 	const client = useQueryClient();
@@ -34,10 +42,7 @@ export function LiveSecurityNotifications() {
 	});
 	return (
 		<>
-			<PageHeader
-				title="Notifications"
-				description="Grouped security integration warnings and operational alerts across managed websites."
-			>
+			<PageHeader title={m.sec_notif_title()} description={m.sec_notif_desc()}>
 				<Button
 					disabled={read.isPending || markSystemRead.isPending}
 					onClick={() => {
@@ -45,25 +50,29 @@ export function LiveSecurityNotifications() {
 						markSystemRead.mutate(undefined);
 					}}
 				>
-					Mark all as read
+					{m.sec_notif_mark_all()}
 				</Button>
 			</PageHeader>
 			<div className="space-y-5">
-				<Card title="Maintenance & operational alerts">
+				<Card title={m.sec_notif_alerts_title()}>
 					<DataTable
 						rows={systemQuery.data ?? []}
-						empty="No operational alerts recorded."
+						empty={m.sec_notif_alerts_empty()}
 						columns={[
-							{ key: 'category', label: 'Category', value: (row) => row.category },
+							{
+								key: 'category',
+								label: m.sec_notif_col_category(),
+								value: (row) => row.category,
+							},
 							{
 								key: 'severity',
-								label: 'Severity',
-								value: (row) => row.severity,
+								label: m.sec_hardening_col_severity(),
+								value: (row) => translateStatus(row.severity),
 								render: (row) => <Badge status={row.severity} />,
 							},
 							{
 								key: 'title',
-								label: 'Alert',
+								label: m.sec_notif_col_alert(),
 								value: (row) => `${row.title} ${row.message}`,
 								render: (row) => (
 									<div>
@@ -85,8 +94,8 @@ export function LiveSecurityNotifications() {
 							},
 							{
 								key: 'read',
-								label: 'Status',
-								value: (row) => (row.read ? 'Read' : 'Unread'),
+								label: m.sec_notif_col_status(),
+								value: (row) => (row.read ? m.status_read() : m.status_unread()),
 							},
 						]}
 						actions={(row) =>
@@ -94,7 +103,7 @@ export function LiveSecurityNotifications() {
 								? []
 								: [
 										{
-											label: 'Mark as read',
+											label: m.sec_notif_mark_read(),
 											onClick: () => markSystemRead.mutate(row.id),
 										},
 									]
@@ -102,21 +111,29 @@ export function LiveSecurityNotifications() {
 					/>
 				</Card>
 
-				<Card title="Security integration warnings">
+				<Card title={m.sec_notif_warnings_title()}>
 					{query.isError || read.isError ? (
 						<p className="mb-3 text-sm text-destructive">
-							Notifications are unavailable.
+							{m.sec_notif_warnings_unavailable()}
 						</p>
 					) : null}
 					<DataTable
 						rows={query.data ?? []}
-						searchLabel="Search notifications"
+						searchLabel={m.sec_notif_search()}
 						columns={[
-							{ key: 'server', label: 'Server', value: (row) => row.server },
-							{ key: 'severity', label: 'Severity', value: (row) => row.severity },
+							{
+								key: 'server',
+								label: m.proxy_col_server(),
+								value: (row) => row.server,
+							},
+							{
+								key: 'severity',
+								label: m.sec_hardening_col_severity(),
+								value: (row) => translateStatus(row.severity),
+							},
 							{
 								key: 'title',
-								label: 'Notification',
+								label: m.sec_notif_col_notification(),
 								value: (row) => row.title,
 								render: (row) => (
 									<NavLink href="/security/servers">
@@ -129,33 +146,37 @@ export function LiveSecurityNotifications() {
 							},
 							{
 								key: 'state',
-								label: 'State',
-								value: (row) => (row.active ? 'Active' : 'Resolved'),
+								label: m.sec_notif_col_state(),
+								value: (row) =>
+									row.active
+										? m.sec_notif_state_active()
+										: m.sec_notif_state_resolved(),
 							},
 							{
 								key: 'read',
-								label: 'Read status',
-								value: (row) => (row.read ? 'Read' : 'Unread'),
+								label: m.sec_notif_col_read_status(),
+								value: (row) => (row.read ? m.status_read() : m.status_unread()),
 							},
 							{
 								key: 'time',
-								label: 'Last observation',
+								label: m.sec_notif_col_last_seen(),
 								value: (row) => row.lastSeen,
 							},
 						]}
 						actions={(row) =>
 							row.read
 								? []
-								: [{ label: 'Mark as read', onClick: () => read.mutate(row.id) }]
+								: [
+										{
+											label: m.sec_notif_mark_read(),
+											onClick: () => read.mutate(row.id),
+										},
+									]
 						}
 					/>
 				</Card>
 			</div>
-			<p className="mt-4 text-sm text-muted-foreground">
-				Warnings are grouped by server and component. Persistent warnings become unread
-				again after 30 minutes. Read status is shared by administrators. Individual blocked
-				requests do not create notifications.
-			</p>
+			<p className="mt-4 text-sm text-muted-foreground">{m.sec_notif_footer()}</p>
 		</>
 	);
 }

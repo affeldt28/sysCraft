@@ -39,6 +39,7 @@ import {
 	upsertRoleAssignment,
 } from '@/lib/users.functions';
 import { getWebsites } from '@/lib/websites.functions';
+import * as m from '@/paraglide/messages';
 
 const PERMISSION_GROUPS: PermissionGroup[] = [
 	'Websites',
@@ -47,6 +48,21 @@ const PERMISSION_GROUPS: PermissionGroup[] = [
 	'Infrastructure & Security',
 	'Administration',
 ];
+
+function permissionGroupLabel(group: PermissionGroup): string {
+	switch (group) {
+		case 'Websites':
+			return m.users_perm_group_websites();
+		case 'Projects':
+			return m.users_perm_group_projects();
+		case 'Databases & Backups':
+			return m.users_perm_group_databases_backups();
+		case 'Infrastructure & Security':
+			return m.users_perm_group_infra_security();
+		case 'Administration':
+			return m.users_perm_group_admin();
+	}
+}
 
 function generateSecurePassword(length = 18): string {
 	const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
@@ -104,7 +120,7 @@ function PermissionSelector({
 					<div key={group} className="rounded-md border p-3">
 						<div className="mb-2 flex items-center justify-between">
 							<p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-								{group}
+								{permissionGroupLabel(group)}
 							</p>
 							<Button
 								type="button"
@@ -112,7 +128,7 @@ function PermissionSelector({
 								className="h-auto px-2 py-0.5 text-xs"
 								onClick={() => toggleGroup(group)}
 							>
-								Toggle group
+								{m.users_toggle_group()}
 							</Button>
 						</div>
 						<div className="space-y-2">
@@ -251,7 +267,7 @@ export function UsersAndRolesPage() {
 			setNewEmail('');
 			setNewPassword(generateSecurePassword());
 			setNewGlobalRole('member');
-			notify('User created.');
+			notify(m.users_toast_created());
 		},
 	});
 
@@ -266,13 +282,13 @@ export function UsersAndRolesPage() {
 		onSuccess: async () => {
 			await refreshRbac();
 			setEditingUser(null);
-			notify('User updated.');
+			notify(m.users_toast_updated());
 		},
 	});
 
 	const resetPasswordMut = useMutation({
 		mutationFn: async () => {
-			if (!resetTarget) throw new Error('Select a user.');
+			if (!resetTarget) throw new Error(m.users_select_user_error());
 			return unwrap(
 				await resetUserPassword({ data: { id: resetTarget.id, password: resetPassword } }),
 			);
@@ -281,7 +297,7 @@ export function UsersAndRolesPage() {
 			await refreshRbac();
 			setResetTarget(null);
 			setResetPassword('');
-			notify('Password updated and existing sessions revoked.');
+			notify(m.users_toast_password_reset());
 		},
 	});
 
@@ -289,14 +305,14 @@ export function UsersAndRolesPage() {
 		mutationFn: async (id: string) => unwrap(await deleteUser({ data: { id } })),
 		onSuccess: async () => {
 			await refreshRbac();
-			notify('User deleted.');
+			notify(m.users_toast_deleted());
 		},
 	});
 
 	const assignScopeMut = useMutation({
 		mutationFn: async () => {
 			if (!accessUserId || !targetId) {
-				throw new Error('Select a project or website target.');
+				throw new Error(m.users_select_target_error());
 			}
 			const data =
 				scopeType === 'project'
@@ -316,7 +332,7 @@ export function UsersAndRolesPage() {
 		},
 		onSuccess: async () => {
 			await refreshRbac();
-			notify('Scoped role assignment saved.');
+			notify(m.users_toast_assignment_saved());
 		},
 	});
 
@@ -324,7 +340,7 @@ export function UsersAndRolesPage() {
 		mutationFn: async (id: string) => unwrap(await deleteRoleAssignment({ data: { id } })),
 		onSuccess: async () => {
 			await refreshRbac();
-			notify('Scoped assignment removed.');
+			notify(m.users_toast_assignment_removed());
 		},
 	});
 
@@ -357,7 +373,7 @@ export function UsersAndRolesPage() {
 			await refreshRbac();
 			setRoleModalOpen(false);
 			setEditingRole(null);
-			notify(editingRole ? 'Role updated.' : 'Role created.');
+			notify(editingRole ? m.users_toast_role_updated() : m.users_toast_role_created());
 		},
 	});
 
@@ -365,14 +381,14 @@ export function UsersAndRolesPage() {
 		mutationFn: async (id: string) => unwrap(await deleteRole({ data: { id } })),
 		onSuccess: async () => {
 			await refreshRbac();
-			notify('Role deleted.');
+			notify(m.users_toast_role_deleted());
 		},
 	});
 
 	const tabs = visibleSettingsTabs(currentUser);
 	const effectiveTabs = tabs.some((item) => item.href === '/settings/users')
 		? tabs
-		: [...tabs, { label: 'Users & Roles', href: '/settings/users' }];
+		: [...tabs, { label: m.users_title(), href: '/settings/users' }];
 
 	const accessUser = (usersQuery.data ?? []).find((u) => u.id === accessUserId) ?? null;
 	const projectTargets = projectsQuery.data ?? [];
@@ -408,14 +424,13 @@ export function UsersAndRolesPage() {
 	if (!canManageUsers && currentUser) {
 		return (
 			<>
-				<PageHeader
-					title="Users & Roles"
-					description="Manage console accounts, custom permission roles, and per-project or per-website access."
-				/>
+				<PageHeader title={m.users_title()} description={m.users_desc_denied()} />
 				<Tabs items={tabs} active="/settings/users" />
-				<Card title="Permission required">
+				<Card title={m.users_perm_required_title()}>
 					<p className="text-sm text-muted-foreground">
-						Your account does not hold the <code>users.manage</code> permission.
+						{m.users_perm_required_prefix()}
+						<code>users.manage</code>
+						{m.users_perm_required_suffix()}
 					</p>
 				</Card>
 			</>
@@ -424,10 +439,7 @@ export function UsersAndRolesPage() {
 
 	return (
 		<>
-			<PageHeader
-				title="Users & Roles"
-				description="Create console users, customize roles & permissions, and assign Webmaster or custom roles per project or single website."
-			>
+			<PageHeader title={m.users_title()} description={m.users_desc()}>
 				{section === 'users' ? (
 					<Button
 						type="button"
@@ -437,12 +449,12 @@ export function UsersAndRolesPage() {
 						}}
 					>
 						<Plus size={14} aria-hidden="true" />
-						Create user
+						{m.users_create_user()}
 					</Button>
 				) : (
 					<Button type="button" onClick={openCreateRole}>
 						<Plus size={14} aria-hidden="true" />
-						Create role
+						{m.users_create_role()}
 					</Button>
 				)}
 			</PageHeader>
@@ -455,7 +467,7 @@ export function UsersAndRolesPage() {
 					onClick={() => setSection('users')}
 				>
 					<User size={14} aria-hidden="true" />
-					Users ({usersQuery.data?.length ?? 0})
+					{m.users_tab_users({ count: String(usersQuery.data?.length ?? 0) })}
 				</Button>
 				<Button
 					type="button"
@@ -463,7 +475,7 @@ export function UsersAndRolesPage() {
 					onClick={() => setSection('roles')}
 				>
 					<ShieldCheck size={14} aria-hidden="true" />
-					Roles &amp; Permissions ({allRoles.length})
+					{m.users_tab_roles({ count: String(allRoles.length) })}
 				</Button>
 			</div>
 
@@ -476,12 +488,12 @@ export function UsersAndRolesPage() {
 			{section === 'users' ? (
 				<DataTable
 					rows={usersQuery.data ?? []}
-					searchLabel="Search users"
-					empty="No users found."
+					searchLabel={m.users_search()}
+					empty={m.users_empty()}
 					columns={[
 						{
 							key: 'name',
-							label: 'User',
+							label: m.users_col_user(),
 							value: (row) => `${row.name} ${row.email}`,
 							render: (row) => (
 								<div>
@@ -492,13 +504,13 @@ export function UsersAndRolesPage() {
 						},
 						{
 							key: 'role',
-							label: 'Global role',
+							label: m.users_col_global_role(),
 							value: (row) => row.roleName,
 							render: (row) => <Badge status={row.roleName} />,
 						},
 						{
 							key: 'assignments',
-							label: 'Project & site access',
+							label: m.users_col_access(),
 							value: (row) =>
 								row.assignments
 									.map(
@@ -509,11 +521,11 @@ export function UsersAndRolesPage() {
 							render: (row) =>
 								row.role === 'admin' ? (
 									<span className="text-xs text-muted-foreground">
-										All projects &amp; websites
+										{m.users_access_all()}
 									</span>
 								) : row.assignments.length === 0 ? (
 									<span className="text-xs text-muted-foreground">
-										Global role only
+										{m.users_access_global_only()}
 									</span>
 								) : (
 									<div className="flex flex-wrap gap-1.5">
@@ -524,8 +536,17 @@ export function UsersAndRolesPage() {
 											>
 												{a.roleName} ·{' '}
 												{a.scopeType === 'project'
-													? `Project: ${a.projectName ?? a.projectId}`
-													: `Site: ${a.websiteName ?? a.websiteDomain ?? a.websiteId}`}
+													? m.users_access_project({
+															name:
+																a.projectName ?? a.projectId ?? '',
+														})
+													: m.users_access_site({
+															name:
+																a.websiteName ??
+																a.websiteDomain ??
+																a.websiteId ??
+																'',
+														})}
 											</span>
 										))}
 									</div>
@@ -533,8 +554,9 @@ export function UsersAndRolesPage() {
 						},
 						{
 							key: 'status',
-							label: 'Status',
-							value: (row) => (row.disabled ? 'Disabled' : 'Enabled'),
+							label: m.users_col_status(),
+							value: (row) =>
+								row.disabled ? m.status_disabled() : m.status_enabled(),
 							render: (row) => (
 								<Badge status={row.disabled ? 'Disabled' : 'Active'} />
 							),
@@ -544,13 +566,13 @@ export function UsersAndRolesPage() {
 						...(row.role !== 'admin'
 							? [
 									{
-										label: 'Manage project & site access',
+										label: m.users_action_manage_access(),
 										onClick: () => openAccessModal(row),
 									},
 								]
 							: []),
 						{
-							label: 'Edit user',
+							label: m.users_action_edit(),
 							onClick: () => {
 								setEditingUser(row);
 								setEditName(row.name);
@@ -559,28 +581,29 @@ export function UsersAndRolesPage() {
 							},
 						},
 						{
-							label: 'Reset password',
+							label: m.users_action_reset_password(),
 							onClick: () => {
 								setResetTarget(row);
 								setResetPassword(generateSecurePassword());
 							},
 						},
 						{
-							label: row.disabled ? 'Enable account' : 'Disable account',
+							label: row.disabled
+								? m.users_action_enable()
+								: m.users_action_disable(),
 							disabled: row.id === currentUser?.id,
 							onClick: () =>
 								updateUserMut.mutate({ id: row.id, disabled: !row.disabled }),
 						},
 						{
-							label: 'Delete user',
+							label: m.users_action_delete(),
 							danger: true,
 							disabled: row.id === currentUser?.id,
 							onClick: () =>
 								confirm({
-									title: `Delete ${row.name}?`,
-									message:
-										'All active sessions and scoped role assignments for this user will be permanently removed.',
-									label: 'Delete user',
+									title: m.users_delete_confirm_title({ name: row.name }),
+									message: m.users_delete_confirm_msg(),
+									label: m.users_action_delete(),
 									action: async () => {
 										await deleteUserMut.mutateAsync(row.id);
 									},
@@ -591,12 +614,12 @@ export function UsersAndRolesPage() {
 			) : (
 				<DataTable
 					rows={allRoles}
-					searchLabel="Search roles"
-					empty="No roles found."
+					searchLabel={m.users_roles_search()}
+					empty={m.users_roles_empty()}
 					columns={[
 						{
 							key: 'name',
-							label: 'Role',
+							label: m.users_roles_col_role(),
 							value: (row) => `${row.name} ${row.slug}`,
 							render: (row) => (
 								<div>
@@ -609,8 +632,11 @@ export function UsersAndRolesPage() {
 						},
 						{
 							key: 'type',
-							label: 'Type',
-							value: (row) => (row.isSystem ? 'Built-in' : 'Custom'),
+							label: m.users_roles_col_type(),
+							value: (row) =>
+								row.isSystem
+									? m.users_roles_type_builtin()
+									: m.users_roles_type_custom(),
 							render: (row) => (
 								<Badge
 									status={row.isSystem ? 'System' : 'Custom'}
@@ -620,52 +646,63 @@ export function UsersAndRolesPage() {
 						},
 						{
 							key: 'permissions',
-							label: 'Permissions',
+							label: m.users_roles_col_permissions(),
 							value: (row) => row.permissions.join(', '),
 							render: (row) => (
 								<div className="max-w-md space-y-1">
 									<p className="text-xs text-muted-foreground">
-										{row.description || 'No description'}
+										{row.description || m.users_roles_no_desc()}
 									</p>
 									<p className="font-mono text-xs">
 										{row.slug === 'admin'
-											? 'All permissions'
+											? m.users_roles_all_perms()
 											: row.permissions.length === 0
-												? 'Scoped access only (0 global permissions)'
-												: `${row.permissions.length} permissions: ${row.permissions.slice(0, 4).join(', ')}${row.permissions.length > 4 ? ` +${row.permissions.length - 4}` : ''}`}
+												? m.users_roles_scoped_only()
+												: m.users_roles_perm_count({
+														count: String(row.permissions.length),
+														list: `${row.permissions.slice(0, 4).join(', ')}${row.permissions.length > 4 ? ` +${row.permissions.length - 4}` : ''}`,
+													})}
 									</p>
 								</div>
 							),
 						},
 						{
 							key: 'usage',
-							label: 'Usage',
-							value: (row) => `${row.userCount} users ${row.assignmentCount} scoped`,
+							label: m.users_roles_col_usage(),
+							value: (row) =>
+								m.users_roles_usage_search({
+									users: String(row.userCount),
+									scoped: String(row.assignmentCount),
+								}),
 							render: (row) => (
 								<span className="text-xs text-muted-foreground">
-									{row.userCount} global · {row.assignmentCount} scoped
+									{m.users_roles_usage_summary({
+										users: String(row.userCount),
+										scoped: String(row.assignmentCount),
+									})}
 								</span>
 							),
 						},
 					]}
 					actions={(row) => [
 						{
-							label: 'Edit permissions',
+							label: m.users_roles_action_edit(),
 							disabled: row.slug === 'admin',
 							onClick: () => openEditRole(row),
 						},
 						...(!row.isSystem
 							? [
 									{
-										label: 'Delete role',
+										label: m.users_roles_action_delete(),
 										danger: true,
 										disabled: row.userCount > 0 || row.assignmentCount > 0,
 										onClick: () =>
 											confirm({
-												title: `Delete role "${row.name}"?`,
-												message:
-													'Custom roles must have zero assigned users or scoped assignments before deletion.',
-												label: 'Delete role',
+												title: m.users_roles_delete_title({
+													name: row.name,
+												}),
+												message: m.users_roles_delete_msg(),
+												label: m.users_roles_action_delete(),
 												action: async () => {
 													await deleteRoleMut.mutateAsync(row.id);
 												},
@@ -680,8 +717,8 @@ export function UsersAndRolesPage() {
 			<Modal
 				open={createOpen}
 				onOpenChange={setCreateOpen}
-				title="Create user"
-				description="Provision a console user with a global default role (use Scoped User for project- or website-only access)."
+				title={m.users_create_user()}
+				description={m.users_modal_create_desc()}
 			>
 				<form
 					className="space-y-4"
@@ -690,24 +727,24 @@ export function UsersAndRolesPage() {
 						createUserMut.mutate();
 					}}
 				>
-					<FormField label="Name">
+					<FormField label={m.users_field_name()}>
 						<Input
 							required
 							value={newName}
 							onChange={(event) => setNewName(event.target.value)}
-							placeholder="Jane Webmaster"
+							placeholder={m.users_placeholder_name()}
 						/>
 					</FormField>
-					<FormField label="Email">
+					<FormField label={m.users_field_email()}>
 						<Input
 							required
 							type="email"
 							value={newEmail}
 							onChange={(event) => setNewEmail(event.target.value)}
-							placeholder="jane@example.com"
+							placeholder={m.users_placeholder_email()}
 						/>
 					</FormField>
-					<FormField label="Password" hint="Minimum 12 characters.">
+					<FormField label={m.users_field_password()} hint={m.users_hint_password()}>
 						<div className="flex gap-2">
 							<Input
 								required
@@ -722,16 +759,13 @@ export function UsersAndRolesPage() {
 								onClick={() => setNewPassword(generateSecurePassword())}
 							>
 								<RefreshCw size={14} aria-hidden="true" />
-								Generate
+								{m.users_generate()}
 							</Button>
 						</div>
 					</FormField>
-					<FormField
-						label="Global role"
-						hint="Scoped User grants no global access; assign projects or websites after creation."
-					>
+					<FormField label={m.users_col_global_role()} hint={m.users_hint_global_role()}>
 						<SearchableSelect
-							aria-label="Global role"
+							aria-label={m.users_col_global_role()}
 							value={newGlobalRole}
 							onChange={(event) => setNewGlobalRole(event.target.value)}
 						>
@@ -753,10 +787,10 @@ export function UsersAndRolesPage() {
 							variant="outline"
 							onClick={() => setCreateOpen(false)}
 						>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 						<Button type="submit" disabled={createUserMut.isPending}>
-							{createUserMut.isPending ? 'Creating…' : 'Create user'}
+							{createUserMut.isPending ? m.users_creating() : m.users_create_user()}
 						</Button>
 					</div>
 				</form>
@@ -767,8 +801,10 @@ export function UsersAndRolesPage() {
 				onOpenChange={(open) => {
 					if (!open) setEditingUser(null);
 				}}
-				title={`Edit ${editingUser?.name ?? 'user'}`}
-				description="Update profile details or change the user's global fallback role."
+				title={m.users_modal_edit_title({
+					name: editingUser?.name ?? m.users_fallback_user(),
+				})}
+				description={m.users_modal_edit_desc()}
 			>
 				<form
 					className="space-y-4"
@@ -783,14 +819,14 @@ export function UsersAndRolesPage() {
 						});
 					}}
 				>
-					<FormField label="Name">
+					<FormField label={m.users_field_name()}>
 						<Input
 							required
 							value={editName}
 							onChange={(event) => setEditName(event.target.value)}
 						/>
 					</FormField>
-					<FormField label="Email">
+					<FormField label={m.users_field_email()}>
 						<Input
 							required
 							type="email"
@@ -798,9 +834,9 @@ export function UsersAndRolesPage() {
 							onChange={(event) => setEditEmail(event.target.value)}
 						/>
 					</FormField>
-					<FormField label="Global role">
+					<FormField label={m.users_col_global_role()}>
 						<SearchableSelect
-							aria-label="Edit global role"
+							aria-label={m.users_edit_role_aria()}
 							value={editRole}
 							disabled={editingUser?.id === currentUser?.id}
 							onChange={(event) => setEditRole(event.target.value)}
@@ -823,10 +859,10 @@ export function UsersAndRolesPage() {
 							variant="outline"
 							onClick={() => setEditingUser(null)}
 						>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 						<Button type="submit" disabled={updateUserMut.isPending}>
-							{updateUserMut.isPending ? 'Saving…' : 'Save changes'}
+							{updateUserMut.isPending ? m.common_saving() : m.common_save_changes()}
 						</Button>
 					</div>
 				</form>
@@ -837,8 +873,10 @@ export function UsersAndRolesPage() {
 				onOpenChange={(open) => {
 					if (!open) setResetTarget(null);
 				}}
-				title={`Reset password for ${resetTarget?.name ?? 'user'}`}
-				description="Sets a new credential password and revokes any active browser sessions for this user."
+				title={m.users_modal_reset_title({
+					name: resetTarget?.name ?? m.users_fallback_user(),
+				})}
+				description={m.users_modal_reset_desc()}
 			>
 				<form
 					className="space-y-4"
@@ -847,7 +885,7 @@ export function UsersAndRolesPage() {
 						resetPasswordMut.mutate();
 					}}
 				>
-					<FormField label="New password" hint="Minimum 12 characters.">
+					<FormField label={m.users_field_new_password()} hint={m.users_hint_password()}>
 						<div className="flex gap-2">
 							<Input
 								required
@@ -862,7 +900,7 @@ export function UsersAndRolesPage() {
 								onClick={() => setResetPassword(generateSecurePassword())}
 							>
 								<RefreshCw size={14} aria-hidden="true" />
-								Generate
+								{m.users_generate()}
 							</Button>
 						</div>
 					</FormField>
@@ -877,10 +915,12 @@ export function UsersAndRolesPage() {
 							variant="outline"
 							onClick={() => setResetTarget(null)}
 						>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 						<Button type="submit" disabled={resetPasswordMut.isPending}>
-							{resetPasswordMut.isPending ? 'Updating…' : 'Reset password'}
+							{resetPasswordMut.isPending
+								? m.users_updating()
+								: m.users_action_reset_password()}
 						</Button>
 					</div>
 				</form>
@@ -891,18 +931,17 @@ export function UsersAndRolesPage() {
 				onOpenChange={(open) => {
 					if (!open) setAccessUserId(null);
 				}}
-				title={`Project & site access · ${accessUser?.name ?? ''}`}
-				description="Assign different roles per project or override a specific website. Website assignments take precedence over project roles."
+				title={m.users_modal_access_title({ name: accessUser?.name ?? '' })}
+				description={m.users_modal_access_desc()}
 			>
 				<div className="space-y-5">
 					<div className="space-y-2">
 						<p className="text-xs font-medium text-muted-foreground">
-							Current assignments
+							{m.users_access_current()}
 						</p>
 						{!accessUser || accessUser.assignments.length === 0 ? (
 							<p className="rounded-md border p-3 text-xs text-muted-foreground">
-								No project or website assignments yet. This user currently inherits
-								their global role ({accessUser?.roleName}).
+								{m.users_access_empty({ role: accessUser?.roleName ?? '' })}
 							</p>
 						) : (
 							<div className="divide-y rounded-md border">
@@ -914,11 +953,24 @@ export function UsersAndRolesPage() {
 										<div>
 											<p className="font-medium text-foreground">
 												{assignment.scopeType === 'project'
-													? `Project: ${assignment.projectName ?? assignment.projectId}`
-													: `Website: ${assignment.websiteName ?? assignment.websiteDomain ?? assignment.websiteId}`}
+													? m.users_access_project({
+															name:
+																assignment.projectName ??
+																assignment.projectId ??
+																'',
+														})
+													: m.users_access_website({
+															name:
+																assignment.websiteName ??
+																assignment.websiteDomain ??
+																assignment.websiteId ??
+																'',
+														})}
 											</p>
 											<p className="text-muted-foreground">
-												Role: {assignment.roleName}
+												{m.users_access_role_label({
+													role: assignment.roleName,
+												})}
 											</p>
 										</div>
 										<Button
@@ -930,7 +982,7 @@ export function UsersAndRolesPage() {
 											}
 										>
 											<X size={13} aria-hidden="true" />
-											Remove
+											{m.common_remove()}
 										</Button>
 									</div>
 								))}
@@ -954,7 +1006,7 @@ export function UsersAndRolesPage() {
 									setTargetId(projectTargets[0]?.id ?? '');
 								}}
 							>
-								Project scope
+								{m.users_scope_project()}
 							</Button>
 							<Button
 								type="button"
@@ -964,19 +1016,27 @@ export function UsersAndRolesPage() {
 									setTargetId(websiteTargets[0]?.id ?? '');
 								}}
 							>
-								Single website
+								{m.users_scope_website()}
 							</Button>
 						</div>
 
-						<FormField label={scopeType === 'project' ? 'Project' : 'Website'}>
+						<FormField
+							label={
+								scopeType === 'project'
+									? m.users_field_project()
+									: m.users_field_website()
+							}
+						>
 							<SearchableSelect
-								aria-label="Assignment target"
+								aria-label={m.users_assignment_target_aria()}
 								value={targetId}
 								onChange={(event) => setTargetId(event.target.value)}
 								required
 							>
 								<option value="">
-									Select {scopeType === 'project' ? 'project' : 'website'}
+									{scopeType === 'project'
+										? m.users_select_project()
+										: m.users_select_website()}
 								</option>
 								{scopeType === 'project'
 									? projectTargets.map((proj) => (
@@ -992,9 +1052,9 @@ export function UsersAndRolesPage() {
 							</SearchableSelect>
 						</FormField>
 
-						<FormField label="Assigned role">
+						<FormField label={m.users_field_assigned_role()}>
 							<SearchableSelect
-								aria-label="Assignment role"
+								aria-label={m.users_assignment_role_aria()}
 								value={scopedRoleId}
 								onChange={(event) => setScopedRoleId(event.target.value)}
 								required
@@ -1020,10 +1080,12 @@ export function UsersAndRolesPage() {
 								variant="outline"
 								onClick={() => setAccessUserId(null)}
 							>
-								Close
+								{m.common_close()}
 							</Button>
 							<Button type="submit" disabled={assignScopeMut.isPending || !targetId}>
-								{assignScopeMut.isPending ? 'Assigning…' : 'Assign role'}
+								{assignScopeMut.isPending
+									? m.users_assigning()
+									: m.users_assign_role()}
 							</Button>
 						</div>
 					</form>
@@ -1038,8 +1100,12 @@ export function UsersAndRolesPage() {
 						setEditingRole(null);
 					}
 				}}
-				title={editingRole ? `Edit role · ${editingRole.name}` : 'Create custom role'}
-				description="Select the exact capabilities granted by this role globally or on an assigned project or website."
+				title={
+					editingRole
+						? m.users_modal_role_edit_title({ name: editingRole.name })
+						: m.users_modal_role_create_title()
+				}
+				description={m.users_modal_role_desc()}
 			>
 				<form
 					className="space-y-4"
@@ -1049,7 +1115,7 @@ export function UsersAndRolesPage() {
 					}}
 				>
 					<div className="grid gap-3 sm:grid-cols-2">
-						<FormField label="Role name">
+						<FormField label={m.users_field_role_name()}>
 							<Input
 								required
 								value={roleName}
@@ -1060,10 +1126,10 @@ export function UsersAndRolesPage() {
 										setRoleSlug(slugifyRoleName(value));
 									}
 								}}
-								placeholder="Content Editor"
+								placeholder={m.users_placeholder_role_name()}
 							/>
 						</FormField>
-						<FormField label="Role identifier">
+						<FormField label={m.users_field_role_slug()}>
 							<Input
 								required
 								disabled={Boolean(editingRole)}
@@ -1076,11 +1142,11 @@ export function UsersAndRolesPage() {
 							/>
 						</FormField>
 					</div>
-					<FormField label="Description">
+					<FormField label={m.users_field_role_desc()}>
 						<Input
 							value={roleDescription}
 							onChange={(event) => setRoleDescription(event.target.value)}
-							placeholder="Can manage files and WordPress updates without deleting sites."
+							placeholder={m.users_placeholder_role_desc()}
 						/>
 					</FormField>
 
@@ -1105,14 +1171,14 @@ export function UsersAndRolesPage() {
 								setEditingRole(null);
 							}}
 						>
-							Cancel
+							{m.common_cancel()}
 						</Button>
 						<Button type="submit" disabled={saveRoleMut.isPending}>
 							{saveRoleMut.isPending
-								? 'Saving…'
+								? m.common_saving()
 								: editingRole
-									? 'Save role'
-									: 'Create role'}
+									? m.users_save_role()
+									: m.users_create_role()}
 						</Button>
 					</div>
 				</form>

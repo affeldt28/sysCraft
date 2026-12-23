@@ -5,6 +5,7 @@ import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
 import { getDockerOperations } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview, mutateSecurity } from '@/lib/security.functions';
+import * as m from '@/paraglide/messages';
 import { OperationPanel } from './docker-management';
 import { SecurityHardening } from './security-hardening';
 import { SecurityPolicyEditor } from './security-policy';
@@ -31,7 +32,7 @@ export function SecurityControls() {
 			unwrap(await mutateSecurity({ data }));
 			refresh();
 		} catch (e) {
-			setError(e instanceof Error ? e.message : 'Security operation unavailable');
+			setError(e instanceof Error ? e.message : m.sec_op_unavailable());
 			throw e;
 		}
 	}
@@ -41,21 +42,17 @@ export function SecurityControls() {
 			{(operations.data ?? []).some(
 				(op) => op.type.startsWith('security_') && op.manualIntervention,
 			) ? (
-				<Card title="Recover interrupted security work">
-					<p className="mb-4 text-sm text-muted-foreground">
-						Recovery restores the saved configuration for failed policy changes. An
-						interrupted install reuses its owned storage. Services may restart; verify
-						console recovery access first.
-					</p>
+				<Card title={m.sec_recover_title()}>
+					<p className="mb-4 text-sm text-muted-foreground">{m.sec_recover_desc()}</p>
 					<FieldsForm
 						initial={{}}
-						title="Review recovery"
-						submit="Recover security operation"
-						successMessage="Recovery queued. Review the operation status."
+						title={m.sec_recover_form_title()}
+						submit={m.sec_recover_submit()}
+						successMessage={m.sec_recover_queued()}
 						fields={[
 							{
 								name: 'operationId',
-								label: 'Failed security operation',
+								label: m.sec_recover_field_op(),
 								required: true,
 								options: (operations.data ?? [])
 									.filter(
@@ -70,7 +67,7 @@ export function SecurityControls() {
 							},
 							{
 								name: 'confirmation',
-								label: 'Enter the server name to approve recovery and service restarts',
+								label: m.sec_recover_field_confirm(),
 								required: true,
 							},
 						]}
@@ -82,7 +79,7 @@ export function SecurityControls() {
 								(host) => host.serverId === operation?.serverId,
 							);
 							if (!operation || !server || values.confirmation !== server.name) {
-								throw new Error('Select the operation and confirm its server name');
+								throw new Error(m.sec_recover_error());
 							}
 							await submit({
 								command: 'recover',
@@ -98,20 +95,20 @@ export function SecurityControls() {
 			<div className="grid gap-4 lg:grid-cols-2">
 				<Card>
 					<FieldsForm
-						title="Install managed CrowdSec"
-						submit="Install CrowdSec"
-						successMessage="Installation queued. Review the operation status."
+						title={m.sec_install_title()}
+						submit={m.sec_install_submit()}
+						successMessage={m.sec_install_queued()}
 						initial={{}}
 						fields={[
 							{
 								name: 'serverId',
-								label: 'Server',
+								label: m.proxy_col_server(),
 								required: true,
 								options: servers.map((s) => ({ value: s.serverId, label: s.name })),
 							},
 							{
 								name: 'confirmation',
-								label: 'Confirm by entering the server name',
+								label: m.sec_install_confirm(),
 								required: true,
 							},
 						]}
@@ -120,7 +117,7 @@ export function SecurityControls() {
 								servers.find((s) => s.serverId === v.serverId)?.name !==
 								v.confirmation
 							) {
-								throw new Error('Server name does not match');
+								throw new Error(m.sec_install_mismatch());
 							}
 							await submit({
 								idempotencyKey: crypto.randomUUID(),
@@ -129,20 +126,17 @@ export function SecurityControls() {
 							});
 						}}
 					/>
-					<p className="text-sm text-muted-foreground">
-						Creates private persistent services. Existing installations are not adopted.
-						Installation alone does not enable HTTP blocking.
-					</p>
+					<p className="text-sm text-muted-foreground">{m.sec_install_note()}</p>
 				</Card>
 				<Card>
 					<FieldsForm
-						title="Create an IP ban"
-						submit="Queue ban"
-						successMessage="Ban queued. Review the operation status."
+						title={m.sec_ban_title()}
+						submit={m.sec_ban_submit()}
+						successMessage={m.sec_ban_queued()}
 						fields={[
 							{
 								name: 'serverId',
-								label: 'Managed server',
+								label: m.sec_ban_field_server(),
 								required: true,
 								options: servers
 									.filter((s) => s.managed)
@@ -150,42 +144,42 @@ export function SecurityControls() {
 							},
 							{
 								name: 'target',
-								label: 'IPv4, IPv6 or normalized CIDR',
+								label: m.sec_ban_field_target(),
 								required: true,
 							},
 							{
 								name: 'seconds',
-								label: 'Duration in seconds (60–604800)',
+								label: m.sec_ban_field_seconds(),
 								type: 'number',
 								min: 60,
 								max: 604800,
 								required: true,
 							},
-							{ name: 'reason', label: 'Reason', required: true },
+							{ name: 'reason', label: m.sec_ban_field_reason(), required: true },
 							{
 								name: 'confirmation',
-								label: 'Confirm by entering the exact target',
+								label: m.sec_ban_field_confirm(),
 								required: true,
 							},
 							{
 								name: 'managementRisk',
-								label: 'This can affect administrator access',
+								label: m.sec_ban_field_risk(),
 								options: [
-									{ value: 'no', label: 'Choose acknowledgement' },
+									{ value: 'no', label: m.sec_ban_choose_ack() },
 									{
 										value: 'yes',
-										label: 'I checked management access and have console recovery access',
+										label: m.sec_ban_ack_risk(),
 									},
 								],
 							},
 							{
 								name: 'broad',
-								label: 'Broad network confirmation',
+								label: m.sec_ban_field_broad(),
 								options: [
-									{ value: 'no', label: 'Single address or narrow network' },
+									{ value: 'no', label: m.sec_ban_broad_narrow() },
 									{
 										value: 'yes',
-										label: 'I explicitly approve blocking this broad network',
+										label: m.sec_ban_broad_approve(),
 									},
 								],
 							},
@@ -193,7 +187,7 @@ export function SecurityControls() {
 						initial={{ seconds: '3600', managementRisk: 'no', broad: 'no' }}
 						onSave={async (v) => {
 							if (v.target !== v.confirmation || v.managementRisk !== 'yes') {
-								throw new Error('Confirm the target and management access risk');
+								throw new Error(m.sec_ban_error());
 							}
 							await submit({
 								idempotencyKey: crypto.randomUUID(),
@@ -209,11 +203,15 @@ export function SecurityControls() {
 					/>
 				</Card>
 			</div>
-			<Card title="SysCraft-created decisions">
+			<Card title={m.sec_decisions_title()}>
 				<DataTable
 					columns={[
-						{ key: 'server', label: 'Server', value: (r) => r.server },
-						{ key: 'target', label: 'Target', value: (r) => r.target },
+						{ key: 'server', label: m.proxy_col_server(), value: (r) => r.server },
+						{
+							key: 'target',
+							label: m.sec_decisions_col_target(),
+							value: (r) => r.target,
+						},
 					]}
 					rows={servers.flatMap((s) =>
 						(s.managed?.manual_decisions ?? []).map((d) => ({
@@ -225,7 +223,7 @@ export function SecurityControls() {
 					)}
 					actions={(r) => [
 						{
-							label: 'Remove SysCraft decision',
+							label: m.sec_decisions_remove(),
 							onClick: () =>
 								submit({
 									idempotencyKey: crypto.randomUUID(),
@@ -237,21 +235,17 @@ export function SecurityControls() {
 					]}
 				/>
 			</Card>
-			<Card title="Rotate CrowdSec remediation credentials">
-				<p className="mb-4 text-sm text-muted-foreground">
-					Generates a new private bouncer key, verifies it, restarts CrowdSec and Traefik,
-					and revokes the previous key. Protected websites may deny requests briefly
-					according to their configured failure policy. The key is never displayed.
-				</p>
+			<Card title={m.sec_rotate_title()}>
+				<p className="mb-4 text-sm text-muted-foreground">{m.sec_rotate_desc()}</p>
 				<FieldsForm
-					title="Review credential rotation"
-					submit="Rotate bouncer key"
-					successMessage="Rotation queued. Review the operation status."
+					title={m.sec_rotate_form_title()}
+					submit={m.sec_rotate_submit()}
+					successMessage={m.sec_rotate_queued()}
 					initial={{ restart: 'no' }}
 					fields={[
 						{
 							name: 'serverId',
-							label: 'Rotation server',
+							label: m.sec_rotate_field_server(),
 							required: true,
 							options: servers
 								.filter(
@@ -262,17 +256,17 @@ export function SecurityControls() {
 						},
 						{
 							name: 'confirmation',
-							label: 'Confirm the server name for credential rotation',
+							label: m.sec_rotate_field_confirm(),
 							required: true,
 						},
 						{
 							name: 'restart',
-							label: 'Service restarts',
+							label: m.sec_rotate_field_restart(),
 							options: [
-								{ value: 'no', label: 'Choose acknowledgement' },
+								{ value: 'no', label: m.sec_ban_choose_ack() },
 								{
 									value: 'yes',
-									label: 'I approve restarting CrowdSec and Traefik',
+									label: m.sec_rotate_ack_restart(),
 								},
 							],
 							required: true,
@@ -289,7 +283,7 @@ export function SecurityControls() {
 							values.confirmation !== server.name ||
 							values.restart !== 'yes'
 						)
-							throw new Error('Confirm the server and approve service restarts.');
+							throw new Error(m.sec_rotate_error());
 						await submit({
 							command: 'rotate_key',
 							serverId: server.serverId,

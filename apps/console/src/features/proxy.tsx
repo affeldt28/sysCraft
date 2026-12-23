@@ -1,9 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Card, DataTable, FieldsForm, NavLink, PageHeader } from '@/components/shared/ui';
+import {
+	Card,
+	DataTable,
+	FieldsForm,
+	NavLink,
+	PageHeader,
+	translateStatus,
+} from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { unwrap } from '@/lib/providers';
 import { getProxies, mutateProxy } from '@/lib/proxy.functions';
+import * as m from '@/paraglide/messages';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 export function Proxies({ serverId }: { serverId?: string }) {
@@ -33,7 +41,7 @@ export function Proxies({ serverId }: { serverId?: string }) {
 			);
 			await client.invalidateQueries({ queryKey: ['proxies'] });
 		} catch (e) {
-			setError(e instanceof Error ? e.message : 'Unable to submit operation');
+			setError(e instanceof Error ? e.message : m.proxy_submit_error());
 		} finally {
 			setPending(false);
 		}
@@ -41,10 +49,14 @@ export function Proxies({ serverId }: { serverId?: string }) {
 	return (
 		<>
 			<PageHeader
-				title={selected ? `Reverse proxy · ${selected.server.name}` : 'Reverse proxies'}
-				description="Manage routing infrastructure on each server."
+				title={
+					selected
+						? m.proxy_title_server({ server: selected.server.name })
+						: m.proxy_title_list()
+				}
+				description={m.proxy_desc()}
 			/>
-			{query.isPending && <p role="status">Loading reverse proxies…</p>}
+			{query.isPending && <p role="status">{m.proxy_loading()}</p>}
 			{(query.error || error) && <p role="alert">{error || query.error?.message}</p>}
 			{!serverId && query.data && (
 				<DataTable
@@ -52,7 +64,7 @@ export function Proxies({ serverId }: { serverId?: string }) {
 					columns={[
 						{
 							key: 'server',
-							label: 'Server',
+							label: m.proxy_col_server(),
 							value: (r) => r.server.name,
 							render: (r) => (
 								<NavLink href={`/proxy/${r.server.id}`}>{r.server.name}</NavLink>
@@ -60,21 +72,25 @@ export function Proxies({ serverId }: { serverId?: string }) {
 						},
 						{
 							key: 'state',
-							label: 'Status',
-							value: (r) => r.error ?? r.observation?.status ?? 'Unavailable',
+							label: m.proxy_col_status(),
+							value: (r) =>
+								r.error ??
+								(r.observation?.status
+									? translateStatus(r.observation.status)
+									: m.common_unavailable()),
 						},
 						{
 							key: 'version',
-							label: 'Version',
-							value: (r) => r.observation?.version ?? 'Unknown',
+							label: m.proxy_col_version(),
+							value: (r) => r.observation?.version ?? m.proxy_unknown(),
 						},
 						{
 							key: 'routes',
-							label: 'Observed routes',
+							label: m.proxy_col_routes(),
 							value: (r) =>
 								r.observation?.observation === 'available'
 									? String(r.observation.routers?.length ?? 0)
-									: 'Unavailable',
+									: m.common_unavailable(),
 						},
 					]}
 				/>
@@ -82,38 +98,46 @@ export function Proxies({ serverId }: { serverId?: string }) {
 			{selected && (
 				<>
 					{selected.error && (
-						<p role="alert">The agent is unavailable: {selected.error}</p>
+						<p role="alert">{m.proxy_agent_unavailable({ error: selected.error })}</p>
 					)}
 					{selected.observation?.installed ? (
 						<>
 							<Card title="Traefik">
 								<p>
-									Status: {selected.observation.status} · Version:{' '}
-									{selected.observation.version ?? 'Unknown'}
+									{m.proxy_status_line({
+										status: translateStatus(selected.observation.status),
+										version: selected.observation.version ?? m.proxy_unknown(),
+									})}
 								</p>
 								<p className="mt-2 text-sm">
 									{selected.observation.acme_environment
-										? `ACME resolver configured · Let's Encrypt ${selected.observation.acme_environment}`
+										? m.proxy_acme_configured({
+												env: selected.observation.acme_environment,
+											})
 										: selected.observation.acme_environment === null
-											? 'ACME resolver unconfigured'
-											: 'ACME configuration unavailable'}
+											? m.proxy_acme_unconfigured()
+											: m.proxy_acme_unavailable()}
 								</p>
 								{selected.observation.observation === 'unavailable' && (
 									<p className="my-4 text-xs leading-relaxed text-muted-foreground">
-										Routing observation is unavailable. Older HTTP installations
-										retain their existing configuration.
+										{m.proxy_obs_unavailable_note()}
 									</p>
 								)}
 								<div className="flex gap-2 mt-4">
-									{(['start', 'stop', 'restart'] as const).map((action) => (
+									{(
+										[
+											{ action: 'start', label: m.proxy_action_start() },
+											{ action: 'stop', label: m.proxy_action_stop() },
+											{ action: 'restart', label: m.proxy_action_restart() },
+										] as const
+									).map(({ action, label }) => (
 										<Button
 											key={action}
 											variant="outline"
 											disabled={pending}
 											onClick={() => void command(selected.server.id, action)}
 										>
-											{action[0]?.toUpperCase()}
-											{action.slice(1)}
+											{label}
 										</Button>
 									))}
 								</div>
@@ -123,33 +147,30 @@ export function Proxies({ serverId }: { serverId?: string }) {
 								selected.observation.status === 'running' &&
 								(canConfigureAcme ||
 									selected.observation.observation !== 'available') && (
-									<Card title="Migrate managed Traefik">
-										<p className="mb-4 text-sm">
-											Migration briefly interrupts traffic and keeps the
-											existing ports and routing data.
-										</p>
+									<Card title={m.proxy_migrate_title()}>
+										<p className="mb-4 text-sm">{m.proxy_migrate_desc()}</p>
 										<FieldsForm
 											fields={
 												canConfigureAcme
 													? [
 															{
 																name: 'acme',
-																label: 'ACME resolver',
+																label: m.proxy_field_acme(),
 																options: [
 																	{
 																		value: 'staging',
-																		label: 'Let’s Encrypt staging',
+																		label: m.proxy_acme_staging(),
 																	},
 																	{
 																		value: 'production',
-																		label: 'Let’s Encrypt production',
+																		label: m.proxy_acme_production(),
 																	},
 																],
 																required: true,
 															},
 															{
 																name: 'email',
-																label: 'ACME contact email',
+																label: m.proxy_field_acme_email(),
 																type: 'email',
 																required: true,
 															},
@@ -157,8 +178,8 @@ export function Proxies({ serverId }: { serverId?: string }) {
 													: []
 											}
 											initial={{ acme: 'staging' }}
-											submit="Migrate Traefik"
-											successMessage="Traefik migration queued."
+											submit={m.proxy_migrate_submit()}
+											successMessage={m.proxy_migrate_queued()}
 											onSave={async (values) => {
 												const acme:
 													| {
@@ -196,7 +217,7 @@ export function Proxies({ serverId }: { serverId?: string }) {
 										/>
 									</Card>
 								)}
-							<Card title="Observed routes">
+							<Card title={m.proxy_routes_title()}>
 								<DataTable
 									rows={(selected.observation.routers ?? []).map((r) => ({
 										...r,
@@ -205,18 +226,21 @@ export function Proxies({ serverId }: { serverId?: string }) {
 									columns={[
 										{
 											key: 'rule',
-											label: 'Domain rule',
-											value: (r) => r.rule ?? 'Unknown',
+											label: m.proxy_col_rule(),
+											value: (r) => r.rule ?? m.proxy_unknown(),
 										},
 										{
 											key: 'service',
-											label: 'Service',
-											value: (r) => r.service ?? 'Unknown',
+											label: m.proxy_col_service(),
+											value: (r) => r.service ?? m.proxy_unknown(),
 										},
 										{
 											key: 'status',
-											label: 'Status',
-											value: (r) => r.status ?? 'Unknown',
+											label: m.proxy_col_status(),
+											value: (r) =>
+												r.status
+													? translateStatus(r.status)
+													: m.proxy_unknown(),
 										},
 									]}
 								/>
@@ -230,29 +254,35 @@ export function Proxies({ serverId }: { serverId?: string }) {
 						</>
 					) : (
 						selected.observation && (
-							<Card title="Install Traefik">
-								<p className="text-sm mb-4">
-									Uses dedicated ports and persistent routing storage. Existing
-									listeners remain untouched; conflicts stop installation. ACME
-									setup requires ports 80 and 443. Certificate issuance requires a
-									hosted site HTTPS route.
-								</p>
+							<Card title={m.proxy_install_title()}>
+								<p className="text-sm mb-4">{m.proxy_install_desc()}</p>
 								<FieldsForm
 									fields={(values) => [
-										{ name: 'http', label: 'HTTP port', required: true },
-										{ name: 'https', label: 'HTTPS port', required: true },
+										{
+											name: 'http',
+											label: m.proxy_field_http_port(),
+											required: true,
+										},
+										{
+											name: 'https',
+											label: m.proxy_field_https_port(),
+											required: true,
+										},
 										{
 											name: 'acme',
-											label: 'ACME resolver',
+											label: m.proxy_field_acme(),
 											options: [
-												{ value: 'disabled', label: 'Disabled' },
+												{
+													value: 'disabled',
+													label: m.proxy_acme_disabled(),
+												},
 												{
 													value: 'staging',
-													label: 'Let’s Encrypt staging',
+													label: m.proxy_acme_staging(),
 												},
 												{
 													value: 'production',
-													label: 'Let’s Encrypt production',
+													label: m.proxy_acme_production(),
 												},
 											],
 										},
@@ -261,7 +291,7 @@ export function Proxies({ serverId }: { serverId?: string }) {
 											? [
 													{
 														name: 'email',
-														label: 'ACME contact email',
+														label: m.proxy_field_acme_email(),
 														type: 'email',
 														required: true,
 													},
@@ -274,8 +304,8 @@ export function Proxies({ serverId }: { serverId?: string }) {
 											? { ...values, http: '80', https: '443' }
 											: values
 									}
-									submit="Install Traefik"
-									successMessage="Traefik installation queued."
+									submit={m.proxy_install_submit()}
+									successMessage={m.proxy_install_queued()}
 									onSave={async (values) => {
 										unwrap(
 											await mutateProxy({

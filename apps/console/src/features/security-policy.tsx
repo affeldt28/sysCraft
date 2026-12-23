@@ -8,6 +8,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview, mutateSecurity } from '@/lib/security.functions';
 import { getWebsites } from '@/lib/websites.functions';
+import * as m from '@/paraglide/messages';
 
 type Proposal = Extract<SecurityCommand, { command: 'configure' }>;
 export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
@@ -55,7 +56,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 				client.invalidateQueries({ queryKey: ['security-history'] }),
 			]);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : 'Policy operation unavailable');
+			setError(e instanceof Error ? e.message : m.sec_policy_op_unavailable());
 		} finally {
 			setBusy(false);
 		}
@@ -71,15 +72,15 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 	}, [selected?.serverId, existing]);
 	const available = (sites.data ?? []).filter((s) => s.serverId === selected?.serverId);
 	return (
-		<Card title="Managed route security policy">
+		<Card title={m.sec_policy_title()}>
 			{error ? <p role="alert">{error}</p> : null}
 			{!websiteId ? (
 				<SearchableSelect
 					value={serverId}
 					onChange={(e) => choose(e.target.value)}
-					aria-label="Policy server"
+					aria-label={m.sec_policy_server_aria()}
 				>
-					<option value="">Choose a managed server</option>
+					<option value="">{m.sec_policy_choose_server()}</option>
 					{(hosts.data ?? [])
 						.filter((h) => h.managed)
 						.map((h) => (
@@ -91,23 +92,16 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 			) : null}
 			{selected?.managed ? (
 				<>
-					<p className="my-4 text-sm text-muted-foreground">
-						One shared CrowdSec middleware protects the selected routes. AppSec and
-						failure behavior apply to that shared middleware. Explicit exclusions
-						override the server default. Changes restart managed Traefik and CrowdSec;
-						validate application compatibility before extending coverage. AppSec
-						inspects up to 10 MiB per request and blocks unreadable bodies; review
-						upload limits before enabling it.
-					</p>
+					<p className="my-4 text-sm text-muted-foreground">{m.sec_policy_intro()}</p>
 					<SearchableSelect
-						aria-label="Policy preset"
+						aria-label={m.sec_policy_preset_aria()}
 						value={preset}
 						onChange={(event) => {
 							setPreset(event.target.value as typeof preset);
 							setProposal(null);
 						}}
 					>
-						<option value="Custom">Custom / current configuration</option>
+						<option value="Custom">{m.sec_policy_preset_custom()}</option>
 						{Object.keys(securityPolicyPresets).map((name) => (
 							<option key={name} value={name}>
 								{name}
@@ -115,16 +109,13 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 						))}
 					</SearchableSelect>
 					<p className="my-3 text-sm text-muted-foreground">
-						Presets fill the proposal form. Standard and Strict enable AppSec; Strict
-						also lowers request limits. Check uploads, forms and administrator workflows
-						before applying. Existing trusted networks and exceptions are preserved for
-						review.
+						{m.sec_policy_preset_note()}
 					</p>
 					<FieldsForm
 						key={`${selected.serverId}:${existing?.revision ?? 0}:${preset}`}
-						title="Propose policy changes"
-						submit="Review changes"
-						successMessage="Policy proposal ready for review."
+						title={m.sec_policy_form_title()}
+						submit={m.sec_policy_review_submit()}
+						successMessage={m.sec_policy_review_ready()}
 						initial={{
 							name: template?.name ?? existing?.policy.name ?? 'Basic',
 							remediation: String(
@@ -155,90 +146,90 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 							),
 						}}
 						fields={[
-							{ name: 'name', label: 'Policy name', required: true },
+							{ name: 'name', label: m.sec_policy_field_name(), required: true },
 							{
 								name: 'remediationExclusions',
-								label: 'Remediation exclusions: IP/CIDR entries bypass both IP checks and AppSec',
+								label: m.sec_policy_field_remediation_excl(),
 							},
 							{
 								name: 'detectionAllowlist',
-								label: 'Detection exceptions: suppress new HTTP detections, without removing existing decisions',
+								label: m.sec_policy_field_detection_allow(),
 							},
 							{
 								name: 'administrationNetworks',
-								label: 'Administration networks: SysCraft will refuse overlapping manual bans',
+								label: m.sec_policy_field_admin_nets(),
 							},
 							{
 								name: 'routeAllowlist',
-								label: 'Route access restriction: only these IP/CIDR entries may use protected routes (empty disables)',
+								label: m.sec_policy_field_route_allow(),
 							},
 							{
 								name: 'secureHeaders',
-								label: 'Safe response headers',
+								label: m.sec_policy_field_headers(),
 								options: [
-									{ value: 'true', label: 'Enabled' },
-									{ value: 'false', label: 'Disabled' },
+									{ value: 'true', label: m.status_enabled() },
+									{ value: 'false', label: m.status_disabled() },
 								],
 							},
 							{
 								name: 'rateAverage',
-								label: 'Average requests per second (0 disables)',
+								label: m.sec_policy_field_rate_avg(),
 								type: 'number',
 								min: 0,
 								max: 10000,
 							},
 							{
 								name: 'rateBurst',
-								label: 'Request burst allowance',
+								label: m.sec_policy_field_rate_burst(),
 								type: 'number',
 								min: 0,
 								max: 20000,
 							},
 							{
 								name: 'remediation',
-								label: 'IP remediation',
+								label: m.sec_policy_field_remediation(),
 								options: [
-									{ value: 'true', label: 'Enabled' },
-									{ value: 'false', label: 'Disabled' },
+									{ value: 'true', label: m.status_enabled() },
+									{ value: 'false', label: m.status_disabled() },
 								],
 							},
 							{
 								name: 'appsec',
-								label: 'AppSec mode',
+								label: m.sec_policy_field_appsec(),
 								options: [
-									{ value: 'disabled', label: 'Disabled' },
+									{ value: 'disabled', label: m.status_disabled() },
 									{
 										value: 'blocking',
-										label: 'Blocking (test application compatibility first)',
+										label: m.sec_policy_appsec_blocking(),
 									},
 								],
 							},
 							{
 								name: 'failure',
-								label: 'When security services are unavailable',
+								label: m.sec_policy_field_failure(),
 								options: [
 									{
 										value: 'closed',
-										label: 'Fail closed: deny affected requests',
+										label: m.sec_policy_fail_closed(),
 									},
 									{
 										value: 'open',
-										label: 'Fail open: prioritize availability; cached IP bans may remain',
+										label: m.sec_policy_fail_open(),
 									},
 								],
 							},
 							{
 								name: 'trusted',
-								label: 'Verified trusted proxy CIDRs, separated by commas',
+								label: m.sec_policy_field_trusted(),
 							},
 							{
 								name: 'all',
-								label: 'Default for managed websites',
+								label: m.sec_policy_field_all(),
 								options: [
-									{ value: 'false', label: 'Only explicitly selected websites' },
+									{ value: 'false', label: m.sec_policy_all_explicit() },
 									{
 										value: 'true',
-										label: 'All managed websites, including future sites',
+										label: m.sec_policy_all_future(),
 									},
 								],
 							},
@@ -301,7 +292,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 												)
 											}
 										/>{' '}
-										Include explicitly
+										{m.sec_policy_site_include()}
 									</label>
 									<label>
 										<Input
@@ -315,7 +306,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 												)
 											}
 										/>{' '}
-										Exclude from security middleware
+										{m.sec_policy_site_exclude()}
 									</label>
 								</div>
 							))}
@@ -323,12 +314,24 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 					</FieldsForm>
 					{proposal ? (
 						<div className="mt-5 space-y-3">
-							<h3>Review proposed change</h3>
+							<h3>{m.sec_policy_review_heading()}</h3>
 							<DataTable
 								columns={[
-									{ key: 'field', label: 'Setting', value: (r) => r.field },
-									{ key: 'before', label: 'Current', value: (r) => r.before },
-									{ key: 'after', label: 'Proposed', value: (r) => r.after },
+									{
+										key: 'field',
+										label: m.sec_policy_col_setting(),
+										value: (r) => r.field,
+									},
+									{
+										key: 'before',
+										label: m.sec_policy_col_current(),
+										value: (r) => r.before,
+									},
+									{
+										key: 'after',
+										label: m.sec_policy_col_proposed(),
+										value: (r) => r.after,
+									},
 								]}
 								rows={[
 									...(
@@ -341,70 +344,74 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 									).map((field) => ({
 										id: field,
 										field: {
-											remediationExclusions: 'Remediation exclusions',
-											detectionAllowlist: 'Detection exceptions',
-											administrationNetworks: 'Administration networks',
-											routeAllowlist: 'Route access restrictions',
+											remediationExclusions:
+												m.sec_policy_row_remediation_excl(),
+											detectionAllowlist: m.sec_policy_row_detection_allow(),
+											administrationNetworks: m.sec_policy_row_admin_nets(),
+											routeAllowlist: m.sec_policy_row_route_allow(),
 										}[field],
-										before: existing?.policy[field].join(', ') || 'None',
-										after: proposal.policy[field].join(', ') || 'None',
+										before:
+											existing?.policy[field].join(', ') || m.common_none(),
+										after: proposal.policy[field].join(', ') || m.common_none(),
 									})),
 									{
 										id: 'headers',
-										field: 'Safe headers',
+										field: m.sec_policy_row_headers(),
 										before: String(existing?.policy.secureHeaders ?? false),
 										after: String(proposal.policy.secureHeaders),
 									},
 									{
 										id: 'rate',
-										field: 'Request rate / burst',
+										field: m.sec_policy_row_rate(),
 										before: `${existing?.policy.rateAverage ?? 0} / ${existing?.policy.rateBurst ?? 0}`,
 										after: `${proposal.policy.rateAverage} / ${proposal.policy.rateBurst}`,
 									},
 
 									{
 										id: 'name',
-										field: 'Policy',
-										before: existing?.policy.name ?? 'None',
+										field: m.sec_policy_row_name(),
+										before: existing?.policy.name ?? m.common_none(),
 										after: proposal.policy.name,
 									},
 									{
 										id: 'remediation',
-										field: 'IP remediation',
+										field: m.sec_policy_row_remediation(),
 										before: String(existing?.policy.remediation ?? false),
 										after: String(proposal.policy.remediation),
 									},
 									{
 										id: 'appsec',
-										field: 'AppSec',
+										field: m.sec_policy_row_appsec(),
 										before: existing?.policy.appsec ?? 'disabled',
 										after: proposal.policy.appsec,
 									},
 									{
 										id: 'failure',
-										field: 'Failure policy',
-										before: existing?.policy.failurePolicy ?? 'Not configured',
+										field: m.sec_policy_row_failure(),
+										before:
+											existing?.policy.failurePolicy ??
+											m.sec_not_configured(),
 										after: proposal.policy.failurePolicy,
 									},
 									{
 										id: 'trust',
-										field: 'Trusted proxy networks',
+										field: m.sec_policy_row_trusted(),
 										before:
 											existing?.policy.trustedProxyNetworks.join(', ') ||
-											'None',
+											m.common_none(),
 										after:
 											proposal.policy.trustedProxyNetworks.join(', ') ||
-											'None',
+											m.common_none(),
 									},
 									{
 										id: 'all',
-										field: 'Protect future websites by default',
+										field: m.sec_policy_row_all(),
 										before: String(existing?.protect_all ?? false),
 										after: String(proposal.protectAll),
 									},
 									{
 										id: 'includes',
-										field: 'Explicit websites',
+										field: m.sec_policy_row_includes(),
 										before:
 											(existing?.protected_sites ?? [])
 												.map(
@@ -412,7 +419,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 														available.find((s) => s.id === id)?.name ??
 														id,
 												)
-												.join(', ') || 'None',
+												.join(', ') || m.common_none(),
 										after:
 											proposal.protectedSites
 												.map(
@@ -420,11 +427,11 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 														available.find((s) => s.id === id)?.name ??
 														id,
 												)
-												.join(', ') || 'None',
+												.join(', ') || m.common_none(),
 									},
 									{
 										id: 'exclude',
-										field: 'Exclusions',
+										field: m.sec_policy_row_exclusions(),
 										before:
 											(existing?.exclusions ?? [])
 												.map(
@@ -432,7 +439,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 														available.find((s) => s.id === id)?.name ??
 														id,
 												)
-												.join(', ') || 'None',
+												.join(', ') || m.common_none(),
 										after:
 											proposal.exclusions
 												.map(
@@ -440,15 +447,15 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 														available.find((s) => s.id === id)?.name ??
 														id,
 												)
-												.join(', ') || 'None',
+												.join(', ') || m.common_none(),
 									},
 								]}
 							/>
 							<ConfirmPhrasePanel
 								phrase={selected.name}
-								acknowledgeLabel="I approve service restarts and have recovery access outside SysCraft."
-								confirmLabel="Apply reviewed policy"
-								cancelLabel="Cancel"
+								acknowledgeLabel={m.sec_policy_ack_restart()}
+								confirmLabel={m.sec_policy_apply_submit()}
+								cancelLabel={m.common_cancel()}
 								pending={busy}
 								onCancel={() => setProposal(null)}
 								onConfirm={apply}
@@ -457,9 +464,7 @@ export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {
 					) : null}
 				</>
 			) : (
-				<p className="mt-4">
-					Install and verify a managed CrowdSec service before assigning route protection.
-				</p>
+				<p className="mt-4">{m.sec_policy_empty_state()}</p>
 			)}
 		</Card>
 	);

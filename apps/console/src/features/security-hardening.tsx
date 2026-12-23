@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Card, DataTable } from '@/components/shared/ui';
+import { Card, DataTable, translateStatus } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { unwrap } from '@/lib/providers';
 import { getSecurityHardening, getSecurityOverview } from '@/lib/security.functions';
+import * as m from '@/paraglide/messages';
 export function SecurityHardening() {
 	const servers = useQuery({
 		queryKey: ['security-observation'],
@@ -18,14 +19,14 @@ export function SecurityHardening() {
 		enabled: false,
 	});
 	return (
-		<Card title="Container security review">
+		<Card title={m.sec_hardening_title()}>
 			<div className="flex gap-3">
 				<SearchableSelect
 					value={serverId}
 					onChange={(e) => setServerId(e.target.value)}
-					aria-label="Server"
+					aria-label={m.sec_hardening_server_aria()}
 				>
-					<option value="">Choose a server</option>
+					<option value="">{m.sec_hardening_choose_server()}</option>
 					{(servers.data ?? []).map((s) => (
 						<option key={s.serverId} value={s.serverId}>
 							{s.name}
@@ -37,28 +38,32 @@ export function SecurityHardening() {
 					onClick={() =>
 						void assessment
 							.refetch()
-							.then((r) =>
-								setError(r.error ? 'Container assessment unavailable' : ''),
-							)
+							.then((r) => setError(r.error ? m.sec_hardening_unavailable() : ''))
 					}
 				>
-					Review configuration
+					{m.sec_hardening_review_btn()}
 				</Button>
 			</div>
 			{error ? <p role="alert">{error}</p> : null}
-			<p className="my-4 text-sm text-muted-foreground">
-				Read-only findings. Changing runtime users, mounts or capabilities can affect
-				applications and requires a planned redeployment. Docker access retains
-				host-equivalent privileges.
-			</p>
-			{assessment.data?.truncated ? (
-				<p>Only the first 100 containers were assessed.</p>
-			) : null}
+			<p className="my-4 text-sm text-muted-foreground">{m.sec_hardening_note()}</p>
+			{assessment.data?.truncated ? <p>{m.sec_hardening_truncated()}</p> : null}
 			<DataTable
 				columns={[
-					{ key: 'container', label: 'Container', value: (r) => r.container },
-					{ key: 'severity', label: 'Severity', value: (r) => r.severity },
-					{ key: 'message', label: 'Finding and remediation', value: (r) => r.message },
+					{
+						key: 'container',
+						label: m.sec_hardening_col_container(),
+						value: (r) => r.container,
+					},
+					{
+						key: 'severity',
+						label: m.sec_hardening_col_severity(),
+						value: (r) => translateStatus(r.severity),
+					},
+					{
+						key: 'message',
+						label: m.sec_hardening_col_finding(),
+						value: (r) => r.message,
+					},
 				]}
 				rows={(assessment.data?.containers ?? []).flatMap((c) =>
 					c.findings.map((f, i) => ({
