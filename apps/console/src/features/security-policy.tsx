@@ -8,7 +8,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview, mutateSecurity } from '@/lib/security.functions';
 import { getWebsites } from '@/lib/websites.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 
 type Proposal = Extract<SecurityCommand, { command: 'configure' }>;
 export function SecurityPolicyEditor({ websiteId }: { websiteId?: string }) {

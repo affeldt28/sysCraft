@@ -1,7 +1,7 @@
 import { Slot } from '@radix-ui/react-slot';
 import { type ComponentProps, type ReactNode, useEffect } from 'react';
 import { cn } from '@/lib/utils';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { Button } from './button';
 import { Menu, PanelLeftClose, PanelLeftOpen } from './icons';
 import { SheetContent, SheetDescription, SheetRoot, SheetTitle, SheetTrigger } from './sheet';

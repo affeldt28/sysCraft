@@ -6,7 +6,7 @@ import {
 	getSecurityHistory,
 	getSecurityOverview,
 } from '@/lib/security.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { SecurityControls } from './security-controls';
 import { SecurityPolicyEditor } from './security-policy';
 

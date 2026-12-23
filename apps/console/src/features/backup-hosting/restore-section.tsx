@@ -2,7 +2,7 @@ import { Card, DataTable, FieldsForm, NavLink, translateStatus } from '@/compone
 import { createBackupRestore } from '@/lib/backups.functions';
 import { formatBytes, formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { OperationPanel } from '../docker-management';
 import { type BackupsData, verificationLabel } from './shared';
 

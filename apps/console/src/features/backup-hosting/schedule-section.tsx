@@ -2,7 +2,7 @@ import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
 import { saveBackupSchedule } from '@/lib/backups.functions';
 import { formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import type { BackupSourcesData, BackupsData } from './shared';
 
 export function BackupSchedulesSection({

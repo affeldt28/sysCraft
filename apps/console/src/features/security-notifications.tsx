@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { getNotifications, markNotificationsRead } from '@/lib/notifications.functions';
 import { unwrap } from '@/lib/providers';
 import { getSecurityNotifications, markSecurityNotificationsRead } from '@/lib/security.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 
 export function useSecurityNotifications(enabled = true) {
 	const client = useQueryClient();

@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { unwrap } from '@/lib/providers';
 import { getProxies, mutateProxy } from '@/lib/proxy.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { DockerLogs } from './docker-logs';
 import { OperationPanel } from './docker-management';
 export function Proxies({ serverId }: { serverId?: string }) {

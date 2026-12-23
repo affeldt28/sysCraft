@@ -1,5 +1,5 @@
 import type { getBackupSources, getBackups } from '@/lib/backups.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 
 export type BackupsData = NonNullable<Awaited<ReturnType<typeof getBackups>>['data']>;
 export type BackupSourcesData = NonNullable<Awaited<ReturnType<typeof getBackupSources>>['data']>;

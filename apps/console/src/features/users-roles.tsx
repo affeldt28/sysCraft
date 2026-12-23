@@ -39,7 +39,7 @@ import {
 	upsertRoleAssignment,
 } from '@/lib/users.functions';
 import { getWebsites } from '@/lib/websites.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 
 const PERMISSION_GROUPS: PermissionGroup[] = [
 	'Websites',

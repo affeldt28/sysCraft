@@ -5,7 +5,7 @@ import { Card, DataTable, FieldsForm } from '@/components/shared/ui';
 import { getDockerOperations } from '@/lib/infrastructure.functions';
 import { unwrap } from '@/lib/providers';
 import { getSecurityOverview, mutateSecurity } from '@/lib/security.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { OperationPanel } from './docker-management';
 import { SecurityHardening } from './security-hardening';
 import { SecurityPolicyEditor } from './security-policy';

@@ -25,7 +25,7 @@ import {
 	submitDockerOperation,
 } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 
 function dockerActionLabel(action: string): string {
 	switch (action) {

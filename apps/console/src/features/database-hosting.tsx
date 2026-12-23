@@ -34,7 +34,7 @@ import { formatBytes, formatDateTime } from '@/lib/format';
 import { getDockerOwnership, getInfrastructure } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
 import { selectDefaultServerId } from '@/lib/server-selection';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { OperationPanel } from './docker-management';
 
 const key = keys.databaseInstances;

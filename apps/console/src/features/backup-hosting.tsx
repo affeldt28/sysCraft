@@ -9,7 +9,7 @@ import {
 } from '@/lib/backups.functions';
 import { getInfrastructure } from '@/lib/infrastructure.functions';
 import { keys, unwrap } from '@/lib/providers';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { BackupHistoryAndRestoreSection } from './backup-hosting/restore-section';
 import { BackupSchedulesSection } from './backup-hosting/schedule-section';
 import { BackupStorageSection } from './backup-hosting/storage-section';

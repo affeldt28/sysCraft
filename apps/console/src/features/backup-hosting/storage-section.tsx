@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { addBackupRepository, mutateBackupRepository } from '@/lib/backups.functions';
 import { formatDateTime } from '@/lib/format';
 import { unwrap } from '@/lib/providers';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { OperationPanel } from '../docker-management';
 import type { BackupsData } from './shared';
 

@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 import { ChevronRight } from './icons';
 
 export function Breadcrumb(props: ComponentProps<'nav'>) {

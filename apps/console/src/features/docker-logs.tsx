@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/shared/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 export function DockerLogs({ serverId, id }: { serverId: string; id: string }) {
 	const [following, setFollowing] = useState(false),
 		[automatic, setAutomatic] = useState(true),

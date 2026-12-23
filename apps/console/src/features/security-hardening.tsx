@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { unwrap } from '@/lib/providers';
 import { getSecurityHardening, getSecurityOverview } from '@/lib/security.functions';
-import * as m from '@/paraglide/messages';
+import { m } from '@/paraglide/messages';
 export function SecurityHardening() {
 	const servers = useQuery({
 		queryKey: ['security-observation'],
