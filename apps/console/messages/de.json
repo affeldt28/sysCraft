@@ -2209,5 +2209,13 @@
 	"users_field_role_desc": "Beschreibung",
 	"users_placeholder_role_desc": "Kann Dateien und WordPress-Aktualisierungen verwalten, ohne Websites zu löschen.",
 	"users_save_role": "Rolle speichern",
-	"users_fallback_user": "Benutzer"
+	"users_fallback_user": "Benutzer",
+	"ui_close_dialog": "Dialog schließen",
+	"ui_close_navigation": "Navigation schließen",
+	"ui_breadcrumb_aria": "Brotkrümelnavigation",
+	"ui_open_navigation": "Navigation öffnen",
+	"ui_navigation_title": "Navigation",
+	"ui_navigation_desc": "Wählen Sie einen SysCraft-Bereich.",
+	"ui_expand_sidebar": "Seitenleiste erweitern",
+	"ui_collapse_sidebar": "Seitenleiste einklappen"
 }

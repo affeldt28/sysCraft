@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
+import * as m from '@/paraglide/messages';
 import { Button } from './button';
 import { X } from './icons';
 
@@ -38,7 +39,7 @@ export function DialogContent({
 						variant="ghost"
 						size="icon"
 						className="absolute top-4 right-4 rounded-sm p-1.25 text-muted-foreground"
-						aria-label="Close dialog"
+						aria-label={m.ui_close_dialog()}
 					>
 						<X size={18} />
 					</Button>

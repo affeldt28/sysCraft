@@ -2209,5 +2209,13 @@
 	"users_field_role_desc": "Description",
 	"users_placeholder_role_desc": "Can manage files and WordPress updates without deleting sites.",
 	"users_save_role": "Save role",
-	"users_fallback_user": "user"
+	"users_fallback_user": "user",
+	"ui_close_dialog": "Close dialog",
+	"ui_close_navigation": "Close navigation",
+	"ui_breadcrumb_aria": "Breadcrumb",
+	"ui_open_navigation": "Open navigation",
+	"ui_navigation_title": "Navigation",
+	"ui_navigation_desc": "Choose a SysCraft section.",
+	"ui_expand_sidebar": "Expand sidebar",
+	"ui_collapse_sidebar": "Collapse sidebar"
 }

@@ -1,6 +1,7 @@
 import { Slot } from '@radix-ui/react-slot';
 import { type ComponentProps, type ReactNode, useEffect } from 'react';
 import { cn } from '@/lib/utils';
+import * as m from '@/paraglide/messages';
 import { Button } from './button';
 import { Menu, PanelLeftClose, PanelLeftOpen } from './icons';
 import { SheetContent, SheetDescription, SheetRoot, SheetTitle, SheetTrigger } from './sheet';
@@ -64,14 +65,14 @@ export function SidebarSheet({
 					variant="ghost"
 					size="icon"
 					className="md:hidden"
-					aria-label="Open navigation"
+					aria-label={m.ui_open_navigation()}
 				>
 					<Menu size={17} />
 				</Button>
 			</SheetTrigger>
 			<SheetContent>
-				<SheetTitle className="sr-only">Navigation</SheetTitle>
-				<SheetDescription className="sr-only">Choose a SysCraft section.</SheetDescription>
+				<SheetTitle className="sr-only">{m.ui_navigation_title()}</SheetTitle>
+				<SheetDescription className="sr-only">{m.ui_navigation_desc()}</SheetDescription>
 				{children}
 			</SheetContent>
 		</SheetRoot>
@@ -90,7 +91,7 @@ export function SidebarTrigger({
 			variant="ghost"
 			size="icon"
 			className="hidden md:inline-flex"
-			aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+			aria-label={collapsed ? m.ui_expand_sidebar() : m.ui_collapse_sidebar()}
 			aria-controls="desktop-sidebar"
 			aria-expanded={!collapsed}
 			onClick={onClick}

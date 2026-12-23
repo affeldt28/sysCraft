@@ -1,9 +1,10 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
+import * as m from '@/paraglide/messages';
 import { ChevronRight } from './icons';
 
 export function Breadcrumb(props: ComponentProps<'nav'>) {
-	return <nav aria-label="Breadcrumb" data-slot="breadcrumb" {...props} />;
+	return <nav aria-label={m.ui_breadcrumb_aria()} data-slot="breadcrumb" {...props} />;
 }
 
 export function BreadcrumbList(props: ComponentProps<'ol'>) {

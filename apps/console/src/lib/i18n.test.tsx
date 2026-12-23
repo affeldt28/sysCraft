@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Badge } from '@/components/shared/ui';
-import { formatDuration, formatRelativeTime } from '@/lib/format';
+import { LanguageSelect } from '@/components/language-select';
+import { Badge, translateStatus } from '@/components/shared/ui';
+import { DockerLogs } from '@/features/docker-logs';
+import { formatDateTime, formatDuration, formatRelativeTime } from '@/lib/format';
 import { m } from '@/paraglide/messages';
 import { cookieName, getLocale, setLocale } from '@/paraglide/runtime';
 
@@ -56,24 +58,55 @@ describe('Paraglide i18n messages and German locale behavior', () => {
 		}
 	});
 
-	it('switches to German locale, translates shared UI and formatters, and preserves semantic Badge tones', () => {
+	it('switches to German locale, persists cookie, translates shared UI and formatters, and preserves semantic Badge tones', () => {
 		clearLocaleCookie();
 		void setLocale('de', { reload: false });
 		expect(getLocale()).toBe('de');
+		expect(document.cookie).toContain(`${cookieName}=de`);
 		expect(m.auth_title()).toBe('Bei SysCraft anmelden');
 
 		const now = new Date('2026-12-17T10:00:00.000Z').getTime();
 		expect(formatRelativeTime('2026-12-17T09:59:40.000Z', now)).toBe('Gerade eben');
 		expect(formatRelativeTime('2026-12-17T09:55:00.000Z', now)).toBe('vor 5 Min.');
 		expect(formatDuration(135_000)).toBe('2 Min. 15 Sek.');
+		expect(formatDateTime(null)).toBe('Nie');
+		expect(formatDateTime('2026-12-17T10:00:00.000Z')).toBe(
+			new Date('2026-12-17T10:00:00.000Z').toLocaleString('de'),
+		);
+
+		expect(translateStatus('Protected')).toBe('Geschützt');
+		expect(translateStatus('Configured')).toBe('Konfiguriert');
+		expect(translateStatus('Interrupted')).toBe('Unterbrochen');
 
 		render(
 			<div>
 				<Badge status="Running" />
 				<Badge status="Failed" />
+				<Badge status="Protected" />
+				<Badge status="Configured" />
 			</div>,
 		);
 		expect(screen.getByText('Läuft').className).toContain('text-success');
 		expect(screen.getByText('Fehlgeschlagen').className).toContain('text-destructive');
+		expect(screen.getByText('Geschützt')).toBeTruthy();
+		expect(screen.getByText('Konfiguriert').className).toContain('text-success');
+	});
+
+	it('renders LanguageSelect and DockerLogs in German when locale cookie is set to de', () => {
+		clearLocaleCookie();
+		void setLocale('de', { reload: false });
+		render(
+			<div>
+				<LanguageSelect />
+				<DockerLogs serverId="server" id="container" />
+			</div>,
+		);
+		const select = screen.getByRole<HTMLSelectElement>('combobox', {
+			name: 'Spracheinstellung',
+		});
+		expect(select.value).toBe('de');
+		expect(screen.getByText('Live-Container-Protokolle')).toBeTruthy();
+		expect(screen.getByText('Pausiert')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Protokollen folgen' })).toBeTruthy();
 	});
 });

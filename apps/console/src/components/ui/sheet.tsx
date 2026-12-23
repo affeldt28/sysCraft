@@ -1,6 +1,7 @@
 import { Dialog as Sheet } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
+import * as m from '@/paraglide/messages';
 import { Button } from './button';
 import { X } from './icons';
 
@@ -30,7 +31,7 @@ export function SheetContent({
 						variant="ghost"
 						size="icon"
 						className="absolute top-2 right-2"
-						aria-label="Close navigation"
+						aria-label={m.ui_close_navigation()}
 					>
 						<X size={18} />
 					</Button>
