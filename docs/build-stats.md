@@ -2,11 +2,11 @@
 
 Reproducible lines-of-code, contributor, and AI model usage report for **SysCraft**.
 
-- **Commits:** `246` (`+184,981` / `-59,151` lines across attributed history, excl. lockfiles)
+- **Commits:** `248` (`+185,018` / `-59,188` lines across attributed history, excl. lockfiles)
 - **Source code:** `105,910` lines (`102,538` non-blank across `483` files)
 - **Production vs. test files:** `85,740` production lines (`376` files) · `20,170` test/verification lines (`107` files, plus inline Rust `#[cfg(test)]` modules)
 - **All tracked text (excl. lockfiles & binaries):** `125,830` lines (`625` files)
-- **Recorded token volume:** `1,292,523,439` tokens (~1.29B) across `19` sessions and `236` turns
+- **Recorded token volume:** `1,294,032,311` tokens (~1.29B) across `19` sessions and `237` turns
 
 ## Lines of Code by Language
 
@@ -30,13 +30,13 @@ Lockfiles (`Cargo.lock`, `bun.lock`), generated files (`routeTree.gen.ts`, `buil
 
 | Contributor | Commits | Lines Added | Lines Removed |
 | --- | ---: | ---: | ---: |
-| [affeldt28](https://github.com/affeldt28) | 246 | +184,981 | -59,151 |
+| [affeldt28](https://github.com/affeldt28) | 248 | +185,018 | -59,188 |
 
 ## Models Used
 
 | Model | Agent | Commits | Lines Added | Lines Removed | Sessions | Turns | Recorded Tokens |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 115 | +65,295 | -13,445 | 8 | 49 | 206.1M (206,112,113) |
+| **Gemini 4 Neon** (`gemini-4-neon`) | Antigravity | 117 | +65,332 | -13,482 | 8 | 50 | 207.6M (207,620,985) |
 | **GPT-6.2-Sol** (`gpt-6.2-sol`) | OpenAI Codex | 81 | +20,351 | -9,123 | 6 | 106 | 613.6M (613,598,070) |
 | **GPT-6.1-Sol** (`gpt-6.1-sol`) | OpenAI Codex | 41 | +96,899 | -36,429 | 4 | 73 | 470.7M (470,686,249) |
 | **GPT 6.3 Astra** (`gpt-6.3-astra`) | OpenAI Codex | 2 | +152 | -56 | 1 | 8 | 2.1M (2,127,007) |

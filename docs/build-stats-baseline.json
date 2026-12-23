@@ -27,8 +27,8 @@
 			"name": "Gemini 4 Neon",
 			"agent": "Antigravity",
 			"sessions": 8,
-			"turns": 49,
-			"tokens": 206112113
+			"turns": 50,
+			"tokens": 207620985
 		},
 		{
 			"id": "gpt-6.3-astra",
