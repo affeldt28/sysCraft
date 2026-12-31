@@ -44,7 +44,7 @@ This reference documents SysCraft environment variables, defaults, required secr
 
 | Variable | Default / Required | Description |
 | --- | --- | --- |
-| `SYSCRAFT_RELEASE_CHANNEL` | Matches `version.json` (`prerelease` for `1.0.0-rc.4`) | Release track (`stable` or `prerelease`) checked by console update notices. |
+| `SYSCRAFT_RELEASE_CHANNEL` | Matches `version.json` (`stable` for `1.0.0`) | Release track (`stable` or `prerelease`) checked by console update notices. |
 | `SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY` | Optional (recommended) | Ed25519 SPKI PEM public key used by the control plane to verify signed agent releases. |
 | `SYSCRAFT_AGENT_RELEASE_SIGNING_KEY` | Optional | HMAC-SHA256 shared secret alternative for private agent release verification. |
 | `SYSCRAFT_GITHUB_OWNER` / `SYSCRAFT_GITHUB_REPO` | `affeldt28` / `syscraft` | Public repository queried for release availability notices. |

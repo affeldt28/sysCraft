@@ -4,12 +4,12 @@ SysCraft uses unified semantic versioning anchored in `/version.json` and synchr
 
 ## Version Layout & Compatibility
 
-`/version.json` defines the canonical release metadata (currently `1.0.0-rc.4`, channel `prerelease`):
+`/version.json` defines the canonical release metadata (currently `1.0.0`, channel `stable`):
 
-| Dimension | Value (`v1.0.0-rc.4`) | Compatibility Behavior |
+| Dimension | Value (`1.0.0`) | Compatibility Behavior |
 | --- | --- | --- |
-| Control Plane (`web`) | `1.0.0-rc.4` | Embedded via `@syscraft/api-contract/version` |
-| Rust Agent (`syscraft-agent`) | `1.0.0-rc.4` | Compiled into `Cargo.toml` & `apps/agent/build.rs` (`--version`) |
+| Control Plane (`web`) | `1.0.0` | Embedded via `@syscraft/api-contract/version` |
+| Rust Agent (`syscraft-agent`) | `1.0.0` | Compiled into `Cargo.toml` & `apps/agent/build.rs` (`--version`) |
 | Agent Protocol (`protocolVersion`) | `v1` (protocol number `1`) | Exact protocol match required; incompatible protocol versions fail closed with `unsupported_operation` |
 | Minimum Agent Version (`minAgentVersion`) | `0.1.0` | Agents older than `minAgentVersion` (compared using SemVer ordering) are rejected before dispatch |
 | PostgreSQL Schema (`databaseSchemaVersion`) | `1` | Checked via Drizzle baseline (`apps/console/drizzle/meta/_journal.json`) |
@@ -19,13 +19,13 @@ SysCraft uses unified semantic versioning anchored in `/version.json` and synchr
 Validate version consistency across `version.json`, root `package.json`, `apps/console/package.json`, `packages/api-contract/package.json`, and `Cargo.toml`:
 
 ```sh
-docker compose run --rm --no-deps development bun ops/release/check-version.ts --tag v1.0.0-rc.4
+docker compose run --rm --no-deps development bun ops/release/check-version.ts --tag 1.0.0
 ```
 
 ## Release Channels
 
-- **`prerelease`:** Tags containing a pre-release suffix (for example `v1.0.0-rc.4`, `v1.1.0-beta.1`). Published to GitHub Releases marked `prerelease: true` and pushed to GHCR under immutable `<version>` and `sha-<commit>` tags (never updates `:latest`).
-- **`stable`:** Tags without a pre-release suffix (`v1.0.0`, `v1.0.1`). Published as full GitHub Releases and updates the `:latest` container tag alongside immutable `<version>`, `sha-<commit>`, and OCI digest references.
+- **`prerelease`:** Tags containing a pre-release suffix (for example `1.0.0-rc.4`, `1.1.0-beta.1`). Published to GitHub Releases marked `prerelease: true` and pushed to GHCR under immutable `<version>` and `sha-<commit>` tags (never updates `:latest`).
+- **`stable`:** Tags without a pre-release suffix (`1.0.0`, `1.0.1`). Published as full GitHub Releases and updates the `:latest` container tag alongside immutable `<version>`, `sha-<commit>`, and OCI digest references.
 
 The console's background update checker filters notifications using `SYSCRAFT_RELEASE_CHANNEL` (matching `version.json` by default).
 
@@ -52,4 +52,4 @@ Release artifacts support dual verification:
 ## Automated GitHub Actions Pipeline
 
 - **CI (`.github/workflows/ci.yml`):** Runs on pushes and pull requests inside isolated containers: `check_identity.py`, `check-version.ts`, `generate-sbom.ts --check`, Biome, `rustfmt` & `clippy`, TypeScript checks, Vitest + Cargo workspace tests, production image verification, `test_installer.py` & `ops/testing/install.sh` smoke tests, Docker/database/backup/DR integration, security (CrowdSec/Traefik/AppSec), and Playwright acceptance specs.
-- **Release (`.github/workflows/release.yml`):** Triggers only on version tags (`v*.*.*`, `v*.*.*-*`) or explicit `workflow_dispatch` referencing an existing tag (`permissions: {}` at root, least-privilege per job). Runs full validation before parallel `build-agent` and `build-image` jobs, signs artifacts, verifies checksums/signatures, and publishes the GitHub Release.
+- **Release (`.github/workflows/release.yml`):** Triggers only on version tags (`*.*.*`, `*.*.*-*`) or explicit `workflow_dispatch` referencing an existing tag (`permissions: {}` at root, least-privilege per job). Runs full validation before parallel `build-agent` and `build-image` jobs, signs artifacts, verifies checksums/signatures, and publishes the GitHub Release.

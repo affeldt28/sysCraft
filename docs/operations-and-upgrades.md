@@ -45,7 +45,7 @@ Managed Linux servers run `syscraft-agent` as a native systemd unit (`ops/agent/
 
 ```sh
 sudo sh ops/agent/install-agent.sh \
-  --version v1.0.0-rc.4 \
+  --version 1.0.0 \
   --control-plane-url https://panel.example.com \
   --enrollment-token <64-hex-token> \
   --public-key /path/to/syscraft-release.pub.pem
