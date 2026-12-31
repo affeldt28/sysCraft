@@ -397,7 +397,7 @@ try {
 		.update(await readFile(agentBin))
 		.digest('hex');
 	const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-	const releaseTag = `v${pkgVersion}`;
+	const releaseTag = pkgVersion;
 	const signingKey = 'fleet-test-release-signing-key-32chars';
 	process.env.SYSCRAFT_AGENT_RELEASE_SIGNING_KEY = signingKey;
 	const sig = createHmac('sha256', signingKey)

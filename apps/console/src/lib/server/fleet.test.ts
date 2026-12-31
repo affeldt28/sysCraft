@@ -265,7 +265,7 @@ it('enrolls two remote agents, enforces credential lifecycle, routes tunnel RPCs
 							status: 'staged_restart_required',
 							previousVersion: '0.1.0',
 							targetVersion: '0.2.0',
-							releaseTag: 'v0.2.0',
+							releaseTag: '0.2.0',
 							sha256: 'a'.repeat(64),
 							binaryPath: '/usr/local/libexec/syscraft/syscraft-agent',
 						}),
@@ -380,7 +380,7 @@ it('enrolls two remote agents, enforces credential lifecycle, routes tunnel RPCs
 			protocolVersion: 'v1' as const,
 			architecture: 'x86_64' as const,
 			sha256: 'a'.repeat(64),
-			releaseTag: 'v0.2.0',
+			releaseTag: '0.2.0',
 		};
 		const validSig = createHmac('sha256', process.env.SYSCRAFT_AGENT_RELEASE_SIGNING_KEY!)
 			.update(
