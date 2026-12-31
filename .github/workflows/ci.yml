@@ -1,7 +1,8 @@
-name: CI
+name: 🧪 CI
 
 on:
   push:
+
   pull_request:
 
 permissions:
@@ -9,87 +10,113 @@ permissions:
 
 jobs:
   check:
+    name: ✅ Core checks & integration
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - name: Start isolated container worker
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🐳 Start isolated container worker
         run: sh ops/testing/ci-worker.sh start
-      - name: Check canonical identity
+
+      - name: 🪪 Check canonical identity
         run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
-      - name: Check release versioning and SBOM reproducibility
+
+      - name: 📋 Check release versioning and SBOM reproducibility
         run: |
           sh ops/testing/ci-worker.sh run bun ops/release/check-version.ts
           sh ops/testing/ci-worker.sh run bun ops/release/generate-sbom.ts --check
-      - name: Check formatting and lint
+
+      - name: 🧹 Check formatting and lint
         run: sh ops/testing/ci-worker.sh run bun run lint
-      - name: Check types
+
+      - name: 🔎 Check types
         run: sh ops/testing/ci-worker.sh run bun run check-types
-      - name: Run tests
+
+      - name: 🧪 Run tests
         run: sh ops/testing/ci-worker.sh run bun run test
-      - name: Build
+
+      - name: 🏗️ Build
         run: sh ops/testing/ci-worker.sh run bun run build
-      - name: Verify isolated Docker API operations
+
+      - name: 🐳 Verify isolated Docker API operations
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun other/test-docker-operations.ts'
-      - name: Verify two-agent remote enrollment, outbound tunnel, reconnection, and fleet operations
+
+      - name: 🛰️ Verify remote agent enrollment, tunnel, and fleet operations
         run: sh ops/testing/ci-worker.sh run sh -c 'cargo build --locked -p syscraft-agent && cd apps/console && bun other/test-fleet-agents.ts'
-      - name: Install verified backup test executables
+
+      - name: 📦 Install verified backup test executables
         env:
           SYSCRAFT_TEST_BACKUP_TOOLS: ${{ runner.temp }}/syscraft-backup-tools
         run: sh ops/testing/ci-worker.sh run bun ops/testing/install-backup-tools.ts
-      - name: Verify volume restoration and interrupted capture against a dedicated Engine
+
+      - name: 💾 Verify volume restoration and interrupted capture
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
-      - name: Verify encrypted local repositories and actual file restoration
+
+      - name: 🔐 Verify encrypted local repositories and file restoration
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run cargo test --locked -p syscraft-agent --test backup_repository encrypted_repository -- --ignored
-      - name: Verify restored snapshot files against the agent manifest
+
+      - name: 🧾 Verify restored snapshot files against agent manifest
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run cargo test --locked -p syscraft-agent encrypted_repository_verifies_owned_manifest_and_files -- --ignored
-      - name: Verify encrypted HTTPS S3 repositories and actual file restoration
+
+      - name: ☁️ Verify encrypted HTTPS S3 repositories and file restoration
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
           SYSCRAFT_TEST_MINIO_BIN: ${{ runner.temp }}/syscraft-backup-tools/minio
         run: sh ops/testing/ci-worker.sh run bun ops/testing/backup-storage.ts
-      - name: Verify control-plane replacement, keyring, agent reconnection, and recovered operations
+
+      - name: ♻️ Verify control-plane recovery, keyring, and reconnection
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bun apps/console/other/test-control-plane-recovery.ts
-      - name: Verify native database authentication and TLS
+
+      - name: 🗄️ Verify native database authentication and TLS
         run: sh ops/testing/ci-worker.sh run bun ops/testing/database-native.ts
-      - name: Verify managed database restore and shared WordPress lifecycles
+
+      - name: 🗃️ Verify managed database restore and WordPress lifecycles
         env:
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bash ops/testing/database-instances.sh
-      - name: Install browser test runtime
+
+      - name: 🌐 Install browser test runtime
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun x playwright install --with-deps chromium'
-      - name: Verify administrator, monitoring, and snapshot verification workflows
+
+      - name: 🎭 Verify administrator, monitoring, and snapshot workflows
         env:
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
           SYSCRAFT_TEST_AGENT_PID_FILE: /tmp/syscraft-e2e-agent.pid
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run bun run --filter web test:e2e
-      - name: Verify real Docker volume test restores and new volumes through the browser
+
+      - name: 🎭 Verify Docker volume restores in browser
         env:
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
           SYSCRAFT_RESTIC_BIN: ${{ runner.temp }}/syscraft-backup-tools/restic
         run: sh ops/testing/ci-worker.sh run env SYSCRAFT_TEST_BACKUP_VOLUME=1 bun run --filter web test:e2e e2e/backup-volume.spec.ts
 
-      - name: Remove isolated worker
+      - name: 🧹 Remove isolated worker
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
   volume-overwrite:
+    name: 💾 Volume overwrite & rollback
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - name: Start an empty, isolated Docker engine
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🐳 Start empty isolated Docker engine
         run: sh ops/testing/ci-worker.sh start-empty
-      - name: Verify bind-backed overwrite and rollback data
+
+      - name: 💾 Verify bind-backed overwrite and rollback data
         run: |
           sh ops/testing/ci-worker.sh run sh -ec '
             python3 ops/brand/check_identity.py
@@ -102,12 +129,13 @@ jobs:
             cd apps/console
             bun other/test-real-docker.ts
           '
-      - name: Remove isolated worker
+
+      - name: 🧹 Remove isolated worker
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
   backup-browser:
-    name: Backup browser acceptance (${{ matrix.workflow }})
+    name: 🎭 Backup browser acceptance (${{ matrix.workflow }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -121,10 +149,13 @@ jobs:
             spec: e2e/hosting.spec.ts
             wordpress: '1'
     steps:
-      - uses: actions/checkout@v6
-      - name: Start isolated container worker
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🐳 Start isolated container worker
         run: sh ops/testing/ci-worker.sh start
-      - name: Verify live backup and overwrite through the browser
+
+      - name: 🎭 Verify live backup and overwrite in browser
         env:
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-ci-postgres-password@127.0.0.1:5432/syscraft_e2e
           BACKUP_SPEC: ${{ matrix.spec }}
@@ -141,57 +172,71 @@ jobs:
             bun x playwright install --with-deps chromium
             bun x playwright test "$1"
           ' sh "$BACKUP_SPEC" "$WORDPRESS_RESTORE"
-      - name: Remove isolated worker
+
+      - name: 🧹 Remove isolated worker
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
   hosting-browser:
-    name: Real browser acceptance (${{ matrix.workflow }})
+    name: 🌐 Real browser acceptance (${{ matrix.workflow }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        workflow: [wordpress, postgres]
+        workflow:
+          - wordpress
+          - postgres
     env:
       SYSCRAFT_CI_DATABASE: syscraft_hosting_e2e
       SYSCRAFT_CI_DATABASE_PASSWORD: isolated-hosting-ci-password
     steps:
-      - uses: actions/checkout@v6
-      - name: Start isolated container worker
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🐳 Start isolated container worker
         run: sh ops/testing/ci-worker.sh start
-      - name: Check canonical identity
+
+      - name: 🪪 Check canonical identity
         run: sh ops/testing/ci-worker.sh run python3 ops/brand/check_identity.py
-      - name: Check release versioning and SBOM reproducibility
+
+      - name: 📋 Check release versioning and SBOM reproducibility
         run: |
           sh ops/testing/ci-worker.sh run bun ops/release/check-version.ts
           sh ops/testing/ci-worker.sh run bun ops/release/generate-sbom.ts --check
-      - name: Install browser test runtime
+
+      - name: 🌐 Install browser test runtime
         run: sh ops/testing/ci-worker.sh run sh -c 'cd apps/console && bun x playwright install --with-deps chromium'
-      - name: Verify the selected workflow through the browser
+
+      - name: 🎭 Verify selected workflow in browser
         env:
           SYSCRAFT_TEST_BROWSER_HOSTING: '1'
           SYSCRAFT_TEST_HOSTING_BROWSER_ONLY: ${{ matrix.workflow == 'wordpress' && '1' || '0' }}
           SYSCRAFT_TEST_DATABASE_BROWSER_ONLY: ${{ matrix.workflow == 'postgres' && '1' || '0' }}
           SYSCRAFT_TEST_DATABASE_URL: postgresql://syscraft_e2e:isolated-hosting-ci-password@127.0.0.1:5432/syscraft_hosting_e2e
         run: sh ops/testing/ci-worker.sh run bash ops/testing/docker-integration.sh
-      - name: Remove isolated worker
+
+      - name: 🧹 Remove isolated worker
         if: always()
         run: sh ops/testing/ci-worker.sh stop
 
   installer-tests:
-    name: Installer and production image checks
+    name: 📦 Installer and production image checks
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
-      - name: Check installer suite in isolated container
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🧪 Check installer suite in isolated container
         run: docker run --rm -e SYSCRAFT_INSTALLER_TEST=isolated -v "$PWD:/input:ro" python:3.12-slim python3 /input/ops/testing/test_installer.py -v
-      - name: Build and verify production container image
+
+      - name: 🐳 Build and verify production container image
         run: |
           docker build --target production --build-arg SYSCRAFT_GIT_SHA="$GITHUB_SHA" -t syscraft:ci .
           docker run --rm syscraft:ci sh -c '/usr/local/bin/syscraft-agent --version && /usr/local/bin/restic version && bun --version'
-      - name: Verify native agent installer and uninstaller in isolated container
+
+      - name: 🐧 Verify native agent installer and uninstaller
         run: |
           docker run --rm -v "$PWD:/input:ro" --entrypoint sh syscraft:ci -c '
             SHA=$(sha256sum /usr/local/bin/syscraft-agent | awk "{print \$1}") &&
@@ -199,18 +244,22 @@ jobs:
             /usr/local/libexec/syscraft/syscraft-agent --version &&
             sh /input/ops/agent/uninstall-agent.sh --purge
           '
-      - name: Verify disposable fresh installation smoke test
+
+      - name: 🚀 Verify disposable fresh installation smoke test
         run: bash ops/testing/install.sh
 
   security-integration:
-    name: Security integration (CrowdSec & Traefik)
+    name: 🛡️ Security integration (CrowdSec & Traefik)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
-      - name: Check canonical identity
+      - name: ⬇️ Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: 🪪 Check canonical identity
         run: docker run --rm -v "$PWD:/workspace:ro" -w /workspace python:3.12-slim python3 ops/brand/check_identity.py
-      - name: Run isolated CrowdSec, AppSec, failure recovery, and volume persistence tests
+
+      - name: 🛡️ Run isolated CrowdSec, AppSec, recovery, and persistence tests
         env:
           CI: 'true'
         run: bash ops/testing/security.sh
