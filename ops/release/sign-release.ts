@@ -104,12 +104,11 @@ export async function buildReleaseManifest(options: {
 	hmacKey?: string;
 }): Promise<{ manifest: ReleaseManifest; sha256sums: string; sha256sumsSig?: Buffer }> {
 	const dir = resolve(options.dir);
-	const releaseTag = (options.tag ?? `v${SYSCRAFT_VERSION}`).trim();
-	const normalizedVersion = releaseTag.replace(/^v/, '');
-	if (!releaseTag.startsWith('v') || !parseSemver(normalizedVersion)) {
+	const releaseTag = (options.tag ?? SYSCRAFT_VERSION).trim();
+	if (releaseTag.startsWith('v') || !parseSemver(releaseTag)) {
 		throw new Error(`Invalid release tag: ${releaseTag}`);
 	}
-	if (normalizedVersion !== SYSCRAFT_VERSION) {
+	if (releaseTag !== SYSCRAFT_VERSION) {
 		throw new Error(
 			`Release tag ${releaseTag} does not match workspace version ${SYSCRAFT_VERSION}`,
 		);

@@ -14,7 +14,7 @@ describe('release manifest and artifact signing', () => {
 	it('generates SHA256SUMS, release-manifest.json, and Ed25519/HMAC signatures and detects tampering', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'syscraft-sign-release-'));
 		try {
-			const tarball = `syscraft-agent-v${SYSCRAFT_VERSION}-linux-x86_64.tar.gz`;
+			const tarball = `syscraft-agent-${SYSCRAFT_VERSION}-linux-x86_64.tar.gz`;
 			await writeFile(join(dir, tarball), Buffer.from('fixture-agent-archive-bytes'));
 			await writeFile(join(dir, 'sbom.cdx.json'), Buffer.from('{"bomFormat":"CycloneDX"}'));
 
@@ -25,7 +25,7 @@ describe('release manifest and artifact signing', () => {
 
 			const written = await writeSignedRelease({
 				dir,
-				tag: `v${SYSCRAFT_VERSION}`,
+				tag: SYSCRAFT_VERSION,
 				gitSha: 'deadbeef1234',
 				privateKeyPem: privPem,
 				hmacKey,
@@ -46,11 +46,11 @@ describe('release manifest and artifact signing', () => {
 					architecture: 'x86_64',
 					sha256: agentEntry.sha256,
 					signature: agentEntry.ed25519Signature!,
-					releaseTag: `v${SYSCRAFT_VERSION}`,
+					releaseTag: SYSCRAFT_VERSION,
 				},
 				{ SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY: pubPem },
 			);
-			expect(verifiedEd.releaseTag).toBe(`v${SYSCRAFT_VERSION}`);
+			expect(verifiedEd.releaseTag).toBe(SYSCRAFT_VERSION);
 
 			const verifiedHmac = verifySignedAgentRelease(
 				{
@@ -59,7 +59,7 @@ describe('release manifest and artifact signing', () => {
 					architecture: 'x86_64',
 					sha256: agentEntry.sha256,
 					signature: agentEntry.hmacSha256Signature!,
-					releaseTag: `v${SYSCRAFT_VERSION}`,
+					releaseTag: SYSCRAFT_VERSION,
 				},
 				{ SYSCRAFT_AGENT_RELEASE_SIGNING_KEY: hmacKey },
 			);

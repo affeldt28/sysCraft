@@ -60,9 +60,8 @@ if (typeof expected === 'string') {
 const tagArgIndex = process.argv.indexOf('--tag');
 if (tagArgIndex !== -1) {
 	const tag = process.argv[tagArgIndex + 1] ?? '';
-	const normalized = tag.replace(/^v/, '');
-	if (!tag.startsWith('v') || normalized !== expected) {
-		errors.push(`Release tag (${tag}) must match v${String(expected)}`);
+	if (tag.startsWith('v') || tag !== expected) {
+		errors.push(`Release tag (${tag}) must match ${String(expected)}`);
 	}
 }
 

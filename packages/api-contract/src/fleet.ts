@@ -136,7 +136,7 @@ export const verifiedAgentReleaseSchema = z
 		architecture: z.enum(['x86_64', 'aarch64']),
 		sha256: z.string().regex(/^[a-f0-9]{64}$/),
 		signature: z.string().regex(/^[a-f0-9]{64,128}$/),
-		releaseTag: z.string().regex(/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/),
+		releaseTag: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/),
 		downloadUrl: z.string().url().optional(),
 	})
 	.strict();

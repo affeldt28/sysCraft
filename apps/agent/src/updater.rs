@@ -327,7 +327,7 @@ mod tests {
         let res = apply_update(
             &store,
             AgentUpdateRequest {
-                release_tag: "v1.0.0-rc.1".into(),
+                release_tag: "1.0.0-rc.1".into(),
                 version: "1.0.0-rc.1".into(),
                 protocol_version: crate::remote::PROTOCOL_VERSION.into(),
                 architecture: std::env::consts::ARCH.into(),
@@ -361,7 +361,7 @@ mod tests {
         let res = apply_update(
             &store,
             AgentUpdateRequest {
-                release_tag: "v1.0.0-rc.3".into(),
+                release_tag: "1.0.0-rc.3".into(),
                 version: "1.0.0-rc.3".into(),
                 protocol_version: crate::remote::PROTOCOL_VERSION.into(),
                 architecture: std::env::consts::ARCH.into(),

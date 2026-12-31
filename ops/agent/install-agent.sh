@@ -25,7 +25,7 @@ trap cleanup EXIT
 usage() {
   cat <<'EOF'
 Usage: sudo sh install-agent.sh [options]
-  --version <tag>               Release tag (e.g. v1.0.0) when downloading from GitHub
+  --version <tag>               Release tag (e.g. 1.0.0) when downloading from GitHub
   --binary <path>               Local syscraft-agent binary to install instead of downloading
   --sha256 <hex>                Expected SHA-256 checksum (required with --binary)
   --public-key <path>           Optional Ed25519 PEM public key to verify release signature
@@ -93,7 +93,7 @@ if [ -n "$LOCAL_BINARY" ]; then
   cp "$LOCAL_BINARY" "$STAGED_BIN"
 else
   [ -n "$VERSION" ] || die 'Specify --version <release-tag> or --binary <path> --sha256 <hex>.'
-  printf '%s\n' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || die 'Invalid release tag.'
+  printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || die 'Invalid release tag.'
   TARBALL="syscraft-agent-${VERSION}-linux-${ARCH}.tar.gz"
   BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
   log "Downloading ${TARBALL} and SHA256SUMS from ${REPO} (${VERSION})."

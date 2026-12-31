@@ -28,7 +28,7 @@ describe('step 4 security hardening', () => {
 			protocolVersion: 'v1' as const,
 			architecture: 'x86_64' as const,
 			sha256: 'a'.repeat(64),
-			releaseTag: 'v1.0.0',
+			releaseTag: '1.0.0',
 		};
 		const payload = `syscraft-agent-release-v1\n${release.releaseTag}\n${release.version}\n${release.protocolVersion}\n${release.architecture}\n${release.sha256}`;
 		const hmacKey = 'secret-signing-key-at-least-32-characters';
@@ -58,7 +58,7 @@ describe('step 4 security hardening', () => {
 				{ ...release, signature: edSig },
 				{ SYSCRAFT_AGENT_RELEASE_PUBLIC_KEY: pubPem },
 			).releaseTag,
-		).toBe('v1.0.0');
+		).toBe('1.0.0');
 
 		expect(() =>
 			verifySignedAgentRelease(
