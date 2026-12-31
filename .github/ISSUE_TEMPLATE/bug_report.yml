@@ -1,0 +1,96 @@
+name: Bug report
+description: Report a reproducible defect in SysCraft
+title: "[bug]: "
+labels:
+  - "bug 🐛"
+  - "triage 📑"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug in SysCraft.
+
+        **Security vulnerabilities:** Do **not** post security issues here. Report them privately via [GitHub Security Advisories](https://github.com/affeldt28/sysCraft/security/advisories/new) or email `code@affeldt.dev`.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which area of SysCraft is affected?
+      options:
+        - Console UI
+        - Control-plane API / Auth
+        - Rust Agent (syscraft-agent)
+        - Websites / WordPress / PHP
+        - Containers / Docker
+        - Databases (PostgreSQL / MariaDB)
+        - Reverse Proxy (Traefik / Caddy)
+        - Security (CrowdSec / AppSec)
+        - Backups / Restore (Restic)
+        - Fleet / Remote Agents
+        - Installer / Upgrades / CLI
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: SysCraft version or commit
+      description: Release tag (e.g. `1.0.0`, `1.0.0-rc.4`) or Git commit SHA.
+      placeholder: "1.0.0-rc.4 / commit SHA"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Host OS, architecture, Docker/Compose version, and browser/theme if UI-related.
+      placeholder: |
+        - Host OS & version: Ubuntu 24.04
+        - Architecture: amd64
+        - Docker / Compose version:
+        - Deployment mode: (installer / dev container)
+        - Browser & theme (if UI):
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Summary and steps to reproduce
+      description: Describe the issue and list exact steps to reproduce it.
+      placeholder: |
+        1. Go to '...'
+        2. Run or click '...'
+        3. Observe error
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs actual behavior
+      description: Clearly describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or output
+      description: Paste relevant logs or error output. Remove passwords, tokens, API keys, and private host details.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This is not a security vulnerability (security issues belong in Security Advisories).
+          required: true
+        - label: I redacted secrets, tokens, passwords, and private host or production data.
+          required: true

@@ -1,0 +1,64 @@
+name: Feature request
+description: Suggest a capability or improvement for SysCraft
+title: "[feat]: "
+labels:
+  - "enhancement ✨"
+  - "triage 📑"
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of SysCraft does this request relate to?
+      options:
+        - Console UI / UX
+        - Control-plane API / Auth
+        - Rust Agent (syscraft-agent)
+        - Websites / WordPress / PHP
+        - Containers / Docker
+        - Databases (PostgreSQL / MariaDB)
+        - Reverse Proxy (Traefik / Caddy)
+        - Security (CrowdSec / AppSec)
+        - Backups / Restore (Restic)
+        - Fleet / Remote Agents
+        - Installer / Upgrades / CLI
+        - Internationalization (i18n)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Explain the problem you are trying to solve or the workflow that is currently missing or difficult.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the capability or behavior you would like SysCraft to provide.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Describe any workarounds or alternative approaches you considered.
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Operational, security, or UX impact
+      description: Optional. Note any trust-boundary, migration, storage, or accessibility considerations.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I searched existing issues and did not find a duplicate request.
+          required: true

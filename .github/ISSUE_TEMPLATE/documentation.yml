@@ -1,0 +1,35 @@
+name: Documentation
+description: Report missing, unclear, or outdated documentation
+title: "[docs]: "
+labels:
+  - "documentation 📚"
+  - "triage 📑"
+body:
+  - type: input
+    id: file
+    attributes:
+      label: Affected file or page
+      description: Path in the repository or heading where the issue appears.
+      placeholder: "docs/hosting.md or README.md"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Documentation issue type
+      options:
+        - Missing documentation
+        - Inaccurate or outdated information
+        - Unclear instructions
+        - Broken link or typo
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details and suggested improvement
+      description: Explain what is missing, incorrect, or confusing, and suggest wording or links if helpful.
+    validations:
+      required: true

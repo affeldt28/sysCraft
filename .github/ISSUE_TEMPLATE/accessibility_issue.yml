@@ -1,0 +1,76 @@
+name: Accessibility issue
+description: Report a barrier affecting keyboard, screen reader, contrast, zoom, or motion accessibility
+title: "[a11y]: "
+labels:
+  - "bug 🐛"
+  - "triage 📑"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read our [Accessibility statement](https://github.com/affeldt28/sysCraft/blob/main/ACCESSIBILITY.md) for current target standards and known limitations.
+
+        If using GitHub Issues is a barrier, you can email the maintainer directly at `code@affeldt.dev`.
+
+  - type: input
+    id: location
+    attributes:
+      label: Affected page, route, or component
+      description: "Example: `/settings/appearance`, sidebar navigation, or global search dialog."
+      placeholder: "/servers or component name"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Barrier category
+      description: What type of accessibility barrier did you encounter?
+      options:
+        - Keyboard navigation / focus management
+        - Screen reader / ARIA semantics
+        - Color contrast / theme readability
+        - Responsive layout / zoom / reflow
+        - Motion / animation
+        - Forms / labels / error messages
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Assistive technology and environment
+      description: Include screen reader, browser, OS, theme, language, zoom level, and reduced-motion preference.
+      placeholder: |
+        - Assistive technology: (e.g. NVDA, VoiceOver, Orca, keyboard only)
+        - Browser & OS:
+        - Theme: (light / dark / system)
+        - Language: (en / de)
+        - Zoom / viewport width:
+        - Reduced motion enabled: (yes / no)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce and impact
+      description: Describe how to reproduce the barrier and how it affects using SysCraft.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected accessible behavior
+      description: Describe what behavior would make this interaction accessible.
+    validations:
+      required: true
+
+  - type: input
+    id: wcag
+    attributes:
+      label: WCAG 2.2 reference
+      description: Optional. Relevant success criterion if known (e.g. `2.4.11 Focus Not Obscured` or `1.4.3 Contrast (Minimum)`).
+      placeholder: "Optional"

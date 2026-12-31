@@ -253,6 +253,7 @@ Icon provider attribution and license notices are retained in the source catalog
 - [Architecture](docs/architecture.md), [backend setup](docs/backend-foundation.md) and [design system](docs/design-system.md)
 - [Browser screenshots and visual review](docs/brand/review/README.md)
 - [Build statistics and model attribution](docs/build-stats.md)
+- [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [accessibility](ACCESSIBILITY.md)
 
 ## Build stats
 
